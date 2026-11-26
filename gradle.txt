@@ -1,0 +1,30 @@
+
+> Task :app:buildCMakeDebug[x86_64]
+C/C++: ninja: Entering directory `/home/runner/work/winamp-bolsillo/winamp-bolsillo/app/.cxx/Debug/p4e3b5x1/x86_64'
+C/C++: /home/runner/work/winamp-bolsillo/winamp-bolsillo/app/src/main/cpp/projectm/vendor/hlslparser/src/GLSLGenerator.cpp:791:45: warning: data argument not used by format string [-Wformat-extra-args]
+C/C++:   791 |                         m_writer.Write(",", op);
+C/C++:       |                                        ~~~  ^
+C/C++: 1 warning generated.
+C/C++: In file included from /home/runner/work/winamp-bolsillo/winamp-bolsillo/app/src/main/cpp/projectm/src/libprojectM/MilkdropPreset/Waveform.cpp:1:
+C/C++: /home/runner/work/winamp-bolsillo/winamp-bolsillo/app/src/main/cpp/projectm/src/libprojectM/MilkdropPreset/Waveform.hpp:39:9: warning: private field 'm_samples' is not used [-Wunused-private-field]
+C/C++:    39 |     int m_samples{};         //!< Number of samples in the current waveform. Depends on the mode.
+C/C++:       |         ^
+C/C++: 1 warning generated.
+C/C++: /home/runner/work/winamp-bolsillo/winamp-bolsillo/app/src/main/cpp/projectm/src/libprojectM/Renderer/Framebuffer.cpp:314:38: warning: unused parameter 'bufferIndex' [-Wunused-parameter]
+C/C++:   314 | void Framebuffer::MaskDrawBuffer(int bufferIndex, bool masked)
+C/C++:       |                                      ^
+C/C++: 1 warning generated.
+
+> Task :app:mergeDebugJniLibFolders
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+> Task :app:mergeDebugNativeLibs
+> Task :app:stripDebugDebugSymbols
+> Task :app:packageDebug
+> Task :app:createDebugApkListingFileRedirect
+> Task :app:assembleDebug
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_5-1795728253332.json
+
+BUILD SUCCESSFUL in 1m 56s
+37 actionable tasks: 37 executed
