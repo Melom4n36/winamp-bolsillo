@@ -154,8 +154,9 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
 
     private fun styleBtn(b: Button) {
         b.setTextColor(colors.current)
+        val pc = colors
         b.background = GradientDrawable().apply {
-            setColor(colors.selectedBg); setStroke(dp(1), colors.normal); cornerRadius = dp(2).toFloat()
+            setColor(pc.selectedBg); setStroke(dp(1), pc.normal); cornerRadius = dp(2).toFloat()
         }
     }
 
