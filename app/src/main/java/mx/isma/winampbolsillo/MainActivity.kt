@@ -66,6 +66,9 @@ class MainActivity : ComponentActivity() {
     private var controller: MediaController? = null
     private val ui = Handler(Looper.getMainLooper())
     private var userSeeking = false
+    private var appendNext = false
+    private lateinit var plPanel: PlaylistPanel
+    private var lastSave = 0L
     private var tick = 0
     private lateinit var mainWin: MainWindowView
     private var stopped = true
@@ -81,7 +84,8 @@ class MainActivity : ComponentActivity() {
     private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             uris.forEach { keepPermission(it) }
-            setQueue(uris.map { it to displayName(it) })
+            setQueue(uris.map { it to displayName(it) }, appendNext)
+            appendNext = false
         }
     }
 
@@ -94,7 +98,8 @@ class MainActivity : ComponentActivity() {
             DocumentFile.fromTreeUri(this, tree)?.let { walk(it, found) }
             found.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.second })
             runOnUiThread {
-                if (found.isEmpty()) toast("No encontré audio en esa carpeta") else setQueue(found)
+                if (found.isEmpty()) toast("No encontré audio en esa carpeta") else setQueue(found, appendNext)
+                appendNext = false
             }
         }.start()
     }
@@ -185,6 +190,8 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(14), dp(10), dp(14), dp(10)); alpha = 0f; maxLines = 2
         }
         vizFrame.addView(banner, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+        plPanel = PlaylistPanel(this, plHost).apply { visibility = View.GONE }
+        vizFrame.addView(plPanel, FrameLayout.LayoutParams(MATCH, MATCH))
 
         buildTop() // widgets de respaldo (no se muestran)
         mainWin = MainWindowView(this).apply { listener = mainListener }
@@ -261,7 +268,9 @@ class MainActivity : ComponentActivity() {
             controller = c
             c.addListener(playerListener)
             updateTitle(); updatePlayState()
+            if (pendingQueue == null && c.mediaItemCount == 0) restoreQueue(c)
             pendingQueue?.let { pendingQueue = null; setQueue(it) }
+            plPanel.refresh()
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -269,7 +278,12 @@ class MainActivity : ComponentActivity() {
     private val playerListener = object : Player.Listener {
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) = updateTitle()
         override fun onIsPlayingChanged(isPlaying: Boolean) = updatePlayState()
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = updateTitle()
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            updateTitle(); plPanel.refresh(); saveQueue(force = true)
+        }
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            plPanel.refresh(); saveQueue(force = true)
+        }
     }
 
     // Título que avanza letra por letra, como en Winamp
@@ -300,6 +314,7 @@ class MainActivity : ComponentActivity() {
         override fun run() {
             controller?.let { c ->
                 if (++tick % 4 == 0) updateTitle()
+                saveQueue()
                 val pos = c.currentPosition.coerceAtLeast(0)
                 val dur = c.duration
                 timeText.text = fmt(pos)
@@ -319,7 +334,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun setQueue(items: List<Pair<Uri, String>>) {
+    private fun itemFor(uri: String, name: String? = null): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(uri)
+            .setRequestMetadata(
+                MediaItem.RequestMetadata.Builder()
+                    .setMediaUri(Uri.parse(uri))
+                    .setExtras(Bundle().apply { putString(PlaybackService.EXTRA_NAME, name ?: TrackInfo.fileName(this@MainActivity, uri)) })
+                    .build()
+            )
+            .build()
+
+    private fun setQueue(items: List<Pair<Uri, String>>, append: Boolean = false) {
         val c = controller ?: run {
             pendingQueue = items
             toast("Conectando con el reproductor…")
@@ -336,10 +362,17 @@ class MainActivity : ComponentActivity() {
                 )
                 .build()
         }
-        c.setMediaItems(media)
-        c.prepare()
-        c.play()
-        toast("${media.size} canción(es) en la lista")
+        if (append && c.mediaItemCount > 0) {
+            c.addMediaItems(media)
+            toast("${media.size} canción(es) agregada(s) a la lista")
+        } else {
+            c.setMediaItems(media)
+            c.prepare()
+            stopped = false
+            c.play()
+            toast("${media.size} canción(es) en la lista")
+        }
+        saveQueue(force = true)
     }
 
     private fun updateTitle() {
@@ -390,7 +423,7 @@ class MainActivity : ComponentActivity() {
             controller?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF }
         }
         override fun onEq() { toast("El ecualizador llega en la etapa 3") }
-        override fun onPlaylist() { toast("La lista de reproducción llega en la etapa 3") }
+        override fun onPlaylist() { togglePlaylist() }
         override fun onTitleTap() { showSkinMenu(mainWin) }
     }
 
@@ -406,6 +439,155 @@ class MainActivity : ComponentActivity() {
             val k = if (len > 0) (len * 8 / dur).toInt() else 0 // bytes*8/ms = kbit/s
             runOnUiThread { mainWin.kbps = k.coerceIn(0, 999) }
         }.start()
+    }
+
+    // ---------- Lista de reproducción ----------
+    private fun togglePlaylist() {
+        val show = plPanel.visibility != View.VISIBLE
+        plPanel.visibility = if (show) View.VISIBLE else View.GONE
+        mainWin.plOn = show
+        mainWin.invalidate()
+        if (show) { plPanel.refresh(); plPanel.scrollToCurrent() }
+    }
+
+    private val plHost = object : PlaylistPanel.Host {
+        override fun count() = controller?.mediaItemCount ?: 0
+        override fun uriAt(i: Int) = controller?.getMediaItemAt(i)?.mediaId ?: ""
+        override fun currentIndex() = controller?.currentMediaItemIndex ?: -1
+        override fun play(i: Int) {
+            val c = controller ?: return
+            c.seekTo(i, 0); stopped = false; c.play()
+        }
+        override fun onClose() = togglePlaylist()
+
+        override fun onLongPress(i: Int, anchor: View) {
+            val c = controller ?: return
+            val m = PopupMenu(this@MainActivity, anchor)
+            m.menu.add(0, 1, 0, "▶ Reproducir ahora")
+            m.menu.add(0, 2, 1, "⤵ Reproducir después de la actual")
+            m.menu.add(0, 3, 2, "▲ Subir")
+            m.menu.add(0, 4, 3, "▼ Bajar")
+            m.menu.add(0, 5, 4, "✕ Quitar de la lista")
+            m.setOnMenuItemClickListener { item ->
+                val n = c.mediaItemCount
+                when (item.itemId) {
+                    1 -> play(i)
+                    2 -> {
+                        val cur = c.currentMediaItemIndex
+                        val to = if (i > cur) cur + 1 else cur
+                        if (i != cur) c.moveMediaItem(i, to.coerceIn(0, n - 1))
+                    }
+                    3 -> if (i > 0) c.moveMediaItem(i, i - 1)
+                    4 -> if (i < n - 1) c.moveMediaItem(i, i + 1)
+                    5 -> c.removeMediaItem(i)
+                }
+                true
+            }
+            m.show()
+        }
+
+        override fun onAdd(anchor: View) {
+            val m = PopupMenu(this@MainActivity, anchor)
+            m.menu.add(0, 1, 0, "Agregar archivos…")
+            m.menu.add(0, 2, 1, "Agregar una carpeta…")
+            m.setOnMenuItemClickListener { item ->
+                appendNext = true
+                if (item.itemId == 1) pickFiles.launch(arrayOf("audio/*")) else pickFolder.launch(null)
+                true
+            }
+            m.show()
+        }
+
+        override fun onRemove(anchor: View) {
+            val c = controller ?: return
+            val sel = plPanel.selectedIndex.takeIf { it in 0 until c.mediaItemCount } ?: c.currentMediaItemIndex
+            val m = PopupMenu(this@MainActivity, anchor)
+            if (sel >= 0 && c.mediaItemCount > 0) m.menu.add(0, 1, 0, "Quitar: ${TrackInfo.label(this@MainActivity, uriAt(sel))}")
+            m.menu.add(0, 2, 1, "Vaciar toda la lista")
+            m.setOnMenuItemClickListener { item ->
+                if (item.itemId == 1) c.removeMediaItem(sel)
+                else { c.stop(); c.clearMediaItems(); stopped = true }
+                true
+            }
+            m.show()
+        }
+
+        override fun onLists(anchor: View) {
+            val names = PlaylistStore.names(this@MainActivity)
+            val m = PopupMenu(this@MainActivity, anchor)
+            m.menu.add(0, 1, 0, "💾 Guardar la lista actual…")
+            names.forEachIndexed { i, n -> m.menu.add(0, 100 + i, 1 + i, "▶ $n") }
+            if (names.isNotEmpty()) m.menu.add(0, 2, 1000, "🗑 Borrar una lista…")
+            m.setOnMenuItemClickListener { item ->
+                when (val id = item.itemId) {
+                    1 -> askSaveList()
+                    2 -> askDeleteList(anchor, names)
+                    else -> names.getOrNull(id - 100)?.let { openList(it) }
+                }
+                true
+            }
+            m.show()
+        }
+    }
+
+    private fun currentUris(): List<String> {
+        val c = controller ?: return emptyList()
+        return List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }
+    }
+
+    private fun saveQueue(force: Boolean = false) {
+        val c = controller ?: return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSave < 5000) return
+        lastSave = now
+        PlaylistStore.save(this, PlaylistStore.CURRENT, currentUris(), c.currentMediaItemIndex.coerceAtLeast(0), c.currentPosition.coerceAtLeast(0))
+    }
+
+    private fun restoreQueue(c: MediaController) {
+        val l = PlaylistStore.load(this, PlaylistStore.CURRENT) ?: return
+        if (l.uris.isEmpty()) return
+        c.setMediaItems(l.uris.map { itemFor(it) }, l.index.coerceIn(0, l.uris.size - 1), l.positionMs)
+        c.prepare()
+        stopped = false // queda en pausa, lista para continuar
+    }
+
+    private fun askSaveList() {
+        if (currentUris().isEmpty()) { toast("La lista está vacía"); return }
+        val input = android.widget.EditText(this).apply { hint = "Nombre de la lista"; setSingleLine() }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Guardar lista")
+            .setView(input)
+            .setPositiveButton("Guardar") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) toast("Ponle un nombre")
+                else { PlaylistStore.save(this, name, currentUris()); toast("Lista \"$name\" guardada") }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun askDeleteList(anchor: View, names: List<String>) {
+        val m = PopupMenu(this, anchor)
+        names.forEachIndexed { i, n -> m.menu.add(0, i, i, "Borrar \"$n\"") }
+        m.setOnMenuItemClickListener { item ->
+            val n = names[item.itemId]
+            android.app.AlertDialog.Builder(this)
+                .setMessage("¿Borrar la lista \"$n\"? Tus canciones no se borran, solo la lista.")
+                .setPositiveButton("Borrar") { _, _ -> PlaylistStore.delete(this, n); toast("Lista borrada") }
+                .setNegativeButton("Cancelar", null)
+                .show()
+            true
+        }
+        m.show()
+    }
+
+    private fun openList(name: String) {
+        val c = controller ?: return
+        val l = PlaylistStore.load(this, name) ?: return toast("No pude abrir esa lista")
+        if (l.uris.isEmpty()) return toast("Esa lista está vacía")
+        c.setMediaItems(l.uris.map { itemFor(it) })
+        c.prepare(); stopped = false; c.play()
+        toast("Lista \"$name\": ${l.uris.size} canciones")
     }
 
     // ---------- Skins ----------
@@ -436,6 +618,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (s == null) { toast("Ese skin no se pudo cargar"); return@runOnUiThread }
                 mainWin.skin = s
+                plPanel.setSkin(s)
                 prefs.edit().putString("skin", f?.name ?: "").apply()
             }
         }.start()

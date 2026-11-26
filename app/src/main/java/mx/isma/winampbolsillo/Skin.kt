@@ -17,7 +17,11 @@ class Skin private constructor(
     private val bitmaps: Map<String, Bitmap>,
     private val fallback: Skin?,
     val visColors: IntArray,
+    val pl: PlColors,
 ) {
+    /** Colores de la lista de reproducción (pledit.txt). */
+    data class PlColors(val normal: Int, val current: Int, val normalBg: Int, val selectedBg: Int)
+
     fun bmp(file: String): Bitmap? = bitmaps[file] ?: fallback?.bmp(file)
     fun has(file: String): Boolean = bitmaps.containsKey(file)
 
@@ -35,6 +39,7 @@ class Skin private constructor(
         private fun read(name: String, input: InputStream, fallback: Skin?): Skin {
             val bitmaps = HashMap<String, Bitmap>()
             var visTxt: String? = null
+            var plTxt: String? = null
             val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inScaled = false }
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
@@ -51,11 +56,27 @@ class Skin private constructor(
                             }
                         }
                         base == "viscolor.txt" -> visTxt = zip.readBytes().toString(Charsets.ISO_8859_1)
+                        base == "pledit.txt" -> plTxt = zip.readBytes().toString(Charsets.ISO_8859_1)
                     }
                 }
             }
             val colors = parseVisColors(visTxt) ?: fallback?.visColors ?: IntArray(24) { Color.GREEN }
-            return Skin(name, bitmaps, fallback, colors)
+            val def = fallback?.pl ?: PlColors(Color.GREEN, Color.WHITE, Color.BLACK, Color.rgb(0, 0, 198))
+            return Skin(name, bitmaps, fallback, colors, parsePl(plTxt, def))
+        }
+
+        private fun parsePl(txt: String?, def: PlColors): PlColors {
+            if (txt == null) return def
+            val map = HashMap<String, Int>()
+            for (line in txt.lineSequence()) {
+                val k = line.substringBefore('=').trim().lowercase()
+                val v = line.substringAfter('=', "").trim().removePrefix("#")
+                if (v.length >= 6) runCatching { map[k] = Color.parseColor("#" + v.take(6)) }
+            }
+            return PlColors(
+                map["normal"] ?: def.normal, map["current"] ?: def.current,
+                map["normalbg"] ?: def.normalBg, map["selectedbg"] ?: def.selectedBg,
+            )
         }
 
         private fun parseVisColors(txt: String?): IntArray? {
