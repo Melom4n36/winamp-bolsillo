@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var library: PresetLibrary
     private lateinit var viz: VisualizerView
     private lateinit var panel: LinearLayout
+    private lateinit var topPanel: LinearLayout
     private lateinit var timeText: TextView
     private lateinit var titleText: TextView
     private lateinit var seek: SeekBar
@@ -162,25 +163,31 @@ class MainActivity : ComponentActivity() {
         library.rebuild(savedMode)
         val textures = PresetLibrary.ensureTextures(this)
 
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        // Arriba: pantalla LCD y barra de posición. En medio: MilkDrop. Abajo: botones.
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
+        val vizFrame = FrameLayout(this)
         viz = VisualizerView(this, library, textures) { i -> showPreset(i) }
         viz.hardCuts = prefs.getBoolean("hardCuts", false)
-        root.addView(viz, FrameLayout.LayoutParams(MATCH, MATCH))
+        vizFrame.addView(viz, FrameLayout.LayoutParams(MATCH, MATCH))
 
         banner = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 14f; setShadowLayer(4f, 0f, 0f, Color.BLACK)
             setPadding(dp(14), dp(10), dp(14), dp(10)); alpha = 0f; maxLines = 2
         }
-        root.addView(banner, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+        vizFrame.addView(banner, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
 
+        topPanel = buildTop()
         panel = buildPanel()
-        root.addView(panel, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+        root.addView(topPanel, LinearLayout.LayoutParams(MATCH, WRAP))
+        root.addView(vizFrame, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        root.addView(panel, LinearLayout.LayoutParams(MATCH, WRAP))
         setContentView(root)
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            panel.setPadding(dp(8) + bars.left, dp(6), dp(8) + bars.right, dp(8) + bars.bottom)
-            banner.setPadding(dp(14) + bars.left, dp(10) + bars.top, dp(14) + bars.right, dp(10))
+            topPanel.setPadding(dp(6) + bars.left, dp(4) + bars.top, dp(6) + bars.right, dp(4))
+            panel.setPadding(dp(6) + bars.left, dp(2), dp(6) + bars.right, dp(6) + bars.bottom)
+            banner.setPadding(dp(12) + bars.left, dp(8), dp(12) + bars.right, dp(8))
             insets
         }
         WindowInsetsControllerCompat(window, root).apply {
@@ -204,6 +211,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         ui.post(ticker)
+        ui.post(scroller)
     }
 
     override fun onResume() { super.onResume(); viz.onResume() }
@@ -211,6 +219,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         ui.removeCallbacks(ticker)
+        ui.removeCallbacks(scroller)
         super.onStop()
     }
 
@@ -249,6 +258,30 @@ class MainActivity : ComponentActivity() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = updateTitle()
     }
 
+    // Título que avanza letra por letra, como en Winamp
+    private var scrollSrc = ""
+    private var scrollPos = 0
+    private fun setScroll(text: String) {
+        if (text == scrollSrc.substringBefore(SCROLL_SEP)) return
+        scrollSrc = text + SCROLL_SEP
+        scrollPos = 0
+        titleText.text = scrollSrc
+    }
+    private val scroller = object : Runnable {
+        override fun run() {
+            if (scrollSrc.isNotEmpty()) {
+                val fits = titleText.paint.measureText(scrollSrc.substringBefore(SCROLL_SEP)) <= titleText.width
+                if (fits) {
+                    titleText.text = scrollSrc.substringBefore(SCROLL_SEP)
+                } else {
+                    scrollPos = (scrollPos + 1) % scrollSrc.length
+                    titleText.text = scrollSrc.substring(scrollPos) + scrollSrc.substring(0, scrollPos)
+                }
+            }
+            ui.postDelayed(this, 220)
+        }
+    }
+
     private val ticker = object : Runnable {
         override fun run() {
             controller?.let { c ->
@@ -285,8 +318,7 @@ class MainActivity : ComponentActivity() {
         val md = c.mediaMetadata
         val t = listOfNotNull(md.artist?.toString()?.takeIf { it.isNotBlank() }, md.title?.toString()).joinToString(" - ")
         val n = if (c.mediaItemCount > 0) "${c.currentMediaItemIndex + 1}. " else ""
-        titleText.text = if (t.isBlank()) "WINAMP DE BOLSILLO" else "$n$t   ***   "
-        titleText.isSelected = true
+        setScroll(if (t.isBlank()) "WINAMP DE BOLSILLO" else "$n$t")
     }
 
     private fun updatePlayState() {
@@ -339,36 +371,37 @@ class MainActivity : ComponentActivity() {
 
     private fun togglePanel() {
         val show = panel.visibility != View.VISIBLE
-        panel.visibility = if (show) View.VISIBLE else View.GONE
+        val v = if (show) View.VISIBLE else View.GONE
+        panel.visibility = v
+        topPanel.visibility = v
     }
 
     // ---------- Interfaz (provisional, estilo Winamp) ----------
-    private fun buildPanel(): LinearLayout {
-        val p = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.rgb(58, 60, 88), Color.rgb(30, 31, 46)),
-            ).apply { setStroke(dp(1), Color.rgb(120, 124, 160)) }
-            alpha = 0.94f
-        }
+    private fun panelBox() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.rgb(58, 60, 88), Color.rgb(30, 31, 46)),
+        ).apply { setStroke(dp(1), Color.rgb(120, 124, 160)) }
+    }
 
+    private fun buildTop(): LinearLayout {
+        val p = panelBox()
         val lcd = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.BLACK)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setPadding(dp(8), dp(2), dp(8), dp(2))
             gravity = Gravity.CENTER_VERTICAL
         }
         timeText = TextView(this).apply {
-            text = "00:00"; setTextColor(green); textSize = 26f; typeface = Typeface.MONOSPACE
+            text = "00:00"; setTextColor(green); textSize = 24f; typeface = Typeface.MONOSPACE
             setPadding(0, 0, dp(10), 0)
         }
         titleText = TextView(this).apply {
             text = "WINAMP DE BOLSILLO"; setTextColor(green); textSize = 14f; typeface = Typeface.MONOSPACE
-            isSingleLine = true; ellipsize = TextUtils.TruncateAt.MARQUEE; marqueeRepeatLimit = -1
-            isSelected = true; isFocusable = true; isFocusableInTouchMode = true
+            isSingleLine = true; setHorizontallyScrolling(true); ellipsize = null
         }
-        lcd.addView(timeText)
+        lcd.addView(timeText, LinearLayout.LayoutParams(WRAP, WRAP))
         lcd.addView(titleText, LinearLayout.LayoutParams(0, WRAP, 1f))
         p.addView(lcd, LinearLayout.LayoutParams(MATCH, WRAP))
 
@@ -385,7 +418,12 @@ class MainActivity : ComponentActivity() {
                 }
             })
         }
-        p.addView(seek, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(4) })
+        p.addView(seek, LinearLayout.LayoutParams(MATCH, dp(28)))
+        return p
+    }
+
+    private fun buildPanel(): LinearLayout {
+        val p = panelBox()
 
         val row = hRow()
         row.addView(btn("⏮") { controller?.seekToPreviousMediaItem() }, weight())
@@ -402,7 +440,7 @@ class MainActivity : ComponentActivity() {
         presetText = TextView(this).apply {
             setTextColor(green); textSize = 11f; typeface = Typeface.MONOSPACE; gravity = Gravity.CENTER
             isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
-            setBackgroundColor(Color.BLACK); setPadding(dp(4), dp(8), dp(4), dp(8))
+            setBackgroundColor(Color.BLACK); setPadding(dp(4), dp(6), dp(4), dp(6))
         }
         prow.addView(presetText, weight(3f))
         prow.addView(btn("▶") { viz.next() }, weight(0.8f))
@@ -433,7 +471,7 @@ class MainActivity : ComponentActivity() {
 
     private fun btn(label: String, onClick: () -> Unit) = Button(this).apply {
         text = label; isAllCaps = false; textSize = 13f; setTextColor(Color.rgb(20, 20, 30))
-        minHeight = dp(40); minimumHeight = dp(40); setPadding(dp(2), 0, dp(2), 0)
+        minHeight = dp(34); minimumHeight = dp(34); setPadding(dp(2), 0, dp(2), 0)
         background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.rgb(222, 224, 236), Color.rgb(150, 154, 178)),
@@ -442,7 +480,7 @@ class MainActivity : ComponentActivity() {
         setOnClickListener { onClick() }
     }
 
-    private fun weight(w: Float = 1f) = LinearLayout.LayoutParams(0, dp(42), w).apply { marginEnd = dp(3) }
+    private fun weight(w: Float = 1f) = LinearLayout.LayoutParams(0, dp(36), w).apply { marginEnd = dp(3) }
 
     // ---------- Utilidades ----------
     private fun walk(dir: DocumentFile, out: MutableList<Pair<Uri, String>>, depth: Int = 0) {
@@ -474,6 +512,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        private const val SCROLL_SEP = "  ***  "
         private val AUDIO_EXT = Regex("\\.(mp3|flac|ogg|oga|opus|m4a|aac|wav|wma)$", RegexOption.IGNORE_CASE)
     }
 }
