@@ -10,3 +10,6 @@ app/src/main/cpp/projectm/
 app/src/main/assets/presets/
 app/src/main/assets/textures/
 app/src/main/assets/presets_index.txt
+app/src/main/assets/miwinamp/
+app/src/main/assets/miwinamp_textures/
+app/src/main/assets/miwinamp_index.txt

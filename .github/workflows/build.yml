@@ -35,6 +35,18 @@ jobs:
           cd app/src/main/assets && find presets -name '*.milk' | LC_ALL=C sort > presets_index.txt
           echo "Presets: $(wc -l < presets_index.txt)"
 
+      - name: Incluir "Mi Winamp" (solo si el repo trae la carpeta mi-winamp/)
+        run: |
+          if [ -d mi-winamp ]; then
+            mkdir -p app/src/main/assets/miwinamp app/src/main/assets/miwinamp_textures
+            find mi-winamp -iname '*.milk' -exec cp {} app/src/main/assets/miwinamp/ \;
+            find mi-winamp \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.tga' -o -iname '*.bmp' -o -iname '*.dds' \) -exec cp {} app/src/main/assets/miwinamp_textures/ \;
+            cd app/src/main/assets && find miwinamp -name '*.milk' | LC_ALL=C sort > miwinamp_index.txt
+            echo "Mi Winamp: $(wc -l < miwinamp_index.txt) presets, $(ls miwinamp_textures | wc -l) texturas"
+          else
+            echo "Sin carpeta mi-winamp/: se importan desde el celular"
+          fi
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"

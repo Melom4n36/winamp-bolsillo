@@ -20,6 +20,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.PopupMenu
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var lockBtn: Button
     private lateinit var shuffleBtn: Button
     private lateinit var cutsBtn: Button
+    private lateinit var collectionBtn: Button
     private lateinit var banner: TextView
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -92,12 +94,72 @@ class MainActivity : ComponentActivity() {
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    // ---------- Importar presets / texturas ----------
+    private val importZip = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runImport { library.importZip(uri) }
+    }
+    private val importFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) runImport { library.importFolder(uri) }
+    }
+
+    private fun runImport(work: () -> PresetLibrary.ImportResult) {
+        toast("Importando…")
+        Thread {
+            val r = runCatching(work).getOrNull()
+            runOnUiThread {
+                if (r == null) { toast("No pude leer ese archivo"); return@runOnUiThread }
+                var msg = "${r.presets} preset(s) y ${r.textures} textura(s) importados"
+                if (r.textures > 0) msg += ". Cierra y abre la app para usar las texturas nuevas"
+                toast(msg)
+                if (r.presets > 0) setCollection(PresetLibrary.Mode.MI_WINAMP)
+            }
+        }.start()
+    }
+
+    private fun setCollection(m: PresetLibrary.Mode) {
+        val ok = library.rebuild(m)
+        prefs.edit().putString("collection", library.mode.name).apply()
+        if (!ok) toast("\"Mi Winamp\" está vacía: importa tus presets. Usando Cream of the Crop")
+        else toast("${library.mode.label}: ${library.size} presets")
+        collectionBtn.text = shortLabel()
+        viz.next()
+    }
+
+    private fun shortLabel() = when (library.mode) {
+        PresetLibrary.Mode.MI_WINAMP -> "📚 Mi"
+        PresetLibrary.Mode.COTC -> "📚 CotC"
+        PresetLibrary.Mode.TODOS -> "📚 Todo"
+    }
+
+    private fun showCollectionMenu(anchor: View) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add(0, 1, 0, "Mi Winamp (${library.mineCount})")
+        menu.menu.add(0, 2, 1, "Cream of the Crop")
+        menu.menu.add(0, 3, 2, "Todos")
+        menu.menu.add(0, 4, 3, "Importar presets/texturas (.zip)…")
+        menu.menu.add(0, 5, 4, "Importar carpeta…")
+        menu.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> setCollection(PresetLibrary.Mode.MI_WINAMP)
+                2 -> setCollection(PresetLibrary.Mode.COTC)
+                3 -> setCollection(PresetLibrary.Mode.TODOS)
+                4 -> importZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                5 -> importFolder.launch(null)
+            }
+            true
+        }
+        menu.show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         library = PresetLibrary(this)
         library.shuffle = prefs.getBoolean("shuffle", true)
+        val savedMode = runCatching { PresetLibrary.Mode.valueOf(prefs.getString("collection", "MI_WINAMP")!!) }
+            .getOrDefault(PresetLibrary.Mode.MI_WINAMP)
+        library.rebuild(savedMode)
         val textures = PresetLibrary.ensureTextures(this)
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -135,6 +197,8 @@ class MainActivity : ComponentActivity() {
         ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
 
         if (library.size == 0) toast("No se encontraron presets en el APK")
+        else if (savedMode == PresetLibrary.Mode.MI_WINAMP && library.mode != savedMode)
+            toast("Toca 📚 para importar tus presets de Winamp")
     }
 
     override fun onStart() {
@@ -340,7 +404,7 @@ class MainActivity : ComponentActivity() {
             isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
             setBackgroundColor(Color.BLACK); setPadding(dp(4), dp(8), dp(4), dp(8))
         }
-        prow.addView(presetText, weight(4f))
+        prow.addView(presetText, weight(3f))
         prow.addView(btn("▶") { viz.next() }, weight(0.8f))
         lockBtn = btn("🔒") {
             viz.locked = !viz.locked; refreshToggles()
@@ -354,6 +418,9 @@ class MainActivity : ComponentActivity() {
             viz.hardCuts = !viz.hardCuts; prefs.edit().putBoolean("hardCuts", viz.hardCuts).apply(); refreshToggles()
             toast(if (viz.hardCuts) "Cortes con el ritmo: sí" else "Cortes con el ritmo: no")
         }
+        collectionBtn = btn(shortLabel()) { }
+        collectionBtn.setOnClickListener { showCollectionMenu(it) }
+        prow.addView(collectionBtn, weight(1.3f))
         prow.addView(lockBtn, weight(0.8f)); prow.addView(shuffleBtn, weight(0.8f)); prow.addView(cutsBtn, weight(0.8f))
         p.addView(prow)
         return p
