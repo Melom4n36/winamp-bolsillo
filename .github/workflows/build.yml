@@ -1,0 +1,67 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Descargar projectM (MilkDrop libre)
+        run: |
+          git clone --depth 1 --branch v4.1.8 --recurse-submodules --shallow-submodules \
+            https://github.com/projectM-visualizer/projectm app/src/main/cpp/projectm
+
+      - name: Descargar presets Cream of the Crop y texturas
+        run: |
+          git clone --depth 1 https://github.com/projectM-visualizer/presets-cream-of-the-crop /tmp/cotc
+          git clone --depth 1 https://github.com/projectM-visualizer/presets-milkdrop-texture-pack /tmp/tex
+          mkdir -p app/src/main/assets/presets app/src/main/assets/textures
+          rsync -a --exclude '.git' --include '*/' --include '*.milk' --exclude '*' /tmp/cotc/ app/src/main/assets/presets/
+          cp /tmp/tex/textures/* app/src/main/assets/textures/
+          cd app/src/main/assets && find presets -name '*.milk' | LC_ALL=C sort > presets_index.txt
+          echo "Presets: $(wc -l < presets_index.txt)"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Compilar
+        run: gradle --no-daemon assembleRelease
+
+      - name: Renombrar APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/WinampBolsillo-${{ github.run_number }}.apk"
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WinampBolsillo-${{ github.run_number }}
+          path: out/*.apk
+
+      - name: Publicar en Releases (para descargar desde el celular)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: "Winamp de bolsillo · compilación ${{ github.run_number }}"
+          body: |
+            Descarga el APK de abajo desde el celular e instálalo.
+            Cambios: ${{ github.event.head_commit.message }}
+          files: out/*.apk
+          make_latest: true

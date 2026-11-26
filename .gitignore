@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+# Se descargan en la compilación (ver .github/workflows/build.yml)
+app/src/main/cpp/projectm/
+app/src/main/assets/presets/
+app/src/main/assets/textures/
+app/src/main/assets/presets_index.txt
