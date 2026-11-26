@@ -15,6 +15,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - run: mkdir -p prueba && echo "inicio" > prueba/pasos.txt
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -25,6 +27,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          ls -la /dev/kvm >> prueba/pasos.txt 2>&1; echo "kvm ok" >> prueba/pasos.txt
 
       - name: Descargar projectM, presets y texturas
         run: |
@@ -41,6 +44,7 @@ jobs:
             find mi-winamp -iname '*.milk' -exec cp {} app/src/main/assets/miwinamp/ \;
             (cd app/src/main/assets && find miwinamp -name '*.milk' | LC_ALL=C sort > miwinamp_index.txt)
           fi
+          echo "descargas ok" >> prueba/pasos.txt
 
       - name: Canción de prueba (bombo + bajo, 60 s)
         run: |
@@ -59,6 +63,7 @@ jobs:
               frames += struct.pack('<hh', s, s)
           w.writeframes(bytes(frames)); w.close()
           PY
+          echo "wav ok" >> prueba/pasos.txt
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -67,7 +72,9 @@ jobs:
       - name: Compilar versión de prueba (x86_64)
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          gradle --no-daemon -Pabis=x86_64 assembleDebug
+          set -o pipefail
+          gradle --no-daemon -Pabis=x86_64 assembleDebug 2>&1 | tee /tmp/gradle.log
+          echo "compilacion ok" >> prueba/pasos.txt
 
       - name: Emulador y prueba
         uses: reactivecircus/android-emulator-runner@v2
@@ -83,6 +90,7 @@ jobs:
         if: always()
         run: |
           mkdir -p prueba
+          [ -f /tmp/gradle.log ] && { grep -E "^e: |error:|FAILED|What went wrong" -A3 /tmp/gradle.log | head -60; tail -30 /tmp/gradle.log; } > prueba/gradle.txt
           echo "commit=${{ github.sha }} run=${{ github.run_number }} status=${{ job.status }}" > prueba/estado.txt
           cd prueba
           git init -q && git checkout -q -b ci-prueba
