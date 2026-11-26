@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
     private var controller: MediaController? = null
     private val ui = Handler(Looper.getMainLooper())
     private var userSeeking = false
+    private var pendingQueue: List<Pair<Uri, String>>? = null
 
     private val green = Color.rgb(0, 226, 0)
     private val prefs by lazy { getSharedPreferences("winamp", MODE_PRIVATE) }
@@ -127,6 +128,7 @@ class MainActivity : ComponentActivity() {
 
         setupGestures()
         refreshToggles()
+        connectPlayer()
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -137,15 +139,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        val future = MediaController.Builder(this, token).buildAsync()
-        controllerFuture = future
-        future.addListener({
-            val c = runCatching { future.get() }.getOrNull() ?: return@addListener
-            controller = c
-            c.addListener(playerListener)
-            updateTitle(); updatePlayState()
-        }, ContextCompat.getMainExecutor(this))
         ui.post(ticker)
     }
 
@@ -154,10 +147,35 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         ui.removeCallbacks(ticker)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
-        super.onStop()
+        super.onDestroy()
+    }
+
+    /**
+     * La conexión con el reproductor vive mientras exista la pantalla (no se suelta al abrir
+     * el selector de archivos). Si eliges canciones antes de que conecte, se guardan y se
+     * reproducen en cuanto esté listo.
+     */
+    private fun connectPlayer() {
+        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        val future = MediaController.Builder(this, token).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            val c = runCatching { future.get() }.getOrElse { e ->
+                toast("No pude conectar con el reproductor: ${e.message}")
+                return@addListener
+            }
+            controller = c
+            c.addListener(playerListener)
+            updateTitle(); updatePlayState()
+            pendingQueue?.let { pendingQueue = null; setQueue(it) }
+        }, ContextCompat.getMainExecutor(this))
     }
 
     // ---------- Reproducción ----------
@@ -180,7 +198,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setQueue(items: List<Pair<Uri, String>>) {
-        val c = controller ?: return toast("El reproductor aún no está listo")
+        val c = controller ?: run {
+            pendingQueue = items
+            toast("Conectando con el reproductor…")
+            return
+        }
         val media = items.map { (uri, name) ->
             MediaItem.Builder()
                 .setMediaId(uri.toString())
