@@ -66,6 +66,8 @@ class MainActivity : ComponentActivity() {
     private var controller: MediaController? = null
     private val ui = Handler(Looper.getMainLooper())
     private var userSeeking = false
+    private var tick = 0
+    private lateinit var favBtn: Button
     private var pendingQueue: List<Pair<Uri, String>>? = null
 
     private val green = Color.rgb(0, 226, 0)
@@ -130,6 +132,7 @@ class MainActivity : ComponentActivity() {
         PresetLibrary.Mode.MI_WINAMP -> "📚 Mi"
         PresetLibrary.Mode.COTC -> "📚 CotC"
         PresetLibrary.Mode.TODOS -> "📚 Todo"
+        PresetLibrary.Mode.FAVORITOS -> "📚 ★"
     }
 
     private fun showCollectionMenu(anchor: View) {
@@ -137,6 +140,7 @@ class MainActivity : ComponentActivity() {
         menu.menu.add(0, 1, 0, "Mi Winamp (${library.mineCount})")
         menu.menu.add(0, 2, 1, "Cream of the Crop")
         menu.menu.add(0, 3, 2, "Todos")
+        menu.menu.add(0, 6, 3, "★ Favoritos (${library.favoriteCount})")
         menu.menu.add(0, 4, 3, "Importar presets/texturas (.zip)…")
         menu.menu.add(0, 5, 4, "Importar carpeta…")
         menu.setOnMenuItemClickListener { item ->
@@ -144,6 +148,8 @@ class MainActivity : ComponentActivity() {
                 1 -> setCollection(PresetLibrary.Mode.MI_WINAMP)
                 2 -> setCollection(PresetLibrary.Mode.COTC)
                 3 -> setCollection(PresetLibrary.Mode.TODOS)
+                6 -> if (library.favoriteCount == 0) toast("Aún no tienes favoritos: toca ☆ en un preset que te guste")
+                     else setCollection(PresetLibrary.Mode.FAVORITOS)
                 4 -> importZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
                 5 -> importFolder.launch(null)
             }
@@ -285,6 +291,7 @@ class MainActivity : ComponentActivity() {
     private val ticker = object : Runnable {
         override fun run() {
             controller?.let { c ->
+                if (++tick % 4 == 0) updateTitle()
                 val pos = c.currentPosition.coerceAtLeast(0)
                 val dur = c.duration
                 timeText.text = fmt(pos)
@@ -320,9 +327,19 @@ class MainActivity : ComponentActivity() {
     private fun updateTitle() {
         val c = controller ?: return
         val md = c.mediaMetadata
-        val t = listOfNotNull(md.artist?.toString()?.takeIf { it.isNotBlank() }, md.title?.toString()).joinToString(" - ")
+        var t = listOfNotNull(
+            md.artist?.toString()?.takeIf { it.isNotBlank() },
+            md.title?.toString()?.takeIf { it.isNotBlank() },
+        ).joinToString(" - ")
+        // Respaldo: el nombre del archivo, sacado de la ruta de la canción actual
+        if (t.isBlank()) t = c.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }?.let { fileTitle(it) } ?: ""
         val n = if (c.mediaItemCount > 0) "${c.currentMediaItemIndex + 1}. " else ""
         setScroll(if (t.isBlank()) "WINAMP DE BOLSILLO" else "$n$t")
+    }
+
+    private val fileTitles = HashMap<String, String>()
+    private fun fileTitle(mediaId: String): String = fileTitles.getOrPut(mediaId) {
+        runCatching { displayName(Uri.parse(mediaId)).substringBeforeLast('.') }.getOrDefault("")
     }
 
     private fun updatePlayState() {
@@ -334,6 +351,7 @@ class MainActivity : ComponentActivity() {
 
     // ---------- Presets ----------
     private fun showPreset(i: Int) {
+        favBtn.text = if (library.isFavorite(i)) "★" else "☆"
         val name = library.nameOf(i)
         presetText.text = name
         banner.text = "${library.categoryOf(i)} · $name"
@@ -435,8 +453,8 @@ class MainActivity : ComponentActivity() {
         row.addView(playBtn, weight())
         row.addView(btn("■") { controller?.let { it.pause(); it.seekTo(0) } }, weight())
         row.addView(btn("⏭") { controller?.seekToNextMediaItem() }, weight())
-        row.addView(btn("⏏ Archivos") { pickFiles.launch(arrayOf("audio/*")) }, weight(1.6f))
-        row.addView(btn("📁 Carpeta") { pickFolder.launch(null) }, weight(1.6f))
+        row.addView(btn("⏏") { pickFiles.launch(arrayOf("audio/*")) }, weight())
+        row.addView(btn("📁") { pickFolder.launch(null) }, weight())
         p.addView(row)
 
         val prow = hRow()
@@ -462,8 +480,18 @@ class MainActivity : ComponentActivity() {
         }
         collectionBtn = btn(shortLabel()) { }
         collectionBtn.setOnClickListener { showCollectionMenu(it) }
+        favBtn = btn("☆") {
+            val i = library.current
+            if (i < 0) return@btn
+            val on = library.toggleFavorite(i)
+            favBtn.text = if (on) "★" else "☆"
+            toast(if (on) "★ Agregado a favoritos" else "Quitado de favoritos")
+        }
+        favBtn.setTextColor(Color.rgb(200, 140, 0))
+        prow.addView(favBtn, weight(0.8f))
         prow.addView(collectionBtn, weight(1.3f))
-        prow.addView(lockBtn, weight(0.8f)); prow.addView(shuffleBtn, weight(0.8f)); prow.addView(cutsBtn, weight(0.8f))
+        prow.addView(lockBtn, weight(0.8f))
+        row.addView(shuffleBtn, weight()); row.addView(cutsBtn, weight())
         p.addView(prow)
         return p
     }

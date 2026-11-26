@@ -16,9 +16,18 @@ import kotlin.random.Random
  */
 class PresetLibrary(private val context: Context) {
 
-    enum class Mode(val label: String) { MI_WINAMP("Mi Winamp"), COTC("Cream of the Crop"), TODOS("Todos") }
+    enum class Mode(val label: String) {
+        MI_WINAMP("Mi Winamp"), COTC("Cream of the Crop"), TODOS("Todos"), FAVORITOS("Favoritos")
+    }
 
-    private class Entry(val name: String, val category: String, val asset: String?, val file: File?)
+    private class Entry(val name: String, val category: String, val asset: String?, val file: File?) {
+        /** Identificador estable para favoritos: los de Mi Winamp por nombre, los demás por ruta. */
+        val key: String = if (category == "Mi Winamp") "mi:" + norm(name) else "cc:" + (asset ?: name)
+    }
+
+    private val prefs = context.getSharedPreferences("winamp", Context.MODE_PRIVATE)
+    private val favorites: MutableSet<String> = HashSet(prefs.getStringSet("favorites", emptySet()).orEmpty())
+    val favoriteCount get() = favorites.size
 
     private val cotc: List<Entry> = runCatching {
         context.assets.open("presets_index.txt").bufferedReader().readLines()
@@ -67,6 +76,7 @@ class PresetLibrary(private val context: Context) {
         entries = when (m) {
             Mode.MI_WINAMP -> if (my.isNotEmpty()) my else { ok = false; cotc }
             Mode.COTC -> cotc
+            Mode.FAVORITOS -> (my + cotc).filter { it.key in favorites }.distinctBy { it.key }
             Mode.TODOS -> {
                 val mineNames = my.map { norm(it.name) }.toHashSet()
                 my + cotc.filter { norm(it.name) !in mineNames }
@@ -76,6 +86,16 @@ class PresetLibrary(private val context: Context) {
         history.clear()
         current = -1
         return ok
+    }
+
+    fun isFavorite(i: Int): Boolean = entries.getOrNull(i)?.key in favorites
+
+    /** Marca o desmarca el preset como favorito. Devuelve el nuevo estado. */
+    @Synchronized fun toggleFavorite(i: Int): Boolean {
+        val k = entries.getOrNull(i)?.key ?: return false
+        val now = if (favorites.remove(k)) false else { favorites.add(k); true }
+        prefs.edit().putStringSet("favorites", HashSet(favorites)).apply()
+        return now
     }
 
     fun nameOf(i: Int): String = entries.getOrNull(i)?.name ?: ""
