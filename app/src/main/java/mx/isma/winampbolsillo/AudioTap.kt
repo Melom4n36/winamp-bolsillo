@@ -2,87 +2,205 @@ package mx.isma.winampbolsillo
 
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Copia el audio que está sonando (PCM) para que MilkDrop lo dibuje.
- * Lo llena el hilo de audio de ExoPlayer; lo vacía el hilo de OpenGL en cada cuadro.
- * No necesita permiso de micrófono: el audio sale directo del reproductor.
+ * Le pasa a MilkDrop el audio que está SONANDO en este instante, no el que el decodificador
+ * acaba de preparar. Android guarda en su búfer de salida entre 0.2 y 0.5 s de audio por
+ * adelantado; si el visual leyera el audio al decodificarse, reaccionaría antes que la bocina.
+ *
+ * Cada bloque de audio se guarda con su marca de tiempo, y el hilo de OpenGL solo entrega a
+ * projectM las muestras cuya hora ya pasó según el reloj real de reproducción.
  */
 @OptIn(UnstableApi::class)
-object AudioTap : TeeAudioProcessor.AudioBufferSink {
-    private const val CAPACITY = 48000 * 2 // ~0.5 s estéreo
-    private val ring = ShortArray(CAPACITY)
-    private var writePos = 0
-    private var available = 0
+object AudioTap {
+    private class Chunk(val ptsUs: Long, val data: ShortArray, val frames: Int)
+
     private val lock = Any()
-
-    @Volatile var channels: Int = 2
+    private val chunks = ArrayDeque<Chunk>()
+    private var sampleRate = 44100
+    @Volatile var channels = 2
         private set
-    @Volatile private var encoding: Int = C.ENCODING_PCM_16BIT
 
-    override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
+    // Reloj de reproducción (lo actualiza el hilo de audio)
+    private var lastPosUs = Long.MIN_VALUE
+    private var lastPosNanos = 0L
+    private var playing = false
+    private var emittedUntilUs = Long.MIN_VALUE
+
+    fun configure(rate: Int, ch: Int): Unit = synchronized(lock) {
+        sampleRate = rate.coerceAtLeast(8000)
+        channels = if (ch >= 2) 2 else 1
+        clearLocked()
+    }
+
+    fun reset(): Unit = synchronized(lock) { clearLocked() }
+
+    private fun clearLocked() {
+        chunks.clear()
+        lastPosUs = Long.MIN_VALUE
+        emittedUntilUs = Long.MIN_VALUE
+    }
+
+    fun setPlaying(p: Boolean): Unit = synchronized(lock) {
+        if (p != playing && lastPosUs != Long.MIN_VALUE) {
+            // congelar/reanudar el reloj sin saltos
+            lastPosUs = currentPosLocked()
+            lastPosNanos = System.nanoTime()
+        }
+        playing = p
+    }
+
+    fun updatePosition(posUs: Long) {
+        if (posUs == AudioSink.CURRENT_POSITION_NOT_SET) return
         synchronized(lock) {
-            channels = if (channelCount >= 2) 2 else 1
-            this.encoding = encoding
-            channelsIn = channelCount
-            writePos = 0
-            available = 0
+            lastPosUs = posUs
+            lastPosNanos = System.nanoTime()
         }
     }
 
-    @Volatile private var channelsIn: Int = 2
+    private fun currentPosLocked(): Long {
+        if (lastPosUs == Long.MIN_VALUE) return Long.MIN_VALUE
+        if (!playing) return lastPosUs
+        val dt = (System.nanoTime() - lastPosNanos) / 1000
+        return lastPosUs + dt.coerceIn(0, 250_000)
+    }
 
-    override fun handleBuffer(buffer: ByteBuffer) {
-        val b = buffer.duplicate().order(ByteOrder.nativeOrder())
-        val inCh = channelsIn.coerceAtLeast(1)
+    /** Guarda un bloque PCM (16 bits o float) con la marca de tiempo de su primera muestra. */
+    fun push(buf: ByteBuffer, encoding: Int, inChannels: Int, ptsUs: Long) {
+        val b = buf.duplicate().order(ByteOrder.nativeOrder())
         val outCh = channels
-        synchronized(lock) {
-            when (encoding) {
-                C.ENCODING_PCM_16BIT -> {
-                    val sb = b.asShortBuffer()
-                    val frames = sb.remaining() / inCh
-                    for (f in 0 until frames) {
-                        for (c in 0 until outCh) put(sb.get(f * inCh + c))
-                    }
-                }
-                C.ENCODING_PCM_FLOAT -> {
-                    val fb = b.asFloatBuffer()
-                    val frames = fb.remaining() / inCh
-                    for (f in 0 until frames) {
-                        for (c in 0 until outCh) {
-                            val v = (fb.get(f * inCh + c) * 32767f).coerceIn(-32768f, 32767f)
-                            put(v.toInt().toShort())
-                        }
-                    }
-                }
-                else -> Unit // otros formatos: MilkDrop se queda sin datos, no truena
+        val data: ShortArray
+        val frames: Int
+        when (encoding) {
+            C.ENCODING_PCM_16BIT -> {
+                val sb = b.asShortBuffer()
+                frames = sb.remaining() / inChannels
+                data = ShortArray(frames * outCh)
+                for (f in 0 until frames) for (c in 0 until outCh) data[f * outCh + c] = sb.get(f * inChannels + c)
             }
+            C.ENCODING_PCM_FLOAT -> {
+                val fb = b.asFloatBuffer()
+                frames = fb.remaining() / inChannels
+                data = ShortArray(frames * outCh)
+                for (f in 0 until frames) for (c in 0 until outCh) {
+                    data[f * outCh + c] = (fb.get(f * inChannels + c) * 32767f).coerceIn(-32768f, 32767f).toInt().toShort()
+                }
+            }
+            else -> return
+        }
+        if (frames == 0) return
+        synchronized(lock) {
+            chunks.addLast(Chunk(ptsUs, data, frames))
+            while (chunks.size > 400) chunks.removeFirst() // tope de seguridad (~varios segundos)
         }
     }
 
-    private fun put(s: Short) {
-        ring[writePos] = s
-        writePos = (writePos + 1) % CAPACITY
-        if (available < CAPACITY) available++
-    }
-
-    /** Copia hasta out.size muestras (intercaladas) a out. Devuelve el número de cuadros. */
+    /**
+     * Entrega en [out] las muestras que ya sonaron desde la última llamada (máximo out.size).
+     * Devuelve el número de cuadros (muestras por canal).
+     */
     fun drain(out: ShortArray): Int {
-        synchronized(lock) {
-            val ch = channels
-            val n = minOf(available, out.size) / ch * ch
-            if (n == 0) return 0
-            var read = (writePos - available + CAPACITY) % CAPACITY
-            for (i in 0 until n) {
-                out[i] = ring[read]
-                read = (read + 1) % CAPACITY
-            }
-            available -= n
-            return n / ch
-        }
+        synchronized(lock) { return drainLocked(out) }
     }
+
+    private fun drainLocked(out: ShortArray): Int {
+        val now = currentPosLocked()
+        if (now == Long.MIN_VALUE || chunks.isEmpty()) return 0
+        val ch = channels
+        val maxFrames = out.size / ch
+        val usPerFrame = 1_000_000.0 / sampleRate
+        // No más de ~80 ms hacia atrás: si el visual se atrasó, se salta lo viejo
+        val from = maxOf(emittedUntilUs, now - 80_000)
+
+        // Recolectar en orden; si hay más de lo que cabe, conservar lo más reciente
+        var count = 0
+        val tmp = ShortArray(maxFrames * ch)
+        for (chunk in chunks) {
+            if (chunk.ptsUs > now) break
+            for (f in 0 until chunk.frames) {
+                val t = chunk.ptsUs + (f * usPerFrame).toLong()
+                if (t > now) break
+                if (t <= from) continue
+                if (count == maxFrames) {
+                    System.arraycopy(tmp, ch, tmp, 0, (maxFrames - 1) * ch)
+                    count--
+                }
+                for (c in 0 until ch) tmp[count * ch + c] = chunk.data[f * ch + c]
+                count++
+            }
+        }
+        // Tirar los bloques que ya sonaron por completo
+        while (chunks.isNotEmpty()) {
+            val c = chunks.first()
+            if (c.ptsUs + (c.frames * usPerFrame).toLong() <= now) chunks.removeFirst() else break
+        }
+        emittedUntilUs = now
+        System.arraycopy(tmp, 0, out, 0, count * ch)
+        return count
+    }
+}
+
+/** Envuelve la salida de audio de ExoPlayer para copiar el PCM con su marca de tiempo. */
+@OptIn(UnstableApi::class)
+class TapAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+    private var enabled = false
+    private var encoding = C.ENCODING_PCM_16BIT
+    private var inChannels = 2
+    private var sampleRate = 44100
+    private var bytesPerFrame = 4
+    private var curPts = Long.MIN_VALUE
+    private var consumedBytes = 0L
+
+    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+        enabled = inputFormat.sampleMimeType == MimeTypes.AUDIO_RAW &&
+            (inputFormat.pcmEncoding == C.ENCODING_PCM_16BIT || inputFormat.pcmEncoding == C.ENCODING_PCM_FLOAT)
+        if (enabled) {
+            encoding = inputFormat.pcmEncoding
+            inChannels = inputFormat.channelCount.coerceAtLeast(1)
+            sampleRate = inputFormat.sampleRate
+            bytesPerFrame = inChannels * (if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2)
+            AudioTap.configure(sampleRate, inChannels)
+        }
+        curPts = Long.MIN_VALUE
+        super.configure(inputFormat, specifiedBufferSize, outputChannels)
+    }
+
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        if (!enabled) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        if (presentationTimeUs != curPts) {
+            curPts = presentationTimeUs
+            consumedBytes = 0
+        }
+        val start = buffer.position()
+        val copy = buffer.duplicate()
+        val done = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        val end = buffer.position()
+        if (end > start) {
+            copy.position(start)
+            copy.limit(end)
+            val chunkPts = curPts + consumedBytes / bytesPerFrame * 1_000_000L / sampleRate
+            AudioTap.push(copy.slice(), encoding, inChannels, chunkPts)
+            consumedBytes += (end - start)
+        }
+        AudioTap.updatePosition(super.getCurrentPositionUs(false))
+        return done
+    }
+
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        val p = super.getCurrentPositionUs(sourceEnded)
+        AudioTap.updatePosition(p)
+        return p
+    }
+
+    override fun play() { super.play(); AudioTap.setPlaying(true) }
+    override fun pause() { super.pause(); AudioTap.setPlaying(false) }
+    override fun flush() { super.flush(); curPts = Long.MIN_VALUE; AudioTap.reset() }
+    override fun reset() { super.reset(); AudioTap.reset() }
 }
