@@ -1,0 +1,2 @@
+# Cambiar este archivo dispara la descarga de candidatos del Winamp Skin Museum (orden curado del museo).
+cantidad=80

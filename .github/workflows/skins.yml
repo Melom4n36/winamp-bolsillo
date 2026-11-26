@@ -1,0 +1,53 @@
+name: Descargar skins candidatos
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/skins/pedido.txt"]
+
+permissions:
+  contents: write
+
+jobs:
+  skins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Consultar el museo y descargar
+        run: |
+          N=$(grep -oP 'cantidad=\K\d+' .github/skins/pedido.txt)
+          mkdir -p /tmp/out/skins
+          Q="{\"query\":\"{ skins(first: $N, sort: MUSEUM) { count nodes { md5 filename download_url nsfw } } }\"}"
+          curl -s -X POST -H 'Content-Type: application/json' --data "$Q" https://api.webamp.org/graphql > /tmp/out/lista.json
+          head -c 600 /tmp/out/lista.json; echo
+          python3 - <<'PY'
+          import json, subprocess, os, zipfile
+          d = json.load(open('/tmp/out/lista.json'))
+          nodes = d['data']['skins']['nodes']
+          ok = []
+          for n in nodes:
+              if n.get('nsfw'):
+                  continue
+              fn = os.path.basename(n['filename']).rsplit('.', 1)[0] + '.wsz'
+              path = '/tmp/out/skins/' + fn
+              r = subprocess.run(['curl', '-sL', '--max-time', '60', '-o', path, n['download_url']])
+              try:
+                  z = zipfile.ZipFile(path)
+                  names = [x.lower().replace('\\', '/').split('/')[-1] for x in z.namelist()]
+                  if 'main.bmp' in names and 'cbuttons.bmp' in names:
+                      ok.append({'md5': n['md5'], 'file': fn, 'url': n['download_url']})
+                  else:
+                      os.remove(path)
+              except Exception:
+                  if os.path.exists(path): os.remove(path)
+          json.dump(ok, open('/tmp/out/ok.json', 'w'), indent=1)
+          print('validos', len(ok))
+          PY
+      - name: Publicar en la rama skins-candidatos
+        if: always()
+        run: |
+          cd /tmp/out
+          git init -q && git checkout -q -b skins-candidatos
+          git -c user.name=ci -c user.email=ci@local add . && git -c user.name=ci -c user.email=ci@local commit -q -m "candidatos ${{ github.run_number }}"
+          git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" skins-candidatos
