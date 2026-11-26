@@ -67,6 +67,10 @@ class MainActivity : ComponentActivity() {
     private val ui = Handler(Looper.getMainLooper())
     private var userSeeking = false
     private var tick = 0
+    private lateinit var mainWin: MainWindowView
+    private var stopped = true
+    private var curTitle = "WINAMP DE BOLSILLO"
+    private var kbpsFor: String? = null
     private lateinit var favBtn: Button
     private var pendingQueue: List<Pair<Uri, String>>? = null
 
@@ -182,7 +186,11 @@ class MainActivity : ComponentActivity() {
         }
         vizFrame.addView(banner, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
 
-        topPanel = buildTop()
+        buildTop() // widgets de respaldo (no se muestran)
+        mainWin = MainWindowView(this).apply { listener = mainListener }
+        topPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
+        topPanel.addView(mainWin, LinearLayout.LayoutParams(MATCH, WRAP))
+        loadSavedSkin()
         panel = buildPanel()
         root.addView(topPanel, LinearLayout.LayoutParams(MATCH, WRAP))
         root.addView(vizFrame, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -295,6 +303,16 @@ class MainActivity : ComponentActivity() {
                 val pos = c.currentPosition.coerceAtLeast(0)
                 val dur = c.duration
                 timeText.text = fmt(pos)
+                mainWin.positionMs = pos
+                mainWin.durationMs = dur.coerceAtLeast(0)
+                if (c.isPlaying) stopped = false
+                mainWin.playState = if (c.isPlaying) 1 else if (stopped || c.mediaItemCount == 0) 0 else 2
+                mainWin.shuffle = c.shuffleModeEnabled
+                mainWin.repeat = c.repeatMode != Player.REPEAT_MODE_OFF
+                mainWin.volume = c.volume
+                mainWin.khz = AudioTap.sampleRate / 1000
+                mainWin.stereo = AudioTap.channels >= 2
+                mainWin.invalidate()
                 if (!userSeeking && dur > 0) seek.progress = (pos * 1000 / dur).toInt()
             }
             ui.postDelayed(this, 250)
@@ -335,6 +353,8 @@ class MainActivity : ComponentActivity() {
         if (t.isBlank()) t = c.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }?.let { fileTitle(it) } ?: ""
         val n = if (c.mediaItemCount > 0) "${c.currentMediaItemIndex + 1}. " else ""
         setScroll(if (t.isBlank()) "WINAMP DE BOLSILLO" else "$n$t")
+        mainWin.title = if (t.isBlank()) "WINAMP DE BOLSILLO" else "$n$t"
+        updateKbps()
     }
 
     private val fileTitles = HashMap<String, String>()
@@ -347,6 +367,104 @@ class MainActivity : ComponentActivity() {
         playBtn.text = if (playing) "❚❚" else "▶"
         if (playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    // ---------- Ventana principal con skin ----------
+    private val mainListener = object : MainWindowView.Listener {
+        override fun onPrev() { controller?.seekToPreviousMediaItem() }
+        override fun onPlay() {
+            val c = controller ?: return
+            if (c.mediaItemCount == 0) { pickFiles.launch(arrayOf("audio/*")); return }
+            if (stopped) c.seekTo(0)
+            stopped = false
+            c.play()
+        }
+        override fun onPause() { controller?.let { if (it.isPlaying) it.pause() else if (!stopped) it.play() } }
+        override fun onStop() { controller?.let { it.pause(); it.seekTo(0) }; stopped = true }
+        override fun onNext() { controller?.seekToNextMediaItem() }
+        override fun onEject() { pickFiles.launch(arrayOf("audio/*")) }
+        override fun onSeek(fraction: Float) { controller?.let { if (it.duration > 0) it.seekTo((it.duration * fraction).toLong()) } }
+        override fun onVolume(v: Float) { controller?.volume = v }
+        override fun onShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
+        override fun onRepeat() {
+            controller?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF }
+        }
+        override fun onEq() { toast("El ecualizador llega en la etapa 3") }
+        override fun onPlaylist() { toast("La lista de reproducción llega en la etapa 3") }
+        override fun onTitleTap() { }
+    }
+
+    /** kbps promedio = tamaño del archivo / duración (lo mismo que muestra Winamp en VBR). */
+    private fun updateKbps() {
+        val c = controller ?: return
+        val id = c.currentMediaItem?.mediaId ?: return
+        val dur = c.duration
+        if (dur <= 0 || id == kbpsFor) return
+        kbpsFor = id
+        Thread {
+            val len = runCatching { DocumentFile.fromSingleUri(this, Uri.parse(id))?.length() ?: 0L }.getOrDefault(0L)
+            val k = if (len > 0) (len * 8 / dur).toInt() else 0 // bytes*8/ms = kbit/s
+            runOnUiThread { mainWin.kbps = k.coerceIn(0, 999) }
+        }.start()
+    }
+
+    // ---------- Skins ----------
+    private val importSkins = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@registerForActivityResult
+        Thread {
+            var n = 0
+            var last: java.io.File? = null
+            for (u in uris) {
+                val name = displayName(u).let { if (it.endsWith(".wsz", true) || it.endsWith(".zip", true)) it.substringBeforeLast('.') + ".wsz" else "$it.wsz" }
+                val out = java.io.File(Skin.dir(this), name)
+                val ok = runCatching {
+                    contentResolver.openInputStream(u)?.use { i -> out.outputStream().use { i.copyTo(it) } }
+                    Skin.fromFile(this, out) != null
+                }.getOrDefault(false)
+                if (ok) { n++; last = out } else out.delete()
+            }
+            runOnUiThread {
+                toast(if (n > 0) "$n skin(s) importado(s)" else "No pude leer esos archivos como skins .wsz")
+                last?.let { applySkin(it) }
+            }
+        }.start()
+    }
+
+    private fun applySkin(f: java.io.File?) {
+        Thread {
+            val s = if (f == null) Skin.base(this) else Skin.fromFile(this, f)
+            runOnUiThread {
+                if (s == null) { toast("Ese skin no se pudo cargar"); return@runOnUiThread }
+                mainWin.skin = s
+                prefs.edit().putString("skin", f?.name ?: "").apply()
+            }
+        }.start()
+    }
+
+    private fun loadSavedSkin() {
+        val name = prefs.getString("skin", "") ?: ""
+        val f = if (name.isEmpty()) null else java.io.File(Skin.dir(this), name).takeIf { it.exists() }
+        applySkin(f)
+    }
+
+    private fun showSkinMenu(anchor: View) {
+        val menu = PopupMenu(this, anchor)
+        val files = Skin.installed(this)
+        val current = prefs.getString("skin", "") ?: ""
+        menu.menu.add(0, 1, 0, "Importar skins (.wsz)…")
+        menu.menu.add(0, 2, 1, (if (current.isEmpty()) "● " else "") + "Winamp base")
+        files.forEachIndexed { i, f ->
+            menu.menu.add(0, 100 + i, 2 + i, (if (f.name == current) "● " else "") + f.nameWithoutExtension.replace('_', ' '))
+        }
+        menu.setOnMenuItemClickListener { item ->
+            when (val id = item.itemId) {
+                1 -> importSkins.launch(arrayOf("*/*"))
+                2 -> applySkin(null)
+                else -> files.getOrNull(id - 100)?.let { applySkin(it) }
+            }
+            true
+        }
+        menu.show()
     }
 
     // ---------- Presets ----------
@@ -448,13 +566,10 @@ class MainActivity : ComponentActivity() {
         val p = panelBox()
 
         val row = hRow()
-        row.addView(btn("⏮") { controller?.seekToPreviousMediaItem() }, weight())
-        playBtn = btn("▶") { controller?.let { if (it.isPlaying) it.pause() else it.play() } }
-        row.addView(playBtn, weight())
-        row.addView(btn("■") { controller?.let { it.pause(); it.seekTo(0) } }, weight())
-        row.addView(btn("⏭") { controller?.seekToNextMediaItem() }, weight())
+        playBtn = btn("▶") { }
         row.addView(btn("⏏") { pickFiles.launch(arrayOf("audio/*")) }, weight())
         row.addView(btn("📁") { pickFolder.launch(null) }, weight())
+        row.addView(btn("🎨 Skin") { }.also { b -> b.setOnClickListener { showSkinMenu(b) } }, weight(1.4f))
         p.addView(row)
 
         val prow = hRow()

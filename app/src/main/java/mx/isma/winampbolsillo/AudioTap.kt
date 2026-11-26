@@ -24,7 +24,18 @@ object AudioTap {
 
     private val lock = Any()
     private val chunks = ArrayDeque<Chunk>()
-    private var sampleRate = 44100
+    @Volatile var sampleRate = 44100
+        private set
+
+    // Últimas muestras (mono) que ya sonaron, para el analizador de espectro de la ventana principal
+    private val recent = FloatArray(1024)
+    private var recentPos = 0
+
+    /** Copia las últimas recent.size muestras mono a [out] (mismo tamaño). */
+    fun latest(out: FloatArray): Unit = synchronized(lock) {
+        val n = recent.size
+        for (i in 0 until minOf(out.size, n)) out[i] = recent[(recentPos + i) % n]
+    }
     @Volatile var channels = 2
         private set
 
@@ -142,6 +153,12 @@ object AudioTap {
             if (c.ptsUs + (c.frames * usPerFrame).toLong() <= now) chunks.removeFirst() else break
         }
         emittedUntilUs = now
+        for (f in 0 until count) {
+            var v = 0f
+            for (c in 0 until ch) v += tmp[f * ch + c]
+            recent[recentPos] = v / (ch * 32768f)
+            recentPos = (recentPos + 1) % recent.size
+        }
         System.arraycopy(tmp, 0, out, 0, count * ch)
         return count
     }

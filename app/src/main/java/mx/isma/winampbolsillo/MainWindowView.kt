@@ -1,0 +1,349 @@
+package mx.isma.winampbolsillo
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.view.MotionEvent
+import android.view.View
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * La ventana principal de Winamp 2 (275×116 píxeles), dibujada pieza por pieza con las imágenes
+ * del skin y ampliada al ancho de la pantalla sin suavizado, para que conserve el pixel art.
+ * Coordenadas tomadas del Winamp original (documentadas por el proyecto Webamp).
+ */
+class MainWindowView(context: Context) : View(context) {
+
+    interface Listener {
+        fun onPrev(); fun onPlay(); fun onPause(); fun onStop(); fun onNext(); fun onEject()
+        fun onSeek(fraction: Float)
+        fun onVolume(v: Float)
+        fun onShuffle(); fun onRepeat()
+        fun onEq(); fun onPlaylist()
+        fun onTitleTap()
+    }
+
+    var listener: Listener? = null
+    var skin: Skin? = null
+        set(v) { field = v; invalidate() }
+
+    // ---------- Estado que se muestra ----------
+    var title = "WINAMP DE BOLSILLO"
+        set(v) { if (v != field) { field = v; scroll = 0 } }
+    var positionMs = 0L
+    var durationMs = 0L
+    var playState = 0 // 0 detenido, 1 reproduciendo, 2 pausa
+    var volume = 1f
+    var shuffle = false
+    var repeat = false
+    var kbps = 0
+    var khz = 0
+    var stereo = true
+    var eqOn = false
+    var plOn = false
+    var showRemaining = false
+
+    private val off = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+    private val oc = Canvas(off)
+    private val pixel = Paint().apply { isFilterBitmap = false; isAntiAlias = false; isDither = false }
+    private val src = Rect()
+    private val dst = Rect()
+    private val full = Rect()
+
+    // Marquesina
+    private var scroll = 0
+    private var lastScroll = 0L
+
+    // Analizador de espectro (19 barras de 3 px, como Winamp)
+    private val samples = FloatArray(1024)
+    private val bars = FloatArray(19)
+    private val peaks = FloatArray(19)
+    private val re = FloatArray(512)
+    private val im = FloatArray(512)
+
+    // Toque
+    private var pressed: String? = null
+    private var dragPos = -1f
+    private var dragVol = -1f
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        setMeasuredDimension(w, (w * H.toFloat() / W).roundToInt())
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val s = skin ?: return
+        drawWindow(s)
+        full.set(0, 0, width, height)
+        canvas.drawBitmap(off, null, full, pixel)
+        if (playState == 1 || pressed != null || bars.any { it > 0.01f }) postInvalidateOnAnimation()
+    }
+
+    private fun blit(b: Bitmap?, sx: Int, sy: Int, w: Int, h: Int, dx: Int, dy: Int) {
+        if (b == null || sx + w > b.width || sy + h > b.height) return
+        src.set(sx, sy, sx + w, sy + h); dst.set(dx, dy, dx + w, dy + h)
+        oc.drawBitmap(b, src, dst, pixel)
+    }
+
+    private fun drawWindow(s: Skin) {
+        blit(s.bmp("main.bmp"), 0, 0, W, H, 0, 0)
+        blit(s.bmp("titlebar.bmp"), 27, 0, 275, 14, 0, 0)
+
+        // Botones de transporte (fila de abajo del CBUTTONS = presionados)
+        val cb = s.bmp("cbuttons.bmp")
+        BUTTONS.forEach { (id, sx, w, dx) -> blit(cb, sx, if (pressed == id) 18 else 0, w, 18, dx, 88) }
+        blit(cb, 114, if (pressed == "eject") 16 else 0, 22, 16, 136, 89)
+
+        // Indicador de estado
+        val pp = s.bmp("playpaus.bmp")
+        when (playState) {
+            1 -> { blit(pp, 0, 0, 9, 9, 26, 28); blit(pp, 39, 0, 3, 9, 24, 28) }
+            2 -> blit(pp, 9, 0, 9, 9, 26, 28)
+            else -> blit(pp, 18, 0, 9, 9, 26, 28)
+        }
+
+        // Tiempo (en pausa parpadea, como el original)
+        val blinkOff = playState == 2 && (System.currentTimeMillis() / 500) % 2 == 0L
+        if (!blinkOff) drawTime(s)
+
+        drawSpectrum(s)
+
+        // Marquesina, kbps, kHz
+        val now = System.currentTimeMillis()
+        val text = "$title  ***  "
+        val fits = title.length * 5 <= 154
+        if (!fits && now - lastScroll > 200) { scroll = (scroll + 1) % text.length; lastScroll = now }
+        val shown = if (fits) title else text.substring(scroll) + text.substring(0, scroll)
+        drawText(s, shown, 111, 27, 154)
+        if (kbps > 0) drawText(s, kbps.toString().padStart(3).takeLast(3), 111, 43, 15)
+        if (khz > 0) drawText(s, khz.toString().padStart(2).takeLast(2), 156, 43, 10)
+
+        // Mono / estéreo
+        val ms = s.bmp("monoster.bmp")
+        val active = playState != 0
+        blit(ms, 29, if (active && !stereo) 0 else 12, 27, 12, 212, 41)
+        blit(ms, 0, if (active && stereo) 0 else 12, 29, 12, 239, 41)
+
+        // Volumen (28 fondos apilados de 15 px) y su perilla
+        val vol = s.bmp("volume.bmp")
+        val v = if (dragVol >= 0) dragVol else volume
+        blit(vol, 0, (v * 27).roundToInt() * 15, 68, 13, 107, 57)
+        blit(vol, if (pressed == "volume") 0 else 15, 422, 14, 11, 107 + (v * 51).roundToInt(), 58)
+
+        // Balance (solo se dibuja centrado)
+        val bal = s.bmp("balance.bmp") ?: vol
+        blit(bal, 9, 0, 38, 13, 177, 57)
+        blit(bal, 15, 422, 14, 11, 177 + 12, 58)
+
+        // EQ / PL
+        val sr = s.bmp("shufrep.bmp")
+        blit(sr, if (pressed == "eq") 46 else 0, if (eqOn) 73 else 61, 23, 12, 219, 58)
+        blit(sr, if (pressed == "pl") 69 else 23, if (plOn) 73 else 61, 23, 12, 242, 58)
+
+        // Barra de posición
+        val pb = s.bmp("posbar.bmp")
+        blit(pb, 0, 0, 248, 10, 16, 72)
+        if (durationMs > 0) {
+            val f = if (dragPos >= 0) dragPos else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+            blit(pb, if (pressed == "pos") 278 else 248, 0, 29, 10, 16 + (f * (248 - 29)).roundToInt(), 72)
+        }
+
+        // Shuffle / Repeat
+        blit(sr, 28, (if (shuffle) 30 else 0) + (if (pressed == "shuffle") 15 else 0), 47, 15, 164, 89)
+        blit(sr, 0, (if (repeat) 30 else 0) + (if (pressed == "repeat") 15 else 0), 28, 15, 210, 89)
+    }
+
+    private fun drawTime(s: Skin) {
+        val ex = s.has("nums_ex.bmp")
+        val nums = if (ex) s.bmp("nums_ex.bmp") else s.bmp("numbers.bmp")
+        var ms = positionMs
+        if (showRemaining && durationMs > 0) ms = (durationMs - positionMs).coerceAtLeast(0)
+        if (playState == 0) ms = 0
+        val sec = ms / 1000
+        val m = ((sec / 60) % 100).toInt()
+        val d = intArrayOf(m / 10, m % 10, ((sec % 60) / 10).toInt(), (sec % 10).toInt())
+        val xs = intArrayOf(48, 60, 78, 90)
+        for (i in 0..3) blit(nums, d[i] * 9, 0, 9, 13, xs[i], 26)
+        if (showRemaining) {
+            if (ex) blit(nums, 99, 0, 9, 13, 36, 26) else blit(nums, 20, 6, 5, 1, 38, 32)
+        }
+    }
+
+    private fun drawText(s: Skin, str: String, x0: Int, y: Int, maxW: Int) {
+        val t = s.bmp("text.bmp")
+        var x = x0
+        for (ch in str.lowercase()) {
+            if (x + 5 > x0 + maxW) break
+            val p = FONT[ch] ?: FONT[' ']!!
+            blit(t, p.second * 5, p.first * 6, 5, 6, x, y)
+            x += 5
+        }
+    }
+
+    // ---------- Analizador de espectro ----------
+    private fun drawSpectrum(s: Skin) {
+        val c = s.visColors
+        if (playState == 1) {
+            AudioTap.latest(samples)
+            computeBands()
+        } else {
+            for (i in bars.indices) bars[i] = max(0f, bars[i] - 0.06f)
+        }
+        val p = Paint()
+        for (b in bars.indices) {
+            val h = (bars[b] * 16).roundToInt().coerceIn(0, 16)
+            val x = 24 + b * 4
+            for (row in 16 - h until 16) {
+                p.color = c[(2 + row).coerceAtMost(17)]
+                oc.drawRect(x.toFloat(), (43 + row).toFloat(), (x + 3).toFloat(), (44 + row).toFloat(), p)
+            }
+            peaks[b] = if (bars[b] >= peaks[b]) bars[b] else max(0f, peaks[b] - 0.02f)
+            val py = 43 + 16 - (peaks[b] * 16).roundToInt().coerceIn(1, 16)
+            if (peaks[b] > 0.02f) {
+                p.color = c[23]
+                oc.drawRect(x.toFloat(), py.toFloat(), (x + 3).toFloat(), (py + 1).toFloat(), p)
+            }
+        }
+    }
+
+    private fun computeBands() {
+        val n = 512
+        val offset = samples.size - n
+        for (i in 0 until n) {
+            val w = 0.5f - 0.5f * kotlin.math.cos(2 * Math.PI * i / (n - 1)).toFloat()
+            re[i] = samples[offset + i] * w; im[i] = 0f
+        }
+        fft(re, im)
+        val half = n / 2
+        // 19 bandas en escala logarítmica, de ~40 Hz a ~16 kHz
+        for (b in 0 until 19) {
+            val lo = (1.5 * Math.pow(half / 1.5, b / 19.0)).toInt().coerceIn(1, half - 1)
+            val hi = (1.5 * Math.pow(half / 1.5, (b + 1) / 19.0)).toInt().coerceIn(lo + 1, half)
+            var m = 0f
+            for (k in lo until hi) m = max(m, hypot(re[k], im[k]))
+            val db = (20 * ln(m + 1e-6f) / ln(10f) + 10f) / 45f
+            val v = db.coerceIn(0f, 1f)
+            bars[b] = if (v > bars[b]) v else max(v, bars[b] - 0.05f)
+        }
+    }
+
+    private fun fft(x: FloatArray, y: FloatArray) {
+        val n = x.size
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+            j = j xor bit
+            if (i < j) { var t = x[i]; x[i] = x[j]; x[j] = t; t = y[i]; y[i] = y[j]; y[j] = t }
+        }
+        var len = 2
+        while (len <= n) {
+            val ang = -2 * Math.PI / len
+            val wr = kotlin.math.cos(ang).toFloat(); val wi = kotlin.math.sin(ang).toFloat()
+            var i = 0
+            while (i < n) {
+                var cr = 1f; var ci = 0f
+                for (k in 0 until len / 2) {
+                    val ar = x[i + k]; val ai = y[i + k]
+                    val br = x[i + k + len / 2] * cr - y[i + k + len / 2] * ci
+                    val bi = x[i + k + len / 2] * ci + y[i + k + len / 2] * cr
+                    x[i + k] = ar + br; y[i + k] = ai + bi
+                    x[i + k + len / 2] = ar - br; y[i + k + len / 2] = ai - bi
+                    val nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr
+                }
+                i += len
+            }
+            len = len shl 1
+        }
+    }
+
+    // ---------- Toque ----------
+    private fun hit(x: Float, y: Float): String? {
+        for ((id, r) in HITS) if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]) return id
+        return null
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val sx = e.x * W / width
+        val sy = e.y * H / height
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                pressed = hit(sx, sy)
+                if (pressed == "pos") dragPos = ((sx - 16 - 14.5f) / (248 - 29)).coerceIn(0f, 1f)
+                if (pressed == "volume") dragVol = ((sx - 107 - 7) / 51f).coerceIn(0f, 1f)
+                invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (pressed == "pos") dragPos = ((sx - 16 - 14.5f) / (248 - 29)).coerceIn(0f, 1f)
+                if (pressed == "volume") { dragVol = ((sx - 107 - 7) / 51f).coerceIn(0f, 1f); listener?.onVolume(dragVol) }
+                invalidate()
+            }
+            MotionEvent.ACTION_UP -> {
+                val id = pressed
+                val inside = hit(sx, sy) == id
+                when (id) {
+                    "pos" -> listener?.onSeek(dragPos)
+                    "volume" -> { volume = dragVol; listener?.onVolume(dragVol) }
+                    else -> if (inside) when (id) {
+                        "prev" -> listener?.onPrev(); "play" -> listener?.onPlay(); "pause" -> listener?.onPause()
+                        "stop" -> listener?.onStop(); "next" -> listener?.onNext(); "eject" -> listener?.onEject()
+                        "shuffle" -> listener?.onShuffle(); "repeat" -> listener?.onRepeat()
+                        "eq" -> listener?.onEq(); "pl" -> listener?.onPlaylist()
+                        "time" -> showRemaining = !showRemaining
+                        "title" -> listener?.onTitleTap()
+                    }
+                }
+                pressed = null; dragPos = -1f; dragVol = -1f
+                invalidate()
+            }
+            MotionEvent.ACTION_CANCEL -> { pressed = null; dragPos = -1f; dragVol = -1f; invalidate() }
+        }
+        return true
+    }
+
+    companion object {
+        const val W = 275
+        const val H = 116
+
+        private data class Btn(val id: String, val sx: Int, val w: Int, val dx: Int)
+        private val BUTTONS = listOf(
+            Btn("prev", 0, 23, 16), Btn("play", 23, 23, 39), Btn("pause", 46, 23, 62),
+            Btn("stop", 69, 23, 85), Btn("next", 92, 22, 108),
+        )
+
+        // Zonas táctiles: x, y, ancho, alto (en píxeles del skin). Un poco más altas que el dibujo,
+        // porque un dedo es más grande que un puntero.
+        private val HITS = listOf(
+            "prev" to intArrayOf(16, 84, 23, 26), "play" to intArrayOf(39, 84, 23, 26),
+            "pause" to intArrayOf(62, 84, 23, 26), "stop" to intArrayOf(85, 84, 23, 26),
+            "next" to intArrayOf(108, 84, 22, 26), "eject" to intArrayOf(136, 84, 22, 26),
+            "shuffle" to intArrayOf(164, 84, 46, 26), "repeat" to intArrayOf(210, 84, 28, 26),
+            "pos" to intArrayOf(10, 68, 260, 16),
+            "volume" to intArrayOf(104, 54, 72, 16), "eq" to intArrayOf(219, 54, 23, 16), "pl" to intArrayOf(242, 54, 23, 16),
+            "time" to intArrayOf(36, 22, 70, 20), "title" to intArrayOf(108, 20, 160, 16),
+        )
+
+        private val FONT: Map<Char, Pair<Int, Int>> = HashMap<Char, Pair<Int, Int>>().apply {
+            "abcdefghijklmnopqrstuvwxyz\"@".forEachIndexed { i, c -> put(c, 0 to i) }
+            put(' ', 0 to 30)
+            "0123456789".forEachIndexed { i, c -> put(c, 1 to i) }
+            val row1 = mapOf('…' to 10, '.' to 11, ':' to 12, '(' to 13, ')' to 14, '-' to 15, '\'' to 16, '!' to 17,
+                '_' to 18, '+' to 19, '\\' to 20, '/' to 21, '[' to 22, ']' to 23, '^' to 24, '&' to 25, '%' to 26,
+                ',' to 27, '=' to 28, '$' to 29, '#' to 30, '<' to 22, '>' to 23, '{' to 22, '}' to 23)
+            row1.forEach { (c, i) -> put(c, 1 to i) }
+            put('?', 2 to 3); put('*', 2 to 4)
+            // Acentos: se dibujan sin acento
+            "áàäâ".forEach { put(it, 0 to 0) }; "éèëê".forEach { put(it, 0 to 4) }
+            "íìïî".forEach { put(it, 0 to 8) }; "óòöô".forEach { put(it, 0 to 14) }
+            "úùüû".forEach { put(it, 0 to 20) }; put('ñ', 0 to 13)
+        }
+    }
+}
