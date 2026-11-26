@@ -221,6 +221,7 @@ class MainActivity : ComponentActivity() {
         setupGestures()
         refreshToggles()
         connectPlayer()
+        handleViewIntent(intent)
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -229,6 +230,22 @@ class MainActivity : ComponentActivity() {
         if (library.size == 0) toast("No se encontraron presets en el APK")
         else if (savedMode == PresetLibrary.Mode.MI_WINAMP && library.mode != savedMode)
             toast("Toca 📚 para importar tus presets de Winamp")
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleViewIntent(intent)
+    }
+
+    /** "Abrir con Winamp de bolsillo" desde otra app: agrega la canción y la reproduce. */
+    private fun handleViewIntent(i: Intent?) {
+        if (i?.action != Intent.ACTION_VIEW) return
+        val uri = i.data ?: return
+        i.action = null // no repetir al girar la pantalla
+        keepPermission(uri)
+        val name = runCatching { displayName(uri) }.getOrDefault("Pista")
+        if (controller == null) { pendingQueue = listOf(uri to name); return }
+        setQueue(listOf(uri to name))
     }
 
     override fun onStart() {

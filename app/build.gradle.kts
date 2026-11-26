@@ -17,7 +17,9 @@ android {
         versionCode = runNumber
         versionName = "0.1.$runNumber"
 
-        ndk { abiFilters += listOf("arm64-v8a") }
+        // Para el celular basta arm64; las pruebas en emulador compilan también x86_64 (-Pabis=...)
+        val abis = (project.findProperty("abis") as String?)?.split(",") ?: listOf("arm64-v8a")
+        ndk { abiFilters += abis }
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DANDROID_STL=c++_static")
