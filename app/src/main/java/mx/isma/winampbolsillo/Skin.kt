@@ -75,8 +75,27 @@ class Skin private constructor(
         // ---------- Biblioteca de skins guardados en el celular ----------
         fun dir(context: Context) = File(context.filesDir, "skins").apply { mkdirs() }
 
-        fun installed(context: Context): List<File> =
-            dir(context).listFiles { f -> f.name.endsWith(".wsz", true) }.orEmpty()
+        fun installed(context: Context): List<File> {
+            installBundled(context)
+            return dir(context).listFiles { f -> f.name.endsWith(".wsz", true) }.orEmpty()
                 .sortedBy { it.name.lowercase() }
+        }
+
+        /** Copia los skins que vienen dentro del APK (assets/skins_bundled) la primera vez. */
+        fun installBundled(context: Context) {
+            val prefs = context.getSharedPreferences("winamp", Context.MODE_PRIVATE)
+            val version = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            )
+            if (prefs.getLong("bundledSkinsVersion", -1) == version) return
+            val d = dir(context)
+            for (n in runCatching { context.assets.list("skins_bundled") }.getOrNull().orEmpty()) {
+                if (!n.endsWith(".wsz", true)) continue
+                val out = File(d, n)
+                if (out.exists()) continue
+                runCatching { context.assets.open("skins_bundled/$n").use { i -> out.outputStream().use { i.copyTo(it) } } }
+            }
+            prefs.edit().putLong("bundledSkinsVersion", version).apply()
+        }
     }
 }

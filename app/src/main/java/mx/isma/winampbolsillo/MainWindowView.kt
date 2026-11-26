@@ -298,7 +298,7 @@ class MainWindowView(context: Context) : View(context) {
                         "shuffle" -> listener?.onShuffle(); "repeat" -> listener?.onRepeat()
                         "eq" -> listener?.onEq(); "pl" -> listener?.onPlaylist()
                         "time" -> showRemaining = !showRemaining
-                        "title" -> listener?.onTitleTap()
+                        "title", "titlebar" -> listener?.onTitleTap()
                     }
                 }
                 pressed = null; dragPos = -1f; dragVol = -1f
@@ -329,6 +329,7 @@ class MainWindowView(context: Context) : View(context) {
             "pos" to intArrayOf(10, 68, 260, 16),
             "volume" to intArrayOf(104, 54, 72, 16), "eq" to intArrayOf(219, 54, 23, 16), "pl" to intArrayOf(242, 54, 23, 16),
             "time" to intArrayOf(36, 22, 70, 20), "title" to intArrayOf(108, 20, 160, 16),
+            "titlebar" to intArrayOf(0, 0, 275, 16),
         )
 
         private val FONT: Map<Char, Pair<Int, Int>> = HashMap<Char, Pair<Int, Int>>().apply {

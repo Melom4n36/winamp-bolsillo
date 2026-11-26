@@ -391,7 +391,7 @@ class MainActivity : ComponentActivity() {
         }
         override fun onEq() { toast("El ecualizador llega en la etapa 3") }
         override fun onPlaylist() { toast("La lista de reproducción llega en la etapa 3") }
-        override fun onTitleTap() { }
+        override fun onTitleTap() { showSkinMenu(mainWin) }
     }
 
     /** kbps promedio = tamaño del archivo / duración (lo mismo que muestra Winamp en VBR). */
