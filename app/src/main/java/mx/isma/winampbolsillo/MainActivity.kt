@@ -303,8 +303,12 @@ class MainActivity : ComponentActivity() {
         val media = items.map { (uri, name) ->
             MediaItem.Builder()
                 .setMediaId(uri.toString())
-                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
-                .setMediaMetadata(MediaMetadata.Builder().setTitle(name.substringBeforeLast('.')).build())
+                .setRequestMetadata(
+                    MediaItem.RequestMetadata.Builder()
+                        .setMediaUri(uri)
+                        .setExtras(Bundle().apply { putString(PlaybackService.EXTRA_NAME, name.substringBeforeLast('.')) })
+                        .build()
+                )
                 .build()
         }
         c.setMediaItems(media)

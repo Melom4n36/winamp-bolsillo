@@ -6,7 +6,10 @@ import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -40,6 +43,24 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
+    /**
+     * Si la canción no trae portada, muestra el logo de la app en la notificación y la
+     * pantalla de bloqueo; si no trae título en sus etiquetas, usa el nombre del archivo.
+     */
+    private class FallbackMetadataPlayer(player: Player, private val art: ByteArray?) : ForwardingPlayer(player) {
+        override fun getMediaMetadata(): MediaMetadata {
+            val md = super.getMediaMetadata()
+            val needArt = art != null && md.artworkData == null && md.artworkUri == null
+            val fileName = currentMediaItem?.requestMetadata?.extras?.getString(EXTRA_NAME)
+            val needTitle = md.title.isNullOrBlank() && fileName != null
+            if (!needArt && !needTitle) return md
+            val b = md.buildUpon()
+            if (needArt) b.setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            if (needTitle) b.setTitle(fileName)
+            return b.build()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this, TapRenderersFactory(this))
@@ -60,7 +81,8 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        session = MediaSession.Builder(this, player)
+        val art = runCatching { resources.openRawResource(R.drawable.artwork_default).use { it.readBytes() } }.getOrNull()
+        session = MediaSession.Builder(this, FallbackMetadataPlayer(player, art))
             .setSessionActivity(openApp)
             .setCallback(object : MediaSession.Callback {
                 // Las canciones llegan desde la pantalla con la ruta en requestMetadata.mediaUri
@@ -95,5 +117,9 @@ class PlaybackService : MediaSessionService() {
         }
         session = null
         super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_NAME = "fileName"
     }
 }
