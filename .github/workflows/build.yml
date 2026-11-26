@@ -55,7 +55,8 @@ jobs:
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           ls $ANDROID_HOME/ndk || true
-          gradle --no-daemon --stacktrace assembleRelease
+          set -o pipefail
+          gradle --no-daemon --stacktrace assembleRelease 2>&1 | tee /tmp/gradle.log
 
       - name: Renombrar APK
         run: |
@@ -78,3 +79,14 @@ jobs:
             Cambios: ${{ github.event.head_commit.message }}
           files: out/*.apk
           make_latest: true
+
+      # El repo es privado: deja el resultado en la rama ci-status para poder revisarlo con git.
+      - name: Guardar estado de la compilación
+        if: always()
+        run: |
+          mkdir -p /tmp/st && cd /tmp/st
+          echo "run=${{ github.run_number }} status=${{ job.status }} commit=${{ github.sha }}" > status.txt
+          { grep -E "^e: |error:|FAILED|What went wrong" -A3 /tmp/gradle.log | head -80; echo ---; tail -60 /tmp/gradle.log; } > log.txt 2>/dev/null || true
+          git init -q && git checkout -q -b ci-status
+          git -c user.name=ci -c user.email=ci@local add . && git -c user.name=ci -c user.email=ci@local commit -q -m "run ${{ github.run_number }}"
+          git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-status

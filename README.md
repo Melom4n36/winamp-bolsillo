@@ -27,3 +27,8 @@ projectM, los presets y las texturas se descargan durante la compilación.
 
 - projectM: LGPL-2.1. Presets: de sus autores originales, distribuidos por el equipo de projectM.
 - Winamp y MilkDrop son marcas de sus dueños; este proyecto no está afiliado a ellos.
+
+## Mi Winamp
+
+`mi-winamp/` guarda los presets del Winamp de escritorio de Isma (uso personal; por eso el repo es privado).
+La compilación los mete al APK como la colección "Mi Winamp". Las texturas que se pongan en esa carpeta también se incluyen.
