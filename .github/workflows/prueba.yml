@@ -77,14 +77,24 @@ jobs:
           echo "compilacion ok" >> prueba/pasos.txt
 
       - name: Emulador y prueba
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none -no-snapshot
-          script: bash .github/scripts/prueba.sh
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          IMG="system-images;android-34;google_apis;x86_64"
+          yes | sdkmanager --install "emulator" "$IMG" > /tmp/sdk.log 2>&1; tail -3 /tmp/sdk.log >> prueba/pasos.txt
+          echo no | avdmanager create avd -n prueba -k "$IMG" -d pixel_6 --force >> prueba/pasos.txt 2>&1
+          nohup emulator -avd prueba -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none -no-snapshot -no-metrics > prueba/emulador.txt 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 120); do
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+            sleep 5
+          done
+          echo "arranque: $(adb shell getprop sys.boot_completed)" >> prueba/pasos.txt
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell input keyevent 82
+          bash .github/scripts/prueba.sh
+          echo "script ok" >> prueba/pasos.txt
 
       - name: Guardar resultados en la rama ci-prueba
         if: always()
