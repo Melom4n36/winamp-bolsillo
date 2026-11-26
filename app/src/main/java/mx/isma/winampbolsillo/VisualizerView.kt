@@ -3,6 +3,7 @@ package mx.isma.winampbolsillo
 import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import android.view.Choreographer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
@@ -25,12 +26,66 @@ class VisualizerView(
     @Volatile var locked = false
         set(v) { field = v; queueEvent { if (handle != 0L) ProjectM.nSetLocked(handle, v) } }
 
+    /**
+     * Calidad: resolución interna (fracción de la pantalla) y cuadros por segundo.
+     * La pantalla del celular es de 120 Hz; MilkDrop original corría a 30–60 cps en ventanas pequeñas.
+     */
+    enum class Quality(val label: String, val scale: Float, val fps: Int) {
+        AHORRO("Ahorro", 0.34f, 30), NORMAL("Normal", 0.5f, 30), ALTA("Alta", 0.75f, 60)
+    }
+
+    var quality = Quality.NORMAL
+        set(v) { field = v; applyScale() }
+
+    /** false cuando MilkDrop está tapado (lista abierta) o la app no se ve: no se dibuja nada. */
+    var active = true
+        set(v) { field = v; if (v) startLoop() }
+
+    /** Con la música en pausa, MilkDrop se mueve a pocos cuadros por segundo. */
+    var playing = true
+
+    private var looping = false
+    private var lastFrameNs = 0L
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!active || !isAttachedToWindow) { looping = false; return }
+            val fps = if (playing) quality.fps else 8
+            val interval = 1_000_000_000L / fps
+            if (frameTimeNanos - lastFrameNs >= interval - 2_000_000L) {
+                lastFrameNs = frameTimeNanos
+                requestRender()
+            }
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    private fun startLoop() {
+        if (looping || !active) return
+        looping = true
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    private fun applyScale() {
+        if (width > 0 && height > 0) {
+            holder.setFixedSize((width * quality.scale).toInt().coerceAtLeast(64), (height * quality.scale).toInt().coerceAtLeast(64))
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        applyScale()
+    }
+
+    override fun onResume() { super.onResume(); startLoop() }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); startLoop() }
+
     init {
         setEGLContextClientVersion(3)
         setEGLConfigChooser(8, 8, 8, 8, 16, 0)
         preserveEGLContextOnPause = true
         setRenderer(Renderer())
-        renderMode = RENDERMODE_CONTINUOUSLY
+        renderMode = RENDERMODE_WHEN_DIRTY
     }
 
     fun next() = request(library.next(), smooth = true)

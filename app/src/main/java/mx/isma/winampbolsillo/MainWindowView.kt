@@ -52,6 +52,7 @@ class MainWindowView(context: Context) : View(context) {
 
     private val off = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
     private val oc = Canvas(off)
+    private val barPaint = Paint()
     private val pixel = Paint().apply { isFilterBitmap = false; isAntiAlias = false; isDither = false }
     private val src = Rect()
     private val dst = Rect()
@@ -83,7 +84,8 @@ class MainWindowView(context: Context) : View(context) {
         drawWindow(s)
         full.set(0, 0, width, height)
         canvas.drawBitmap(off, null, full, pixel)
-        if (playState == 1 || pressed != null || bars.any { it > 0.01f }) postInvalidateOnAnimation()
+        // Máximo 30 redibujos por segundo, y solo mientras algo se mueve
+        if (playState == 1 || pressed != null || bars.any { it > 0.01f }) postInvalidateDelayed(33)
     }
 
     private fun blit(b: Bitmap?, sx: Int, sy: Int, w: Int, h: Int, dx: Int, dy: Int) {
@@ -196,7 +198,7 @@ class MainWindowView(context: Context) : View(context) {
         } else {
             for (i in bars.indices) bars[i] = max(0f, bars[i] - 0.06f)
         }
-        val p = Paint()
+        val p = barPaint
         for (b in bars.indices) {
             val h = (bars[b] * 16).roundToInt().coerceIn(0, 16)
             val x = 24 + b * 4

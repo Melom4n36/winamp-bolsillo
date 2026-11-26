@@ -183,6 +183,8 @@ class MainActivity : ComponentActivity() {
         val vizFrame = FrameLayout(this)
         viz = VisualizerView(this, library, textures) { i -> showPreset(i) }
         viz.hardCuts = prefs.getBoolean("hardCuts", false)
+        viz.quality = runCatching { VisualizerView.Quality.valueOf(prefs.getString("quality", "NORMAL")!!) }
+            .getOrDefault(VisualizerView.Quality.NORMAL)
         vizFrame.addView(viz, FrameLayout.LayoutParams(MATCH, MATCH))
 
         banner = TextView(this).apply {
@@ -231,6 +233,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        AudioTap.enabled = true
+        viz.active = plPanel.visibility != View.VISIBLE
         ui.post(ticker)
         ui.post(scroller)
     }
@@ -239,6 +243,8 @@ class MainActivity : ComponentActivity() {
     override fun onPause() { viz.onPause(); super.onPause() }
 
     override fun onStop() {
+        viz.active = false
+        AudioTap.enabled = false
         ui.removeCallbacks(ticker)
         ui.removeCallbacks(scroller)
         super.onStop()
@@ -322,6 +328,7 @@ class MainActivity : ComponentActivity() {
                 mainWin.durationMs = dur.coerceAtLeast(0)
                 if (c.isPlaying) stopped = false
                 mainWin.playState = if (c.isPlaying) 1 else if (stopped || c.mediaItemCount == 0) 0 else 2
+                viz.playing = c.isPlaying
                 mainWin.shuffle = c.shuffleModeEnabled
                 mainWin.repeat = c.repeatMode != Player.REPEAT_MODE_OFF
                 mainWin.volume = c.volume
@@ -446,6 +453,7 @@ class MainActivity : ComponentActivity() {
         val show = plPanel.visibility != View.VISIBLE
         plPanel.visibility = if (show) View.VISIBLE else View.GONE
         mainWin.plOn = show
+        viz.active = !show // con la lista encima, MilkDrop deja de dibujarse
         mainWin.invalidate()
         if (show) { plPanel.refresh(); plPanel.scrollToCurrent() }
     }
@@ -753,6 +761,19 @@ class MainActivity : ComponentActivity() {
         row.addView(btn("⏏") { pickFiles.launch(arrayOf("audio/*")) }, weight())
         row.addView(btn("📁") { pickFolder.launch(null) }, weight())
         row.addView(btn("🎨 Skin") { }.also { b -> b.setOnClickListener { showSkinMenu(b) } }, weight(1.4f))
+        val qBtn = btn("◐ ${viz.quality.label}") { }
+        qBtn.setOnClickListener {
+            val all = VisualizerView.Quality.values()
+            viz.quality = all[(viz.quality.ordinal + 1) % all.size]
+            prefs.edit().putString("quality", viz.quality.name).apply()
+            qBtn.text = "◐ ${viz.quality.label}"
+            toast(when (viz.quality) {
+                VisualizerView.Quality.AHORRO -> "MilkDrop: ahorro (30 cps, baja resolución)"
+                VisualizerView.Quality.NORMAL -> "MilkDrop: normal (30 cps, media resolución)"
+                VisualizerView.Quality.ALTA -> "MilkDrop: alta (60 cps, alta resolución) — gasta más batería"
+            })
+        }
+        row.addView(qBtn, weight(1.6f))
         p.addView(row)
 
         val prow = hRow()

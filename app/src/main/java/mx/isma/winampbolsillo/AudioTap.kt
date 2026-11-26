@@ -83,8 +83,13 @@ object AudioTap {
         return lastPosUs + dt.coerceIn(0, 250_000)
     }
 
+    /** Solo se copia audio mientras la pantalla de la app está a la vista (ahorra CPU en segundo plano). */
+    @Volatile var enabled = true
+        set(v) { field = v; if (!v) reset() }
+
     /** Guarda un bloque PCM (16 bits o float) con la marca de tiempo de su primera muestra. */
     fun push(buf: ByteBuffer, encoding: Int, inChannels: Int, ptsUs: Long) {
+        if (!enabled) return
         val b = buf.duplicate().order(ByteOrder.nativeOrder())
         val outCh = channels
         val data: ShortArray
