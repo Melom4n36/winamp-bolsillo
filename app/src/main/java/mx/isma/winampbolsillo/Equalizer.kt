@@ -87,6 +87,11 @@ class EqProcessor : BaseAudioProcessor() {
     private var gl = 1f
     private var gr = 1f
     private var bypass = true
+    // Volumen parejo: etiquetas de la canción que viene (al configurar) y de la que suena (al reiniciar)
+    private var pendingTags: ReplayGain.Tags? = null
+    private var activeTags: ReplayGain.Tags? = null
+    private var seenRgVersion = -1
+    private var rg = 1f
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
@@ -97,15 +102,19 @@ class EqProcessor : BaseAudioProcessor() {
         enc = inputAudioFormat.encoding
         state = Array(ch.coerceAtLeast(1)) { Array(10) { FloatArray(4) } }
         seenVersion = -1
+        pendingTags = ReplayGain.incoming
         return inputAudioFormat
     }
 
     private fun update() {
         val v = EqSettings.version
-        if (v == seenVersion) return
+        val rv = ReplayGain.version
+        if (v == seenVersion && rv == seenRgVersion) return
         seenVersion = v
+        seenRgVersion = rv
+        rg = ReplayGain.linear(activeTags)
         val on = EqSettings.enabled
-        pre = if (on) 10f.pow(EqSettings.preampDb / 20f) else 1f
+        pre = (if (on) 10f.pow(EqSettings.preampDb / 20f) else 1f) * rg
         val b = EqSettings.balance.coerceIn(-1f, 1f)
         gl = if (b > 0) 1f - b else 1f
         gr = if (b < 0) 1f + b else 1f
@@ -166,5 +175,14 @@ class EqProcessor : BaseAudioProcessor() {
 
     override fun onFlush() {
         for (chState in state) for (s in chState) s.fill(0f)
+        // Aquí empieza la canción configurada (o se reanuda tras adelantar): su ganancia entra ya
+        activeTags = pendingTags
+        seenRgVersion = -1
+    }
+
+    override fun onReset() {
+        pendingTags = null
+        activeTags = null
+        seenRgVersion = -1
     }
 }

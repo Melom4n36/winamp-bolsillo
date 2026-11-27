@@ -60,6 +60,11 @@ class SettingsActivity : ComponentActivity() {
         col.addView(K.section(this, "REPRODUCTOR"))
         switch("Mantener la pantalla encendida", "Solo mientras suena música y la app está abierta.", "keepScreen", true)
         switch("Mostrar tiempo restante", "En la ventana principal (también se cambia tocando el reloj).", "remaining", false)
+        choice("Volumen parejo entre canciones", "rgMode",
+            listOf("OFF" to "Apagado", "TRACK" to "Por canción", "ALBUM" to "Por álbum"), "TRACK",
+            "Usa las etiquetas ReplayGain que guardan foobar2000, Mp3tag o Picard para que ninguna canción suene " +
+            "mucho más fuerte que otra. \"Por álbum\" respeta las diferencias dentro de un disco. " +
+            "Las canciones sin etiqueta suenan igual que siempre.\n" + rgStatus())
         switch("Detener la música al quitarla de recientes", "Si lo apagas, sigue sonando hasta que la detengas desde la notificación, como Spotify.", "stopOnSwipe", true)
 
         // ---------- Datos ----------
@@ -95,6 +100,16 @@ class SettingsActivity : ComponentActivity() {
                 "Skins clásicos .wsz: propiedad de sus autores; incluidos para uso personal.\n" +
                 "Reproductor: AndroidX Media3."))
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+    }
+
+    private fun rgStatus(): String {
+        val db = ReplayGain.appliedDb
+        return when {
+            ReplayGain.mode == ReplayGain.Mode.OFF -> "Ahora: apagado."
+            db != null -> "Canción actual: ${if (db >= 0) "+" else "−"}${"%.1f".format(kotlin.math.abs(db))} dB (${ReplayGain.appliedFrom})."
+            ReplayGain.appliedFrom.isNotEmpty() -> "Canción actual: sin etiqueta, suena igual."
+            else -> "Pon una canción para ver qué ajuste recibe."
+        }
     }
 
     // ---------- Medidor de consumo ----------

@@ -223,6 +223,8 @@ class TapAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
             if (!AudioTap.live) AudioTap.configure(sampleRate, inChannels)
         }
         curPts = Long.MIN_VALUE
+        // Etiquetas de volumen parejo de la canción que llega; el ecualizador las toma al configurarse
+        ReplayGain.incoming = ReplayGain.parse(inputFormat.metadata)
         super.configure(inputFormat, specifiedBufferSize, outputChannels)
     }
 

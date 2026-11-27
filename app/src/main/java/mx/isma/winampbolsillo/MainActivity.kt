@@ -58,10 +58,18 @@ class MainActivity : ComponentActivity() {
     private lateinit var seek: SeekBar
     private lateinit var presetText: TextView
     private lateinit var playBtn: Button
-    private lateinit var lockBtn: Button
-    private lateinit var shuffleBtn: Button
-    private lateinit var cutsBtn: Button
-    private lateinit var collectionBtn: Button
+    private lateinit var lockBtn: BarButton
+    private lateinit var shuffleBtn: BarButton
+    private lateinit var cutsBtn: BarButton
+    private lateinit var collectionBtn: BarButton
+    private lateinit var sleepBtn: BarButton
+    private lateinit var presetCat: TextView
+    private lateinit var overlay: LinearLayout
+    private lateinit var ovTitle: TextView
+    private lateinit var ovPreset: TextView
+    private lateinit var ovPlay: BarButton
+    private lateinit var ovFav: BarButton
+    private var songText = ""
     private lateinit var banner: TextView
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -72,14 +80,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var plPanel: PlaylistPanel
     private var lastSave = 0L
     private var tick = 0
-    private lateinit var qBtn: Button
+    private lateinit var qBtn: BarButton
     private lateinit var vizFrameRef: FrameLayout
     private lateinit var eqWin: EqWindowView
     private lateinit var mainWin: MainWindowView
     private var stopped = true
     private var curTitle = "KOSMOFONIC"
     private var kbpsFor: String? = null
-    private lateinit var favBtn: Button
+    private lateinit var favBtn: BarButton
     private var pendingQueue: List<Pair<Uri, String>>? = null
     private lateinit var root: LinearLayout
     private lateinit var sideCol: LinearLayout
@@ -119,7 +127,7 @@ class MainActivity : ComponentActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     // ---------- Visualizar otra app (Spotify, YouTube…) ----------
-    private lateinit var captureBtn: Button
+    private lateinit var captureBtn: BarButton
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) askProjection()
@@ -134,7 +142,7 @@ class MainActivity : ComponentActivity() {
             .putExtra(CaptureService.EXTRA_CODE, r.resultCode)
             .putExtra(CaptureService.EXTRA_DATA, data)
         ContextCompat.startForegroundService(this, i)
-        captureBtn.text = "🎧 Detener"
+        setCaptureUi(true)
         toast("Listo: pon música en Spotify o YouTube y regresa aquí")
     }
 
@@ -146,7 +154,7 @@ class MainActivity : ComponentActivity() {
     private fun toggleCapture() {
         if (CaptureService.active) {
             startService(Intent(this, CaptureService::class.java).setAction(CaptureService.ACTION_STOP))
-            captureBtn.text = "🎧 Otra app"
+            setCaptureUi(false)
             mainWin.title = "KOSMOFONIC"
             updateTitle()
             return
@@ -198,10 +206,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun shortLabel() = when (library.mode) {
-        PresetLibrary.Mode.MI_WINAMP -> "📚 Mi"
-        PresetLibrary.Mode.COTC -> "📚 CotC"
-        PresetLibrary.Mode.TODOS -> "📚 Todo"
-        PresetLibrary.Mode.FAVORITOS -> "📚 ★"
+        PresetLibrary.Mode.MI_WINAMP -> "Míos"
+        PresetLibrary.Mode.COTC -> "CotC"
+        PresetLibrary.Mode.TODOS -> "Todos"
+        PresetLibrary.Mode.FAVORITOS -> "Favoritos"
     }
 
     private fun showCollectionMenu(anchor: View) {
@@ -255,6 +263,8 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(14), dp(10), dp(14), dp(10)); alpha = 0f; maxLines = 2
         }
         vizFrame.addView(banner, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+        overlay = buildOverlay()
+        vizFrame.addView(overlay, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(12)) })
         plPanel = PlaylistPanel(this, plHost).apply { visibility = View.GONE }
         vizFrame.addView(plPanel, FrameLayout.LayoutParams(MATCH, MATCH))
 
@@ -272,6 +282,7 @@ class MainActivity : ComponentActivity() {
         sideScroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); isFillViewport = true; addView(sideCol) }
         root.addView(vizFrame, LinearLayout.LayoutParams(MATCH, 0, 1f))
         setContentView(root)
+        panelsShown = !isLandscape() // en horizontal se empieza viendo MilkDrop completo
         arrange()
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
@@ -355,6 +366,7 @@ class MainActivity : ComponentActivity() {
     /** Lee los ajustes guardados y los aplica (al abrir y al volver de la pantalla de Ajustes). */
     private fun applySettings() {
         applyQuality(announce = false)
+        ReplayGain.load(this)
         viz.presetSeconds = prefs.getFloat("presetSeconds", 25f).toDouble()
         viz.hardCuts = prefs.getBoolean("hardCuts", false)
         library.shuffle = prefs.getBoolean("shuffle", true)
@@ -390,7 +402,7 @@ class MainActivity : ComponentActivity() {
         val reason = autoSaverReason()?.takeIf { chosen != VisualizerView.Quality.AHORRO }
         val q = if (reason != null) VisualizerView.Quality.AHORRO else chosen
         if (q != viz.quality) viz.quality = q
-        if (::qBtn.isInitialized) qBtn.text = "◐ ${q.label}" + if (reason != null) " ⚡" else ""
+        if (::qBtn.isInitialized) { qBtn.text = q.label + if (reason != null) " ⚡" else ""; qBtn.on = reason != null }
         if (announce && reason != autoReason) {
             if (reason != null) flash("⚡ MilkDrop en Ahorro: $reason")
             else flash("MilkDrop vuelve a calidad ${chosen.label}")
@@ -498,11 +510,12 @@ class MainActivity : ComponentActivity() {
             // La captura de otra app puede detenerse desde su notificación
             if (CaptureService.active != lastCapture) {
                 lastCapture = CaptureService.active
-                captureBtn.text = if (lastCapture) "🎧 Detener" else "🎧 Otra app"
+                setCaptureUi(lastCapture)
                 if (!lastCapture) { mainWin.title = "KOSMOFONIC"; updateTitle() }
                 updatePlayState()
             }
             if (tick % 40 == 0) applyQuality(announce = true) // cada ~10 s: batería y temperatura
+            if (tick % 4 == 0) { refreshSleep(); refreshOverlay() }
             ui.postDelayed(this, 250)
         }
     }
@@ -560,6 +573,7 @@ class MainActivity : ComponentActivity() {
         val n = if (c.mediaItemCount > 0) "${c.currentMediaItemIndex + 1}. " else ""
         setScroll(if (t.isBlank()) "KOSMOFONIC" else "$n$t")
         if (!CaptureService.active) mainWin.title = if (t.isBlank()) "KOSMOFONIC" else "$n$t"
+        songText = t
         updateKbps()
     }
 
@@ -713,6 +727,7 @@ class MainActivity : ComponentActivity() {
         plPanel.visibility = if (show) View.VISIBLE else View.GONE
         mainWin.plOn = show
         viz.active = !show && prefs.getBoolean("showViz", true) // con la lista encima, MilkDrop deja de dibujarse
+        if (!show) plPanel.clearSearch()
         mainWin.invalidate()
         if (show) { plPanel.refresh(); plPanel.scrollToCurrent() }
     }
@@ -920,9 +935,12 @@ class MainActivity : ComponentActivity() {
 
     // ---------- Presets ----------
     private fun showPreset(i: Int) {
-        favBtn.text = if (library.isFavorite(i)) "★" else "☆"
+        val fav = library.isFavorite(i)
+        for (b in listOf(favBtn, ovFav)) { b.setIcon(if (fav) R.drawable.ic_k_star_f else R.drawable.ic_k_star); b.on = fav }
         val name = library.nameOf(i)
         presetText.text = name
+        presetCat.text = library.categoryOf(i).uppercase()
+        ovPreset.text = name
         banner.text = "${library.categoryOf(i)} · $name"
         banner.animate().cancel()
         banner.alpha = 1f
@@ -930,9 +948,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshToggles() {
-        lockBtn.alpha = if (viz.locked) 1f else 0.5f
-        shuffleBtn.alpha = if (library.shuffle) 1f else 0.5f
-        cutsBtn.alpha = if (viz.hardCuts) 1f else 0.5f
+        lockBtn.on = viz.locked
+        lockBtn.setIcon(if (viz.locked) R.drawable.ic_k_lock else R.drawable.ic_k_lock_open)
+        shuffleBtn.on = library.shuffle
+        cutsBtn.on = viz.hardCuts
     }
 
     private fun setupGestures() {
@@ -943,11 +962,11 @@ class MainActivity : ComponentActivity() {
                 when {
                     x > 0.7f -> viz.next()
                     x < 0.3f -> viz.previous()
-                    else -> togglePanel()
+                    else -> onCenterTap()
                 }
                 return true
             }
-            override fun onDoubleTap(e: MotionEvent): Boolean { togglePanel(); return true }
+            override fun onDoubleTap(e: MotionEvent): Boolean { onCenterTap(); return true }
             override fun onLongPress(e: MotionEvent) {
                 viz.locked = !viz.locked; refreshToggles()
                 toast(if (viz.locked) "Preset bloqueado" else "Preset desbloqueado")
@@ -1001,6 +1020,7 @@ class MainActivity : ComponentActivity() {
             topPanel.visibility = v
             panel.visibility = v
         }
+        if (::overlay.isInitialized) applyInsets()
     }
 
     private fun applyInsets() {
@@ -1010,6 +1030,9 @@ class MainActivity : ComponentActivity() {
             topPanel.setPadding(dp(6), dp(4), dp(6), dp(4))
             panel.setPadding(dp(6), dp(2), dp(6), dp(6))
             banner.setPadding(dp(12), dp(8) + b.top, dp(12) + b.right, dp(8))
+            (overlay.layoutParams as? FrameLayout.LayoutParams)?.let {
+                it.setMargins(dp(12) + if (panelsShown) 0 else b.left, 0, dp(12) + b.right, dp(12) + b.bottom); overlay.layoutParams = it
+            }
         } else {
             sideCol.setPadding(0, 0, 0, 0)
             topPanel.setPadding(dp(6) + b.left, dp(4) + b.top, dp(6) + b.right, dp(4))
@@ -1020,7 +1043,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        panelsShown = !isLandscape()
+        hideOverlayNow()
         arrange()
+        if (isLandscape()) pokeOverlay() // que se note la barra la primera vez
     }
 
     /** Mensaje breve sobre el visual (el mismo letrero que muestra el nombre del preset). */
@@ -1077,18 +1103,59 @@ class MainActivity : ComponentActivity() {
         return p
     }
 
+    // ---------- Barra de abajo (identidad Kosmofonic) ----------
     private fun buildPanel(): LinearLayout {
-        val p = panelBox()
+        val p = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Bar.FONDO) }
+        // franja con los colores del logo
+        p.addView(K.stripes(this), LinearLayout.LayoutParams(MATCH, dp(3)).apply {
+            leftMargin = -dp(6); rightMargin = -dp(6); topMargin = -dp(2); bottomMargin = dp(4)
+        })
+        playBtn = Button(this) // solo guarda el estado; los controles de música están en la ventana con skin
 
-        val row = hRow()
-        playBtn = btn("▶") { }
-        val cfgBtn = btn("⚙") { }
-        cfgBtn.setOnClickListener { openSettings.launch(Intent(this, SettingsActivity::class.java)) }
-        row.addView(cfgBtn, weight(0.8f))
-        captureBtn = btn(if (CaptureService.active) "🎧 Detener" else "🎧 Otra app") { toggleCapture() }
-        row.addView(captureBtn, weight(1.8f))
-        row.addView(btn("🎨 Skin") { }.also { b -> b.setOnClickListener { showSkinMenu(b) } }, weight(1.4f))
-        qBtn = btn("◐ ${viz.quality.label}") { }
+        // Fila del preset: ◀ [categoría / nombre] ▶ ★ candado
+        val prow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        prow.addView(BarButton(this, R.drawable.ic_k_chevron_left, "").apply { contentDescription = "Preset anterior"; setOnClickListener { viz.previous() } },
+            LinearLayout.LayoutParams(dp(42), dp(48)))
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(dp(10), dp(5), dp(10), dp(6))
+            background = GradientDrawable().apply { setColor(Bar.FONDO_ALTO); cornerRadius = dp(10).toFloat() }
+        }
+        presetCat = TextView(this).apply {
+            setTextColor(K.TURQUESA); textSize = 10f; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
+            letterSpacing = 0.08f; gravity = Gravity.CENTER
+        }
+        presetText = TextView(this).apply {
+            setTextColor(K.CREMA); textSize = 13f; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER
+        }
+        info.addView(presetCat, LinearLayout.LayoutParams(MATCH, WRAP))
+        info.addView(presetText, LinearLayout.LayoutParams(MATCH, WRAP))
+        info.setOnClickListener { showCollectionMenu(it) }
+        prow.addView(info, LinearLayout.LayoutParams(0, WRAP, 1f))
+        prow.addView(BarButton(this, R.drawable.ic_k_chevron_right, "").apply { contentDescription = "Preset siguiente"; setOnClickListener { viz.next() } },
+            LinearLayout.LayoutParams(dp(42), dp(48)))
+        favBtn = BarButton(this, R.drawable.ic_k_star, "", K.MOSTAZA).apply { contentDescription = "Favorito"; setOnClickListener { toggleFavorite() } }
+        lockBtn = BarButton(this, R.drawable.ic_k_lock_open, "", K.TERRACOTA).apply {
+            contentDescription = "Bloquear preset"
+            setOnClickListener {
+                viz.locked = !viz.locked; refreshToggles()
+                toast(if (viz.locked) "Preset bloqueado: no cambiará solo" else "Cambio automático de preset activado")
+            }
+        }
+        prow.addView(favBtn, LinearLayout.LayoutParams(dp(42), dp(48)))
+        prow.addView(lockBtn, LinearLayout.LayoutParams(dp(42), dp(48)))
+        p.addView(prow)
+
+        // Fila de herramientas
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, 0) }
+        fun add(b: BarButton) = row.addView(b, LinearLayout.LayoutParams(0, WRAP, 1f))
+        add(BarButton(this, R.drawable.ic_k_settings, "Ajustes").apply {
+            setOnClickListener { openSettings.launch(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        })
+        captureBtn = BarButton(this, R.drawable.ic_k_headphones, "Otra app", K.TERRACOTA).apply { setOnClickListener { toggleCapture() } }
+        add(captureBtn)
+        add(BarButton(this, R.drawable.ic_k_palette, "Skin").apply { setOnClickListener { showSkinMenu(it) } })
+        qBtn = BarButton(this, R.drawable.ic_k_adjustments_horizontal, viz.quality.label, K.MOSTAZA)
         qBtn.setOnClickListener {
             val all = VisualizerView.Quality.values()
             val next = all[(chosenQuality().ordinal + 1) % all.size]
@@ -1098,68 +1165,140 @@ class MainActivity : ComponentActivity() {
             toast(when (next) {
                 VisualizerView.Quality.AHORRO -> "MilkDrop: ahorro (30 cps, baja resolución)"
                 VisualizerView.Quality.NORMAL -> "MilkDrop: normal (30 cps, media resolución)"
-                VisualizerView.Quality.ALTA -> "MilkDrop: alta (60 cps, alta resolución) — gasta más batería"
+                VisualizerView.Quality.ALTA -> "MilkDrop: alta (60 cps, alta resolución); gasta más batería"
             })
         }
-        row.addView(qBtn, weight(1.6f))
+        add(qBtn)
+        collectionBtn = BarButton(this, R.drawable.ic_k_books, shortLabel()).apply { setOnClickListener { showCollectionMenu(it) } }
+        add(collectionBtn)
+        shuffleBtn = BarButton(this, R.drawable.ic_k_arrows_shuffle, "Azar").apply {
+            setOnClickListener {
+                library.shuffle = !library.shuffle; prefs.edit().putBoolean("shuffle", library.shuffle).apply(); refreshToggles()
+                toast(if (library.shuffle) "Presets al azar" else "Presets en orden alfabético")
+            }
+        }
+        add(shuffleBtn)
+        cutsBtn = BarButton(this, R.drawable.ic_k_bolt, "Cortes", K.MOSTAZA).apply {
+            setOnClickListener {
+                viz.hardCuts = !viz.hardCuts; prefs.edit().putBoolean("hardCuts", viz.hardCuts).apply(); refreshToggles()
+                toast(if (viz.hardCuts) "Cortes con el ritmo: sí" else "Cortes con el ritmo: no")
+            }
+        }
+        add(cutsBtn)
+        sleepBtn = BarButton(this, R.drawable.ic_k_moon, "Dormir", K.MOSTAZA).apply { setOnClickListener { showSleepMenu(it) } }
+        add(sleepBtn)
         p.addView(row)
-
-        val prow = hRow()
-        prow.addView(btn("◀") { viz.previous() }, weight(0.8f))
-        presetText = TextView(this).apply {
-            setTextColor(green); textSize = 11f; typeface = Typeface.MONOSPACE; gravity = Gravity.CENTER
-            isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
-            setBackgroundColor(Color.BLACK); setPadding(dp(4), dp(6), dp(4), dp(6))
-        }
-        prow.addView(presetText, weight(3f))
-        prow.addView(btn("▶") { viz.next() }, weight(0.8f))
-        lockBtn = btn("🔒") {
-            viz.locked = !viz.locked; refreshToggles()
-            toast(if (viz.locked) "Preset bloqueado" else "Cambio automático activado")
-        }
-        shuffleBtn = btn("🔀") {
-            library.shuffle = !library.shuffle; prefs.edit().putBoolean("shuffle", library.shuffle).apply(); refreshToggles()
-            toast(if (library.shuffle) "Presets al azar" else "Presets en orden")
-        }
-        cutsBtn = btn("⚡") {
-            viz.hardCuts = !viz.hardCuts; prefs.edit().putBoolean("hardCuts", viz.hardCuts).apply(); refreshToggles()
-            toast(if (viz.hardCuts) "Cortes con el ritmo: sí" else "Cortes con el ritmo: no")
-        }
-        collectionBtn = btn(shortLabel()) { }
-        collectionBtn.setOnClickListener { showCollectionMenu(it) }
-        favBtn = btn("☆") {
-            val i = library.current
-            if (i < 0) return@btn
-            val on = library.toggleFavorite(i)
-            favBtn.text = if (on) "★" else "☆"
-            toast(if (on) "★ Agregado a favoritos" else "Quitado de favoritos")
-        }
-        favBtn.setTextColor(Color.rgb(200, 140, 0))
-        prow.addView(favBtn, weight(0.8f))
-        prow.addView(collectionBtn, weight(1.3f))
-        prow.addView(lockBtn, weight(0.8f))
-        row.addView(shuffleBtn, weight()); row.addView(cutsBtn, weight())
-        p.addView(prow)
         return p
     }
 
-    private fun hRow() = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(4), 0, 0)
+    private fun toggleFavorite() {
+        val i = library.current
+        if (i < 0) return
+        val on = library.toggleFavorite(i)
+        showPreset(i)
+        banner.alpha = 0f
+        toast(if (on) "★ Agregado a favoritos" else "Quitado de favoritos")
     }
 
-    private fun btn(label: String, onClick: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false; textSize = 13f; setTextColor(Color.rgb(20, 20, 30))
-        minHeight = dp(34); minimumHeight = dp(34); setPadding(dp(2), 0, dp(2), 0)
-        background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.rgb(222, 224, 236), Color.rgb(150, 154, 178)),
-        ).apply { setStroke(dp(1), Color.rgb(60, 62, 84)); cornerRadius = dp(2).toFloat() }
-        stateListAnimator = null
-        setOnClickListener { onClick() }
+    private fun setCaptureUi(active: Boolean) {
+        captureBtn.text = if (active) "Detener" else "Otra app"
+        captureBtn.on = active
     }
 
-    private fun weight(w: Float = 1f) = LinearLayout.LayoutParams(0, dp(36), w).apply { marginEnd = dp(3) }
+    // ---------- Temporizador para dormir ----------
+    private fun showSleepMenu(anchor: View) {
+        val m = PopupMenu(this, anchor)
+        listOf(15, 30, 45, 60, 90).forEachIndexed { i, min -> m.menu.add(0, min, i, "$min minutos") }
+        m.menu.add(0, 1, 10, "Al terminar esta canción")
+        if (SleepTimer.active) m.menu.add(0, 2, 11, "Cancelar temporizador")
+        m.setOnMenuItemClickListener { item ->
+            val hasMusic = (controller?.mediaItemCount ?: 0) > 0
+            when (val id = item.itemId) {
+                2 -> { SleepTimer.cancel(); toast("Temporizador cancelado") }
+                1 -> if (hasMusic && SleepTimer.startEndOfTrack()) toast("Se detendrá al terminar esta canción") else toast("Primero pon música")
+                else -> if (hasMusic && SleepTimer.start(id)) toast("Se detendrá en $id min, bajando el volumen poco a poco") else toast("Primero pon música")
+            }
+            refreshSleep()
+            true
+        }
+        m.show()
+    }
+
+    private fun refreshSleep() {
+        val left = SleepTimer.remainingMs()
+        sleepBtn.text = when {
+            SleepTimer.endOfTrack -> "Al final"
+            left >= 0 -> "${(left + 59_999) / 60_000} min"
+            else -> "Dormir"
+        }
+        sleepBtn.on = SleepTimer.active
+    }
+
+    // ---------- Barra flotante (horizontal, MilkDrop a pantalla completa) ----------
+    private val hideOverlay = Runnable { overlay.animate().alpha(0f).setDuration(250).withEndAction { overlay.visibility = View.GONE }.start() }
+
+    private fun buildOverlay(): LinearLayout {
+        val o = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            background = GradientDrawable().apply { setColor(Color.argb(225, 14, 24, 40)); cornerRadius = dp(16).toFloat() }
+            visibility = View.GONE
+            isClickable = true // que los toques en la barra no lleguen a MilkDrop
+        }
+        fun icon(res: Int, desc: String, accent: Int = K.TURQUESA, act: () -> Unit) =
+            BarButton(this, res, "", accent).apply { contentDescription = desc; setOnClickListener { act(); pokeOverlay() } }
+        o.addView(icon(R.drawable.ic_k_player_skip_back, "Canción anterior") { controller?.seekToPreviousMediaItem() }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        ovPlay = icon(R.drawable.ic_k_player_play_f, "Reproducir o pausar") {
+            val c = controller ?: return@icon
+            if (c.isPlaying) c.pause() else { stopped = false; c.play() }
+        }
+        o.addView(ovPlay, LinearLayout.LayoutParams(dp(46), dp(46)))
+        o.addView(icon(R.drawable.ic_k_player_skip_forward, "Canción siguiente") { controller?.seekToNextMediaItem() }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(10), 0) }
+        ovTitle = TextView(this).apply { setTextColor(K.CREMA); textSize = 14f; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
+        ovPreset = TextView(this).apply { setTextColor(K.TURQUESA); textSize = 11f; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
+        info.addView(ovTitle); info.addView(ovPreset)
+        o.addView(info, LinearLayout.LayoutParams(0, WRAP, 1f))
+        ovFav = icon(R.drawable.ic_k_star, "Favorito", K.MOSTAZA) { toggleFavorite() }
+        o.addView(ovFav, LinearLayout.LayoutParams(dp(46), dp(46)))
+        o.addView(icon(R.drawable.ic_k_layout_sidebar, "Mostrar ventana y botones") {
+            hideOverlayNow(); panelsShown = true; applyPanelVisibility()
+        }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        return o
+    }
+
+    private fun refreshOverlay() {
+        if (overlay.visibility != View.VISIBLE) return
+        ovTitle.text = if (CaptureService.active) "Visualizando otra app" else songText.ifBlank { "Kosmofonic" }
+        val playing = controller?.isPlaying == true || CaptureService.active
+        ovPlay.setIcon(if (playing) R.drawable.ic_k_player_pause_f else R.drawable.ic_k_player_play_f)
+    }
+
+    /** Muestra la barra flotante y reinicia su cuenta para esconderse. */
+    private fun pokeOverlay() {
+        ui.removeCallbacks(hideOverlay)
+        overlay.animate().cancel()
+        overlay.visibility = View.VISIBLE
+        overlay.alpha = 1f
+        refreshOverlay()
+        ui.postDelayed(hideOverlay, 3500)
+    }
+
+    private fun hideOverlayNow() {
+        ui.removeCallbacks(hideOverlay)
+        overlay.animate().cancel()
+        overlay.visibility = View.GONE
+    }
+
+    /** Toque al centro de MilkDrop. Vertical: esconde/muestra las barras. Horizontal: ver arriba. */
+    private fun onCenterTap() {
+        if (!isLandscape()) { togglePanel(); return }
+        when {
+            panelsShown -> { panelsShown = false; applyPanelVisibility() } // de la columna a pantalla completa
+            overlay.visibility == View.VISIBLE -> hideOverlayNow()
+            else -> pokeOverlay()
+        }
+    }
 
     // ---------- Utilidades ----------
     private fun walk(dir: DocumentFile, out: MutableList<Pair<Uri, String>>, depth: Int = 0) {

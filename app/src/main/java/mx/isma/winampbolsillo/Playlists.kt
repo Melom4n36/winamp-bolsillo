@@ -23,9 +23,14 @@ object TrackInfo {
 
     fun peek(uri: String): Info? = cache[uri]
 
-    fun fileName(context: Context, uri: String): String = runCatching {
-        DocumentFile.fromSingleUri(context, Uri.parse(uri))?.name?.substringBeforeLast('.')
-    }.getOrNull() ?: Uri.parse(uri).lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Pista"
+    private val names = ConcurrentHashMap<String, String>()
+
+    // Preguntarle a Android el nombre de un archivo es una consulta lenta: se recuerda la respuesta
+    fun fileName(context: Context, uri: String): String = names.getOrPut(uri) {
+        runCatching {
+            DocumentFile.fromSingleUri(context, Uri.parse(uri))?.name?.substringBeforeLast('.')
+        }.getOrNull() ?: Uri.parse(uri).lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Pista"
+    }
 
     /** Pide la info; cuando esté lista llama a [onReady] en el hilo principal. */
     fun load(context: Context, uri: String, onReady: () -> Unit) {

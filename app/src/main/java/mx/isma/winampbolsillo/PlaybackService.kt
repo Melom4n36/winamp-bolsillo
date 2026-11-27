@@ -65,6 +65,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         EqSettings.load(this)
+        ReplayGain.load(this)
         val player = ExoPlayer.Builder(this, TapRenderersFactory(this))
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -76,6 +77,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        SleepTimer.attach(player)
 
         val openApp = PendingIntent.getActivity(
             this, 0,
@@ -115,6 +117,7 @@ class PlaybackService : MediaSessionService() {
         val stop = getSharedPreferences("winamp", MODE_PRIVATE).getBoolean("stopOnSwipe", true)
         if (player == null || stop || !player.playWhenReady || player.mediaItemCount == 0) {
             player?.pause()
+            SleepTimer.detach()
             if (player != null && player.mediaItemCount > 0) runCatching {
                 // Guardar dónde se quedó (la música pudo seguir avanzando con la app en segundo plano)
                 PlaylistStore.save(this, PlaylistStore.CURRENT, List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId },
@@ -128,6 +131,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        SleepTimer.detach()
         session?.run {
             player.release()
             release()

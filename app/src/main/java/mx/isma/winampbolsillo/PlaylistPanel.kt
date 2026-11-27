@@ -5,11 +5,13 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
+import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -36,16 +38,21 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
     private val header = TextView(context)
     private val tip = TextView(context)
     private val emptyText = TextView(context)
+    private val search = EditText(context)
+    private var filter = ""
+    /** Posiciones reales (en la cola) de las canciones que se ven con el filtro actual. */
+    private var shown = IntArray(0)
     private val list = ListView(context)
     private val footer = LinearLayout(context)
     private val totalText = TextView(context)
     private var selected = -1
 
     private val adapter = object : BaseAdapter() {
-        override fun getCount() = host.count()
-        override fun getItem(position: Int): Any = host.uriAt(position)
-        override fun getItemId(position: Int) = position.toLong()
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+        override fun getCount() = shown.size
+        override fun getItem(position: Int): Any = host.uriAt(shown[position])
+        override fun getItemId(position: Int) = shown[position].toLong()
+        override fun getView(row0: Int, convertView: View?, parent: ViewGroup?): View {
+            val position = shown.getOrElse(row0) { 0 }
             val row = (convertView as? LinearLayout) ?: LinearLayout(context).apply {
                 orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), dp(9), dp(8), dp(9))
@@ -102,8 +109,21 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
         list.adapter = adapter
         list.divider = null
         list.isFastScrollEnabled = true
-        list.setOnItemClickListener { _, _, pos, _ -> selected = pos; host.play(pos); refresh() }
-        list.setOnItemLongClickListener { _, v, pos, _ -> selected = pos; refresh(); host.onLongPress(pos, v); true }
+        list.setOnItemClickListener { _, _, row, _ -> val pos = shown[row]; selected = pos; host.play(pos); refresh() }
+        list.setOnItemLongClickListener { _, v, row, _ -> val pos = shown[row]; selected = pos; refresh(); host.onLongPress(pos, v); true }
+        search.apply {
+            hint = "🔍  Buscar en la lista"
+            textSize = 14f; isSingleLine = true
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) { filter = norm(e?.toString() ?: ""); refresh() }
+            })
+            setOnEditorActionListener { v, _, _ -> hideKeyboard(v); true }
+        }
+        addView(search, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(dp(8), 0, dp(8), dp(4)) })
         addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
         footer.apply {
@@ -137,6 +157,11 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
         header.setBackgroundColor(colors.selectedBg)
         header.setTextColor(colors.current)
         tip.setTextColor(colors.normal)
+        search.setTextColor(colors.current)
+        search.setHintTextColor(colors.normal and 0x00FFFFFF or 0x99000000.toInt())
+        search.background = GradientDrawable().apply {
+            setColor(colors.selectedBg); setStroke(dp(1), colors.normal); cornerRadius = dp(4).toFloat()
+        }
         emptyText.setTextColor(colors.normal)
         footer.setBackgroundColor(colors.normalBg)
         totalText.setTextColor(colors.normal)
@@ -145,18 +170,41 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
     }
 
     fun refresh() {
-        if (selected >= host.count()) selected = -1
-        val empty = host.count() == 0
+        val n = host.count()
+        if (selected >= n) selected = -1
+        shown = if (filter.isEmpty()) IntArray(n) { it }
+        else (0 until n).filter { i ->
+            val uri = host.uriAt(i)
+            norm(TrackInfo.label(context, uri)).contains(filter) || norm(Uri.decode(uri)).contains(filter)
+        }.toIntArray()
+        val empty = n == 0
         list.visibility = if (empty) GONE else VISIBLE
+        search.visibility = if (empty) GONE else VISIBLE
         emptyText.visibility = if (empty) VISIBLE else GONE
         adapter.notifyDataSetChanged()
         updateTotal()
     }
 
     fun scrollToCurrent() {
-        val c = host.currentIndex()
+        val c = shown.indexOf(host.currentIndex())
         if (c >= 0) list.setSelection((c - 2).coerceAtLeast(0))
     }
+
+    /** Al cerrar la lista se limpia la búsqueda, para que al volver se vea completa. */
+    fun clearSearch() {
+        if (search.text.isNotEmpty()) search.setText("")
+        hideKeyboard(search)
+    }
+
+    private fun hideKeyboard(v: View) {
+        v.clearFocus()
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(v.windowToken, 0)
+    }
+
+    /** minúsculas y sin acentos: "Canción" encuentra "cancion" */
+    private fun norm(s: String): String =
+        java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
 
     private fun updateTotal() {
         val n = host.count()
