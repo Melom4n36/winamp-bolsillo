@@ -30,11 +30,11 @@ class WelcomeActivity : ComponentActivity() {
             "• Toca a la derecha: siguiente preset. A la izquierda: anterior.\n" +
             "• Toca el centro: oculta los controles y queda solo el visual.\n" +
             "• Mantén presionado: bloquea el preset que te gustó.\n" +
-            "• ☆ lo guarda en tus favoritos."),
+            "• La estrella lo guarda en tus favoritos."),
         Page("Música de otras apps",
-            "Con 🎧 Otra app, MilkDrop también dibuja lo que suena en Spotify o YouTube. " +
+            "Con el botón Otra app (los audífonos), MilkDrop también dibuja lo que suena en Spotify o YouTube. " +
             "Android te pedirá permiso para \"compartir\" el audio; no se graba ni se guarda.\n\n" +
-            "En ⚙ Ajustes puedes respaldar tu configuración, ajustar la batería y ver esta guía otra vez."),
+            "En Ajustes (el engrane) puedes respaldar tu configuración, ajustar la batería y ver esta guía otra vez."),
     )
     private var i = 0
     private lateinit var title: TextView

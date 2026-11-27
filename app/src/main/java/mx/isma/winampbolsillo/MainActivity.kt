@@ -225,7 +225,7 @@ class MainActivity : ComponentActivity() {
                 1 -> setCollection(PresetLibrary.Mode.MI_WINAMP)
                 2 -> setCollection(PresetLibrary.Mode.COTC)
                 3 -> setCollection(PresetLibrary.Mode.TODOS)
-                6 -> if (library.favoriteCount == 0) toast("Aún no tienes favoritos: toca ☆ en un preset que te guste")
+                6 -> if (library.favoriteCount == 0) toast("Aún no tienes favoritos: toca la estrella en un preset que te guste")
                      else setCollection(PresetLibrary.Mode.FAVORITOS)
                 4 -> importZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
                 5 -> importFolder.launch(null)
@@ -308,7 +308,7 @@ class MainActivity : ComponentActivity() {
 
         if (library.size == 0) toast("No se encontraron presets en el APK")
         else if (savedMode == PresetLibrary.Mode.MI_WINAMP && library.mode != savedMode)
-            toast("Toca 📚 para importar tus presets")
+            toast("Toca el botón de los libros para importar tus presets")
     }
 
     /** Si la app se cerró sola la última vez, ofrece compartir el reporte (una sola vez por cierre). */
