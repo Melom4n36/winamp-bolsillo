@@ -1,8 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
 project(winampbolsillo LANGUAGES C CXX)
 
-# libprojectM (la reimplementación libre de MilkDrop), compilada estática dentro de nuestra .so
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+# libprojectM (la reimplementación libre de MilkDrop) como biblioteca compartida propia
+# (libprojectM-4.so): así cumple la LGPL, porque se puede reemplazar sin tocar el resto de la app.
+set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+set(ENABLE_DEBUG_POSTFIX OFF CACHE BOOL "" FORCE)
 set(ENABLE_PLAYLIST OFF CACHE BOOL "" FORCE)
 set(ENABLE_SYSTEM_PROJECTM_EVAL OFF CACHE BOOL "" FORCE)
 set(ENABLE_SYSTEM_GLM OFF CACHE BOOL "" FORCE)

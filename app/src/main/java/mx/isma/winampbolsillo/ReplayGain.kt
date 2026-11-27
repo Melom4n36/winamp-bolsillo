@@ -46,20 +46,29 @@ object ReplayGain {
     fun load(context: Context) {
         val p = context.getSharedPreferences("winamp", Context.MODE_PRIVATE)
         val m = runCatching { Mode.valueOf(p.getString("rgMode", Mode.TRACK.name)!!) }.getOrDefault(Mode.TRACK)
-        if (m != mode) { mode = m; version++ }
+        changeMode(m)
     }
+
+    fun changeMode(m: Mode) { if (m != mode) { mode = m; version++ } }
 
     fun parse(metadata: Metadata?): Tags? {
         if (metadata == null) return null
+        val pairs = ArrayList<Pair<String, String>>()
+        for (i in 0 until metadata.length()) {
+            when (val e = metadata.get(i)) {
+                is TextInformationFrame -> { val d = e.description; val v = e.values.firstOrNull(); if (d != null && v != null) pairs.add(d to v) }
+                is VorbisComment -> pairs.add(e.key to e.value)
+                is InternalFrame -> pairs.add(e.description to e.text)
+            }
+        }
+        return parsePairs(pairs)
+    }
+
+    /** Parte pura (sin clases de Android ni de Media3): etiqueta → valor. Se prueba en CI. */
+    fun parsePairs(pairs: List<Pair<String, String>>): Tags? {
         var tg: Float? = null; var tp: Float? = null; var ag: Float? = null; var ap: Float? = null
         var r128t: Float? = null; var r128a: Float? = null
-        for (i in 0 until metadata.length()) {
-            val (key, value) = when (val e = metadata.get(i)) {
-                is TextInformationFrame -> (e.description ?: continue) to (e.values.firstOrNull() ?: continue)
-                is VorbisComment -> e.key to e.value
-                is InternalFrame -> e.description to e.text
-                else -> continue
-            }
+        for ((key, value) in pairs) {
             when (key.trim().uppercase()) {
                 "REPLAYGAIN_TRACK_GAIN" -> tg = number(value)
                 "REPLAYGAIN_TRACK_PEAK" -> tp = number(value)

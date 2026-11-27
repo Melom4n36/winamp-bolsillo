@@ -1,6 +1,8 @@
 package mx.isma.winampbolsillo
 
+import android.app.ActivityManager
 import android.app.Application
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -64,5 +66,88 @@ object CrashLog {
     }
 
     /** Reporte del momento (sin cierre): útil cuando algo se ve raro pero la app no se cerró. */
-    fun snapshot(c: Context): String = header(c) + "\n--- Registro reciente ---\n" + recentLog(400)
+    fun snapshot(c: Context): String = header(c) + "\n--- Últimos cierres según Android ---\n" + exitHistory(c) +
+        "\n--- Registro reciente ---\n" + recentLog(400)
+
+    // ---------- Cierres que Kotlin no alcanza a ver ----------
+    // Si MilkDrop (C++) falla, si la app se congela o si Android la termina, el manejador de arriba
+    // no se entera. Desde Android 11 el sistema guarda el motivo de cada cierre y lo podemos leer
+    // al abrir la app. Desde Android 12, en los cierres nativos incluye el reporte técnico completo.
+
+    private val SERIOUS = setOf(
+        ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR,
+        ApplicationExitInfo.REASON_SIGNALED, ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE,
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE,
+    )
+
+    private val FAULT_SIGNALS = setOf(4, 5, 6, 7, 8, 11) // SIGILL, SIGTRAP, SIGABRT, SIGBUS, SIGFPE, SIGSEGV
+
+    private fun reasonText(r: Int): String = when (r) {
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "cierre en código nativo (MilkDrop / C++)"
+        ApplicationExitInfo.REASON_CRASH -> "error en Kotlin"
+        ApplicationExitInfo.REASON_ANR -> "la app dejó de responder (ANR)"
+        ApplicationExitInfo.REASON_SIGNALED -> "terminada por una señal del sistema"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "Android la cerró por falta de memoria"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "Android la cerró por uso excesivo de recursos"
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "falló al iniciar"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "detenida por el usuario (forzar detención o reinstalar)"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "usuario detenido"
+        ApplicationExitInfo.REASON_EXIT_SELF -> "se cerró normalmente"
+        ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "falló algo de lo que dependía"
+        ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "cambió un permiso"
+        ApplicationExitInfo.REASON_OTHER -> "otro motivo del sistema"
+        else -> "motivo $r"
+    }
+
+    private fun exits(c: Context): List<ApplicationExitInfo> {
+        if (Build.VERSION.SDK_INT < 30) return emptyList()
+        val am = c.getSystemService(ActivityManager::class.java) ?: return emptyList()
+        return runCatching { am.getHistoricalProcessExitReasons(c.packageName, 0, 8) }.getOrDefault(emptyList())
+    }
+
+    /** Lista corta de los últimos cierres, para el registro del momento. */
+    fun exitHistory(c: Context): String {
+        if (Build.VERSION.SDK_INT < 30) return "(necesita Android 11)\n"
+        val f = SimpleDateFormat("dd/MM HH:mm:ss", Locale.US)
+        return exits(c).joinToString("") { e ->
+            "${f.format(Date(e.timestamp))} · ${reasonText(e.reason)} · estado ${e.status}" +
+                (e.description?.let { " · $it" } ?: "") + "\n"
+        }.ifEmpty { "(sin registros)\n" }
+    }
+
+    /**
+     * Revisa si hubo cierres graves desde la última vez y guarda un reporte por cada uno
+     * (el mismo formato que los cierres de Kotlin, para ofrecerlo al abrir la app).
+     */
+    fun collectSystemExits(c: Context) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val prefs = c.getSharedPreferences("winamp", Context.MODE_PRIVATE)
+        val seen = prefs.getLong("exitSeen", 0L)
+        var newest = seen
+        val f = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
+        for (e in exits(c)) {
+            if (e.timestamp <= seen) continue
+            newest = maxOf(newest, e.timestamp)
+            // La primera vez solo se miran las últimas 24 h, para no revivir cierres viejos
+            if (seen == 0L && System.currentTimeMillis() - e.timestamp > 86_400_000L) continue
+            if (e.reason !in SERIOUS) continue
+            // "Terminada por señal" solo cuenta si es una falla (no SIGKILL/SIGTERM, que usa el sistema al limpiar)
+            if (e.reason == ApplicationExitInfo.REASON_SIGNALED && e.status !in FAULT_SIGNALS) continue
+            val sb = StringBuilder(header(c))
+            sb.append("Cierre registrado por Android: ").append(reasonText(e.reason))
+                .append("\nCuándo: ").append(Date(e.timestamp))
+                .append("\nEstado/señal: ").append(e.status)
+                .append("\nImportancia: ").append(e.importance)
+            e.description?.let { sb.append("\nDescripción: ").append(it) }
+            val trace = runCatching { e.traceInputStream?.use { it.readBytes() } }.getOrNull()
+            when {
+                trace == null -> sb.append("\n\n(Android no adjuntó traza para este cierre)")
+                e.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ->
+                    sb.append("\n\n--- Reporte nativo ---\n").append(Tombstone.summary(trace).take(60_000))
+                else -> sb.append("\n\n--- Traza ---\n").append(String(trace, Charsets.UTF_8).take(60_000))
+            }
+            runCatching { File(dir(c), "cierre_${f.format(Date(e.timestamp))}_sistema.txt").writeText(sb.toString()) }
+        }
+        if (newest != seen) prefs.edit().putLong("exitSeen", newest).apply()
+    }
 }

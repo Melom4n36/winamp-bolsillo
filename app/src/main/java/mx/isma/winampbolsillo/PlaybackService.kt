@@ -34,11 +34,11 @@ class PlaybackService : MediaSessionService() {
         override fun buildAudioSink(
             context: Context,
             enableFloatOutput: Boolean,
-            enableAudioTrackPlaybackParams: Boolean,
+            enableAudioOutputPlaybackParams: Boolean,
         ): AudioSink = TapAudioSink(
             DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
                 .setAudioProcessors(arrayOf(EqProcessor()))
                 .build()
         )

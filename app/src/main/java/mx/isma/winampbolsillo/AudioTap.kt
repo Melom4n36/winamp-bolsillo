@@ -212,7 +212,9 @@ class TapAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     private var curPts = Long.MIN_VALUE
     private var consumedBytes = 0L
 
-    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+    // Media3 1.11: la configuración llega en un solo objeto (la versión con 3 parámetros ya es final)
+    override fun configure(config: AudioSink.AudioSinkConfig) {
+        val inputFormat = config.format
         enabled = inputFormat.sampleMimeType == MimeTypes.AUDIO_RAW &&
             (inputFormat.pcmEncoding == C.ENCODING_PCM_16BIT || inputFormat.pcmEncoding == C.ENCODING_PCM_FLOAT)
         if (enabled) {
@@ -225,7 +227,7 @@ class TapAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         curPts = Long.MIN_VALUE
         // Etiquetas de volumen parejo de la canción que llega; el ecualizador las toma al configurarse
         ReplayGain.incoming = ReplayGain.parse(inputFormat.metadata)
-        super.configure(inputFormat, specifiedBufferSize, outputChannels)
+        super.configure(config)
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {

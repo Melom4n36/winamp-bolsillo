@@ -7,13 +7,14 @@ val runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
 android {
     namespace = "mx.isma.winampbolsillo"
-    compileSdk = 35
-    ndkVersion = "27.2.12479018"
+    compileSdk = 36
+    // NDK r28+ alinea las bibliotecas nativas a 16 KB por omisión (requisito de Google Play)
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "com.kosmofonic.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = runNumber
         versionName = "0.1.$runNumber"
 
@@ -22,7 +23,8 @@ android {
         ndk { abiFilters += abis }
         externalNativeBuild {
             cmake {
-                arguments += listOf("-DANDROID_STL=c++_static")
+                // c++_shared: projectM y nuestro puente son dos .so; compartir la misma biblioteca de C++ es lo seguro
+                arguments += listOf("-DANDROID_STL=c++_shared")
             }
         }
     }
@@ -66,15 +68,22 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+
+    testOptions { unitTests.isReturnDefaultValues = true }
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
 dependencies {
-    val media3 = "1.5.1"
+    val media3 = "1.11.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-session:$media3")
     implementation("androidx.media3:media3-extractor:$media3")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.documentfile:documentfile:1.0.1")
+
+    testImplementation("junit:junit:4.13.2")
 }

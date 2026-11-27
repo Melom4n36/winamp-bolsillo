@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -25,7 +24,6 @@ import android.widget.PopupMenu
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -44,8 +42,8 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 
 /**
- * Etapa 1: MilkDrop nativo a pantalla completa + controles básicos.
- * La ventana con skins .wsz llega en la etapa 2.
+ * Pantalla principal: ventana con skin de Winamp 2 (y ecualizador), MilkDrop en medio y la barra
+ * de Kosmofonic abajo. En horizontal, MilkDrop a pantalla completa con barra flotante.
  */
 class MainActivity : ComponentActivity() {
 
@@ -53,9 +51,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var viz: VisualizerView
     private lateinit var panel: LinearLayout
     private lateinit var topPanel: LinearLayout
-    private lateinit var timeText: TextView
-    private lateinit var titleText: TextView
-    private lateinit var seek: SeekBar
     private lateinit var presetText: TextView
     private lateinit var playBtn: Button
     private lateinit var lockBtn: BarButton
@@ -75,7 +70,6 @@ class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private val ui = Handler(Looper.getMainLooper())
-    private var userSeeking = false
     private var appendNext = false
     private lateinit var plPanel: PlaylistPanel
     private var lastSave = 0L
@@ -85,7 +79,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var eqWin: EqWindowView
     private lateinit var mainWin: MainWindowView
     private var stopped = true
-    private var curTitle = "KOSMOFONIC"
     private var kbpsFor: String? = null
     private lateinit var favBtn: BarButton
     private var pendingQueue: List<Pair<Uri, String>>? = null
@@ -97,7 +90,6 @@ class MainActivity : ComponentActivity() {
     private var lastCapture = false
     private var autoReason: String? = null
 
-    private val green = Color.rgb(0, 226, 0)
     private val prefs by lazy { getSharedPreferences("winamp", MODE_PRIVATE) }
 
     // ---------- Selección de música ----------
@@ -268,7 +260,6 @@ class MainActivity : ComponentActivity() {
         plPanel = PlaylistPanel(this, plHost).apply { visibility = View.GONE }
         vizFrame.addView(plPanel, FrameLayout.LayoutParams(MATCH, MATCH))
 
-        buildTop() // widgets de respaldo (no se muestran)
         mainWin = MainWindowView(this).apply { listener = mainListener }
         topPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         topPanel.addView(mainWin, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -300,7 +291,11 @@ class MainActivity : ComponentActivity() {
         connectPlayer()
         handleViewIntent(intent)
         if (!prefs.getBoolean("welcomeDone", false)) startActivity(Intent(this, WelcomeActivity::class.java))
-        else offerCrashReport()
+        else Thread({
+            // Primero se leen los cierres que registró Android (MilkDrop, congelamientos), luego se ofrece el reporte
+            runCatching { CrashLog.collectSystemExits(this) }
+            runOnUiThread { if (!isFinishing) offerCrashReport() }
+        }, "cierres").start()
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -460,30 +455,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Título que avanza letra por letra, como en Winamp
-    private var scrollSrc = ""
-    private var scrollPos = 0
-    private fun setScroll(text: String) {
-        if (text == scrollSrc.substringBefore(SCROLL_SEP)) return
-        scrollSrc = text + SCROLL_SEP
-        scrollPos = 0
-        titleText.text = scrollSrc
-    }
-    private val scroller = object : Runnable {
-        override fun run() {
-            if (scrollSrc.isNotEmpty()) {
-                val fits = titleText.paint.measureText(scrollSrc.substringBefore(SCROLL_SEP)) <= titleText.width
-                if (fits) {
-                    titleText.text = scrollSrc.substringBefore(SCROLL_SEP)
-                } else {
-                    scrollPos = (scrollPos + 1) % scrollSrc.length
-                    titleText.text = scrollSrc.substring(scrollPos) + scrollSrc.substring(0, scrollPos)
-                }
-            }
-            ui.postDelayed(this, 220)
-        }
-    }
-
     private val ticker = object : Runnable {
         override fun run() {
             controller?.let { c ->
@@ -571,7 +542,6 @@ class MainActivity : ComponentActivity() {
         // Respaldo: el nombre del archivo, sacado de la ruta de la canción actual
         if (t.isBlank()) t = c.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }?.let { fileTitle(it) } ?: ""
         val n = if (c.mediaItemCount > 0) "${c.currentMediaItemIndex + 1}. " else ""
-        setScroll(if (t.isBlank()) "KOSMOFONIC" else "$n$t")
         if (!CaptureService.active) mainWin.title = if (t.isBlank()) "KOSMOFONIC" else "$n$t"
         songText = t
         updateKbps()
@@ -682,23 +652,6 @@ class MainActivity : ComponentActivity() {
                 recreate()
             }
         }.start()
-    }
-
-    private fun showSettingsMenu(anchor: View) {
-        val m = PopupMenu(this, anchor)
-        m.menu.add(0, 1, 0, "💾 Respaldar configuración…")
-        m.menu.add(0, 2, 1, "📥 Restaurar un respaldo…")
-        m.menu.add(0, 3, 2, "🔗 Reconectar música de mis listas…")
-        m.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> exportBackup.launch("kosmofonic-respaldo-" +
-                    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) + ".zip")
-                2 -> importBackup.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
-                3 -> reconnectMusic.launch(null)
-            }
-            true
-        }
-        m.show()
     }
 
     // ---------- Ecualizador ----------
@@ -1057,52 +1010,6 @@ class MainActivity : ComponentActivity() {
         banner.animate().alpha(0f).setStartDelay(3500).setDuration(600).start()
     }
 
-    // ---------- Interfaz (provisional, estilo Winamp) ----------
-    private fun panelBox() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.rgb(58, 60, 88), Color.rgb(30, 31, 46)),
-        ).apply { setStroke(dp(1), Color.rgb(120, 124, 160)) }
-    }
-
-    private fun buildTop(): LinearLayout {
-        val p = panelBox()
-        val lcd = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.BLACK)
-            setPadding(dp(8), dp(2), dp(8), dp(2))
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        timeText = TextView(this).apply {
-            text = "00:00"; setTextColor(green); textSize = 24f; typeface = Typeface.MONOSPACE
-            setPadding(0, 0, dp(10), 0)
-        }
-        titleText = TextView(this).apply {
-            text = "KOSMOFONIC"; setTextColor(green); textSize = 14f; typeface = Typeface.MONOSPACE
-            isSingleLine = true; setHorizontallyScrolling(true); ellipsize = null
-        }
-        lcd.addView(timeText, LinearLayout.LayoutParams(WRAP, WRAP))
-        lcd.addView(titleText, LinearLayout.LayoutParams(0, WRAP, 1f))
-        p.addView(lcd, LinearLayout.LayoutParams(MATCH, WRAP))
-
-        seek = SeekBar(this).apply {
-            max = 1000
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar, v: Int, fromUser: Boolean) {
-                    if (fromUser) controller?.let { c -> if (c.duration > 0) timeText.text = fmt(c.duration * v / 1000) }
-                }
-                override fun onStartTrackingTouch(s: SeekBar) { userSeeking = true }
-                override fun onStopTrackingTouch(s: SeekBar) {
-                    userSeeking = false
-                    controller?.let { c -> if (c.duration > 0) c.seekTo(c.duration * s.progress / 1000) }
-                }
-            })
-        }
-        p.addView(seek, LinearLayout.LayoutParams(MATCH, dp(28)))
-        return p
-    }
-
     // ---------- Barra de abajo (identidad Kosmofonic) ----------
     private fun buildPanel(): LinearLayout {
         val p = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Bar.FONDO) }
@@ -1319,18 +1226,12 @@ class MainActivity : ComponentActivity() {
     private fun displayName(uri: Uri): String =
         DocumentFile.fromSingleUri(this, uri)?.name ?: uri.lastPathSegment ?: "Pista"
 
-    private fun fmt(ms: Long): String {
-        val s = ms / 1000
-        return "%02d:%02d".format(s / 60, s % 60)
-    }
-
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
-        private const val SCROLL_SEP = "  ***  "
         private val AUDIO_EXT = Regex("\\.(mp3|flac|ogg|oga|opus|m4a|aac|wav|wma)$", RegexOption.IGNORE_CASE)
     }
 }

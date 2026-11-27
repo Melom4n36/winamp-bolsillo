@@ -10,6 +10,7 @@ object ProjectM {
     @JvmStatic external fun nDestroy(handle: Long)
     @JvmStatic external fun nResize(handle: Long, width: Int, height: Int)
     @JvmStatic external fun nRender(handle: Long)
+    @JvmStatic external fun nCrashForTest()
     @JvmStatic external fun nAddPcm(handle: Long, data: ShortArray, frames: Int, channels: Int)
     @JvmStatic external fun nLoadPreset(handle: Long, data: String, smooth: Boolean)
 

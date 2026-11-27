@@ -50,14 +50,27 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.11.1"
+          gradle-version: "8.13"
 
       - name: Compilar
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           ls $ANDROID_HOME/ndk || true
           set -o pipefail
-          gradle --no-daemon --stacktrace assembleRelease 2>&1 | tee /tmp/gradle.log
+          gradle --no-daemon --stacktrace testReleaseUnitTest assembleRelease 2>&1 | tee /tmp/gradle.log
+
+      # Google Play exige que las bibliotecas nativas estén alineadas a 16 KB (celulares con páginas
+      # de memoria de 16 KB). Si alguna no lo está, la compilación falla aquí.
+      - name: Verificar alineación de 16 KB
+        run: |
+          set -o pipefail
+          READELF=$(ls $ANDROID_HOME/ndk/29.*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf | head -1)
+          rm -rf /tmp/apk && mkdir /tmp/apk && cd /tmp/apk && unzip -q "$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release.apk" 'lib/*'
+          for so in lib/*/*.so; do
+            echo "$so  LOAD align: $($READELF -lW "$so" | awk '$1=="LOAD"{print $NF}' | sort -u | tr '\n' ' ')"
+          done | tee /tmp/align.txt
+          echo "--- 16 KB ---" >> /tmp/gradle.log; cat /tmp/align.txt >> /tmp/gradle.log
+          if grep -E "align: .*0x(1000|2000)( |$)" /tmp/align.txt; then echo "Bibliotecas sin alinear a 16 KB"; exit 1; fi
 
       - name: Renombrar APK
         run: |
@@ -80,6 +93,15 @@ jobs:
             Cambios: ${{ github.event.head_commit.message }}
           files: out/*.apk
           make_latest: true
+
+      - name: Conservar solo las últimas 5 versiones publicadas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '.[5:] | .[] | "\(.id) \(.tag_name)"' | while read id tag; do
+            gh api -X DELETE "repos/${{ github.repository }}/releases/$id" && \
+            gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/$tag" || true
+          done
 
       # El repo es privado: deja el resultado en la rama ci-status para poder revisarlo con git.
       - name: Guardar estado de la compilación

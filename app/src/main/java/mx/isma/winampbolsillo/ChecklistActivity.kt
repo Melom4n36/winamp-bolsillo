@@ -22,6 +22,8 @@ class ChecklistActivity : ComponentActivity() {
 
     private val items = listOf(
         "Abre sin cerrarse: se ven el skin y MilkDrop",
+        "Ajustes → \"Simular un cierre de MilkDrop\": al reabrir ofrece un reporte que menciona SIGABRT",
+        "Botones de audífonos (Bluetooth o cable): pausa y siguiente funcionan",
         "⏏ abre canciones; suenan y el título aparece en la ventana",
         "Pausa, siguiente y anterior desde la ventana",
         "Arrastrar la posición y el volumen funciona",

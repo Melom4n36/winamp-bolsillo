@@ -173,7 +173,7 @@ class EqProcessor : BaseAudioProcessor() {
         out.flip()
     }
 
-    override fun onFlush() {
+    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
         for (chState in state) for (s in chState) s.fill(0f)
         // Aquí empieza la canción configurada (o se reanuda tras adelantar): su ganancia entra ya
         activeTags = pendingTags

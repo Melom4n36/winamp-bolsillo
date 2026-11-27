@@ -84,6 +84,15 @@ class SettingsActivity : ComponentActivity() {
             CrashLog.share(this, f?.readText() ?: CrashLog.snapshot(this))
         }
         meterRow()
+        row("💥  Simular un cierre de MilkDrop", "Prueba que los cierres dentro de MilkDrop (C++) queden registrados. " +
+            "La app se cerrará; al abrirla de nuevo debe ofrecerte el reporte.") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Simular un cierre")
+                .setMessage("Kosmofonic se cerrará de golpe, como si MilkDrop fallara. Ábrela otra vez y debería ofrecerte el reporte.")
+                .setPositiveButton("Cerrar ahora") { _, _ -> ProjectM.nCrashForTest() }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
         row("📋  Compartir registro del momento", "Si algo se ve raro aunque la app no se haya cerrado.") {
             CrashLog.share(this, CrashLog.snapshot(this))
         }

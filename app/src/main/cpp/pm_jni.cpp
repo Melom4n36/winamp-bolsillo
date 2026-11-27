@@ -2,6 +2,7 @@
 // Todas las llamadas (salvo addPcm) ocurren en el hilo de OpenGL del GLSurfaceView.
 #include <jni.h>
 #include <atomic>
+#include <cstdlib>
 #include <string>
 #include <android/log.h>
 #include <projectM-4/projectM.h>
@@ -123,6 +124,14 @@ Java_mx_isma_winampbolsillo_ProjectM_nSetQuality(JNIEnv*, jclass, jlong h, jint 
         projectm_set_mesh_size(c->pm, (size_t) meshW, (size_t) meshH);
         projectm_set_fps(c->pm, fps);
     }
+}
+
+// Solo para comprobar el reporte de cierres nativos (Ajustes → Pruebas): termina la app como lo
+// haría una falla real dentro de MilkDrop.
+JNIEXPORT void JNICALL
+Java_mx_isma_winampbolsillo_ProjectM_nCrashForTest(JNIEnv*, jclass) {
+    LOGW("Cierre de prueba pedido desde Ajustes");
+    abort();
 }
 
 }  // extern "C"
