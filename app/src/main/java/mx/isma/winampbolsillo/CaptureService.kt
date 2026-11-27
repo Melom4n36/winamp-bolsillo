@@ -104,6 +104,10 @@ class CaptureService : Service() {
             .build()
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (getSharedPreferences("winamp", MODE_PRIVATE).getBoolean("stopOnSwipe", true)) stopSelf()
+    }
+
     override fun onDestroy() {
         running = false
         active = false

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -23,6 +24,7 @@ import android.widget.Button
 import android.widget.PopupMenu
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -79,6 +81,13 @@ class MainActivity : ComponentActivity() {
     private var kbpsFor: String? = null
     private lateinit var favBtn: Button
     private var pendingQueue: List<Pair<Uri, String>>? = null
+    private lateinit var root: LinearLayout
+    private lateinit var sideCol: LinearLayout
+    private lateinit var sideScroll: ScrollView
+    private var panelsShown = true
+    private var bars = androidx.core.graphics.Insets.NONE
+    private var lastCapture = false
+    private var autoReason: String? = null
 
     private val green = Color.rgb(0, 226, 0)
     private val prefs by lazy { getSharedPreferences("winamp", MODE_PRIVATE) }
@@ -230,10 +239,12 @@ class MainActivity : ComponentActivity() {
         val textures = PresetLibrary.ensureTextures(this)
 
         // Arriba: pantalla LCD y barra de posición. En medio: MilkDrop. Abajo: botones.
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         val vizFrame = FrameLayout(this)
         vizFrameRef = vizFrame
-        viz = VisualizerView(this, library, textures) { i -> showPreset(i) }
+        viz = VisualizerView(this, library, textures, { i -> showPreset(i) }) {
+            flash("♻ MilkDrop se trabó y se reinició solo")
+        }
         viz.hardCuts = prefs.getBoolean("hardCuts", false)
         viz.quality = runCatching { VisualizerView.Quality.valueOf(prefs.getString("quality", "NORMAL")!!) }
             .getOrDefault(VisualizerView.Quality.NORMAL)
@@ -257,16 +268,15 @@ class MainActivity : ComponentActivity() {
         mainWin.balance = EqSettings.balance
         loadSavedSkin()
         panel = buildPanel()
-        root.addView(topPanel, LinearLayout.LayoutParams(MATCH, WRAP))
+        sideCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
+        sideScroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); isFillViewport = true; addView(sideCol) }
         root.addView(vizFrame, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        root.addView(panel, LinearLayout.LayoutParams(MATCH, WRAP))
         setContentView(root)
+        arrange()
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            topPanel.setPadding(dp(6) + bars.left, dp(4) + bars.top, dp(6) + bars.right, dp(4))
-            panel.setPadding(dp(6) + bars.left, dp(2), dp(6) + bars.right, dp(6) + bars.bottom)
-            banner.setPadding(dp(12) + bars.left, dp(8), dp(12) + bars.right, dp(8))
+            bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            applyInsets()
             insets
         }
         WindowInsetsControllerCompat(window, root).apply {
@@ -344,9 +354,7 @@ class MainActivity : ComponentActivity() {
 
     /** Lee los ajustes guardados y los aplica (al abrir y al volver de la pantalla de Ajustes). */
     private fun applySettings() {
-        val q = runCatching { VisualizerView.Quality.valueOf(prefs.getString("quality", "NORMAL")!!) }.getOrDefault(VisualizerView.Quality.NORMAL)
-        if (q != viz.quality) viz.quality = q
-        if (::qBtn.isInitialized) qBtn.text = "◐ ${q.label}"
+        applyQuality(announce = false)
         viz.presetSeconds = prefs.getFloat("presetSeconds", 25f).toDouble()
         viz.hardCuts = prefs.getBoolean("hardCuts", false)
         library.shuffle = prefs.getBoolean("shuffle", true)
@@ -359,6 +367,36 @@ class MainActivity : ComponentActivity() {
         updatePlayState()
     }
     override fun onPause() { viz.onPause(); super.onPause() }
+
+    // ---------- Ahorro automático ----------
+    private fun chosenQuality() = runCatching { VisualizerView.Quality.valueOf(prefs.getString("quality", "NORMAL")!!) }
+        .getOrDefault(VisualizerView.Quality.NORMAL)
+
+    /** Motivo para bajar MilkDrop a Ahorro por su cuenta, o null si no hace falta. */
+    private fun autoSaverReason(): String? {
+        if (!prefs.getBoolean("autoSaver", true)) return null
+        val pm = getSystemService(android.os.PowerManager::class.java) ?: return null
+        if (pm.isPowerSaveMode) return "el ahorro de batería del celular está activo"
+        if (Build.VERSION.SDK_INT >= 29 && pm.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_MODERATE)
+            return "el celular está caliente"
+        val bm = getSystemService(android.os.BatteryManager::class.java) ?: return null
+        val level = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        if (level in 1..15 && !bm.isCharging) return "batería al $level %"
+        return null
+    }
+
+    private fun applyQuality(announce: Boolean) {
+        val chosen = chosenQuality()
+        val reason = autoSaverReason()?.takeIf { chosen != VisualizerView.Quality.AHORRO }
+        val q = if (reason != null) VisualizerView.Quality.AHORRO else chosen
+        if (q != viz.quality) viz.quality = q
+        if (::qBtn.isInitialized) qBtn.text = "◐ ${q.label}" + if (reason != null) " ⚡" else ""
+        if (announce && reason != autoReason) {
+            if (reason != null) flash("⚡ MilkDrop en Ahorro: $reason")
+            else flash("MilkDrop vuelve a calidad ${chosen.label}")
+        }
+        autoReason = reason
+    }
 
     override fun onStop() {
         viz.active = false
@@ -445,10 +483,9 @@ class MainActivity : ComponentActivity() {
                 mainWin.durationMs = dur.coerceAtLeast(0)
                 if (c.isPlaying) stopped = false
                 mainWin.playState = if (c.isPlaying) 1 else if (stopped || c.mediaItemCount == 0) 0 else 2
-                viz.playing = c.isPlaying
+                viz.playing = c.isPlaying || CaptureService.active
                 if (CaptureService.active) {
                     mainWin.playState = 1
-                    viz.playing = true
                     mainWin.title = "VISUALIZANDO OTRA APP (SPOTIFY, YOUTUBE...)"
                 }
                 mainWin.shuffle = c.shuffleModeEnabled
@@ -458,6 +495,14 @@ class MainActivity : ComponentActivity() {
                 mainWin.stereo = AudioTap.channels >= 2
                 mainWin.invalidate()
             }
+            // La captura de otra app puede detenerse desde su notificación
+            if (CaptureService.active != lastCapture) {
+                lastCapture = CaptureService.active
+                captureBtn.text = if (lastCapture) "🎧 Detener" else "🎧 Otra app"
+                if (!lastCapture) { mainWin.title = "KOSMOFONIC"; updateTitle() }
+                updatePlayState()
+            }
+            if (tick % 40 == 0) applyQuality(announce = true) // cada ~10 s: batería y temperatura
             ui.postDelayed(this, 250)
         }
     }
@@ -526,7 +571,8 @@ class MainActivity : ComponentActivity() {
     private fun updatePlayState() {
         val playing = controller?.isPlaying == true
         playBtn.text = if (playing) "❚❚" else "▶"
-        if (playing && prefs.getBoolean("keepScreen", true)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val sounding = playing || CaptureService.active
+        if (sounding && prefs.getBoolean("keepScreen", true)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
@@ -709,8 +755,8 @@ class MainActivity : ComponentActivity() {
 
         override fun onAdd(anchor: View) {
             val m = PopupMenu(this@MainActivity, anchor)
-            m.menu.add(0, 1, 0, "Agregar archivos…")
-            m.menu.add(0, 2, 1, "Agregar una carpeta…")
+            m.menu.add(0, 1, 0, "🎵 Canciones sueltas… (se suman al final)")
+            m.menu.add(0, 2, 1, "📁 Una carpeta completa… (se suma al final)")
             m.setOnMenuItemClickListener { item ->
                 appendNext = true
                 if (item.itemId == 1) pickFiles.launch(arrayOf("audio/*")) else pickFolder.launch(null)
@@ -736,8 +782,8 @@ class MainActivity : ComponentActivity() {
         override fun onLists(anchor: View) {
             val names = PlaylistStore.names(this@MainActivity)
             val m = PopupMenu(this@MainActivity, anchor)
-            m.menu.add(0, 1, 0, "💾 Guardar la lista actual…")
-            names.forEachIndexed { i, n -> m.menu.add(0, 100 + i, 1 + i, "▶ $n") }
+            m.menu.add(0, 1, 0, "💾 Guardar la lista actual con un nombre…")
+            names.forEachIndexed { i, n -> m.menu.add(0, 100 + i, 1 + i, "📂 Abrir \"$n\" (reemplaza la actual)") }
             if (names.isNotEmpty()) m.menu.add(0, 2, 1000, "🗑 Borrar una lista…")
             m.setOnMenuItemClickListener { item ->
                 when (val id = item.itemId) {
@@ -915,10 +961,74 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun togglePanel() {
-        val show = panel.visibility != View.VISIBLE
-        val v = if (show) View.VISIBLE else View.GONE
-        panel.visibility = v
-        topPanel.visibility = v
+        panelsShown = !panelsShown
+        applyPanelVisibility()
+    }
+
+    // ---------- Vertical y horizontal ----------
+    // En vertical: ventana arriba, MilkDrop en medio, botones abajo.
+    // En horizontal: ventana y botones en una columna a la izquierda y MilkDrop a la derecha;
+    // tocar el centro del visual esconde la columna y MilkDrop ocupa toda la pantalla.
+    // MilkDrop nunca se quita de la pantalla al girar (solo cambia de tamaño), así no se reinicia.
+    private fun isLandscape() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    private fun arrange() {
+        for (v in listOf<View>(topPanel, panel, sideScroll)) (v.parent as? ViewGroup)?.removeView(v)
+        if (isLandscape()) {
+            root.orientation = LinearLayout.HORIZONTAL
+            sideCol.addView(topPanel, LinearLayout.LayoutParams(MATCH, WRAP))
+            sideCol.addView(panel, LinearLayout.LayoutParams(MATCH, WRAP))
+            val w = (resources.displayMetrics.widthPixels * 0.42f).toInt().coerceAtMost(dp(420))
+            root.addView(sideScroll, 0, LinearLayout.LayoutParams(w, MATCH))
+            vizFrameRef.layoutParams = LinearLayout.LayoutParams(0, MATCH, 1f)
+        } else {
+            root.orientation = LinearLayout.VERTICAL
+            root.addView(topPanel, 0, LinearLayout.LayoutParams(MATCH, WRAP))
+            root.addView(panel, LinearLayout.LayoutParams(MATCH, WRAP))
+            vizFrameRef.layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
+        }
+        applyPanelVisibility()
+        applyInsets()
+    }
+
+    private fun applyPanelVisibility() {
+        val v = if (panelsShown) View.VISIBLE else View.GONE
+        if (isLandscape()) {
+            sideScroll.visibility = v
+            topPanel.visibility = View.VISIBLE
+            panel.visibility = View.VISIBLE
+        } else {
+            topPanel.visibility = v
+            panel.visibility = v
+        }
+    }
+
+    private fun applyInsets() {
+        val b = bars
+        if (isLandscape()) {
+            sideCol.setPadding(b.left, b.top, 0, b.bottom)
+            topPanel.setPadding(dp(6), dp(4), dp(6), dp(4))
+            panel.setPadding(dp(6), dp(2), dp(6), dp(6))
+            banner.setPadding(dp(12), dp(8) + b.top, dp(12) + b.right, dp(8))
+        } else {
+            sideCol.setPadding(0, 0, 0, 0)
+            topPanel.setPadding(dp(6) + b.left, dp(4) + b.top, dp(6) + b.right, dp(4))
+            panel.setPadding(dp(6) + b.left, dp(2), dp(6) + b.right, dp(6) + b.bottom)
+            banner.setPadding(dp(12) + b.left, dp(8), dp(12) + b.right, dp(8))
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        arrange()
+    }
+
+    /** Mensaje breve sobre el visual (el mismo letrero que muestra el nombre del preset). */
+    private fun flash(msg: String) {
+        banner.text = msg
+        banner.animate().cancel()
+        banner.alpha = 1f
+        banner.animate().alpha(0f).setStartDelay(3500).setDuration(600).start()
     }
 
     // ---------- Interfaz (provisional, estilo Winamp) ----------
@@ -981,10 +1091,11 @@ class MainActivity : ComponentActivity() {
         qBtn = btn("◐ ${viz.quality.label}") { }
         qBtn.setOnClickListener {
             val all = VisualizerView.Quality.values()
-            viz.quality = all[(viz.quality.ordinal + 1) % all.size]
-            prefs.edit().putString("quality", viz.quality.name).apply()
-            qBtn.text = "◐ ${viz.quality.label}"
-            toast(when (viz.quality) {
+            val next = all[(chosenQuality().ordinal + 1) % all.size]
+            prefs.edit().putString("quality", next.name).apply()
+            applyQuality(announce = false)
+            if (autoReason != null) { toast("Elegiste ${next.label}, pero sigue en Ahorro: $autoReason"); return@setOnClickListener }
+            toast(when (next) {
                 VisualizerView.Quality.AHORRO -> "MilkDrop: ahorro (30 cps, baja resolución)"
                 VisualizerView.Quality.NORMAL -> "MilkDrop: normal (30 cps, media resolución)"
                 VisualizerView.Quality.ALTA -> "MilkDrop: alta (60 cps, alta resolución) — gasta más batería"

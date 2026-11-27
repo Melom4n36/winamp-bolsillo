@@ -29,12 +29,13 @@ class ChecklistActivity : ComponentActivity() {
         "EQ: el preset \"Bajos completos\" se nota; ON lo apaga",
         "Con la pantalla apagada 1 min sigue sonando; controles en el bloqueo",
         "Al desconectar audífonos, la música se pausa",
-        "PL: tocar, mover, quitar y guardar una lista",
-        "Cerrar desde recientes y volver: lista y posición siguen ahí",
+        "PL: con la lista vacía se entiende qué hacer; tocar, mover, quitar y guardar",
+        "Quitarla de recientes detiene la música; al volver, lista y posición siguen ahí",
         "Cambiar de skin y de colección de presets; marcar un favorito",
-        "🎧 Otra app con Spotify o YouTube: MilkDrop reacciona",
-        "Girar a horizontal no rompe nada",
-        "15 min de uso: temperatura y batería razonables",
+        "🎧 Otra app: 20 min seguidos (6+ canciones) sin que MilkDrop se detenga",
+        "Horizontal: botones a la izquierda y MilkDrop a la derecha; tocar el centro lo pone en pantalla completa",
+        "🔋 Medidor (Ajustes): 20 min en Ahorro y 20 min en Normal; anota el % por hora de cada uno",
+        "Con el ahorro de batería del celular activado, el botón de calidad muestra ⚡",
     )
     private val states = arrayOf("—", "✓", "✗")
     private val prefs by lazy { getSharedPreferences("checklist", MODE_PRIVATE) }

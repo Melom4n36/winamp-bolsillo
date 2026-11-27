@@ -105,9 +105,24 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
+    /**
+     * Al quitar Kosmofonic de la lista de apps recientes. Por omisión la música se detiene (así lo
+     * esperas al "cerrar" la app); en Ajustes se puede pedir que siga sonando, como Spotify.
+     * La lista y la posición ya quedaron guardadas al salir de la pantalla.
+     */
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = session?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+        val stop = getSharedPreferences("winamp", MODE_PRIVATE).getBoolean("stopOnSwipe", true)
+        if (player == null || stop || !player.playWhenReady || player.mediaItemCount == 0) {
+            player?.pause()
+            if (player != null && player.mediaItemCount > 0) runCatching {
+                // Guardar dónde se quedó (la música pudo seguir avanzando con la app en segundo plano)
+                PlaylistStore.save(this, PlaylistStore.CURRENT, List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId },
+                    player.currentMediaItemIndex.coerceAtLeast(0), player.currentPosition.coerceAtLeast(0))
+            }
+            // Soltar la sesión quita la notificación aunque el sistema siga conectado al servicio
+            session?.run { player.release(); release() }
+            session = null
             stopSelf()
         }
     }

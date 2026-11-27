@@ -53,11 +53,14 @@ class SettingsActivity : ComponentActivity() {
         choiceFloat("Cambiar de preset cada", "presetSeconds", listOf(10f, 15f, 25f, 40f, 60f, 120f), 25f) { "${it.toInt()} s" }
         switch("Cortes al ritmo", "Cambia de preset de golpe en los bajos fuertes, como el MilkDrop original.", "hardCuts", false)
         switch("Presets al azar", "Si lo apagas, avanzan en orden alfabético.", "shuffle", true)
+        switch("Ahorro automático", "Baja MilkDrop a Ahorro si el celular está en ahorro de batería, caliente o por debajo del 15 %. " +
+            "Vuelve solo a tu calidad cuando pasa. En el botón de calidad aparece ⚡ mientras está activo.", "autoSaver", true)
 
         // ---------- Reproductor ----------
         col.addView(K.section(this, "REPRODUCTOR"))
         switch("Mantener la pantalla encendida", "Solo mientras suena música y la app está abierta.", "keepScreen", true)
         switch("Mostrar tiempo restante", "En la ventana principal (también se cambia tocando el reloj).", "remaining", false)
+        switch("Detener la música al quitarla de recientes", "Si lo apagas, sigue sonando hasta que la detengas desde la notificación, como Spotify.", "stopOnSwipe", true)
 
         // ---------- Datos ----------
         col.addView(K.section(this, "TUS DATOS"))
@@ -75,6 +78,7 @@ class SettingsActivity : ComponentActivity() {
             val f = CrashLog.pending(this).firstOrNull()
             CrashLog.share(this, f?.readText() ?: CrashLog.snapshot(this))
         }
+        meterRow()
         row("📋  Compartir registro del momento", "Si algo se ve raro aunque la app no se haya cerrado.") {
             CrashLog.share(this, CrashLog.snapshot(this))
         }
@@ -91,6 +95,54 @@ class SettingsActivity : ComponentActivity() {
                 "Skins clásicos .wsz: propiedad de sus autores; incluidos para uso personal.\n" +
                 "Reproductor: AndroidX Media3."))
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+    }
+
+    // ---------- Medidor de consumo ----------
+    // Mide cuánto baja la batería del celular entero en un rato de uso. No es exacto al
+    // decimal (Android da la batería en % enteros), por eso pide al menos 15 minutos.
+    private fun meterRow() {
+        val box = rowBox()
+        box.addView(K.body(this, "🔋  Medidor de consumo"))
+        val info = K.hint(this, "")
+        box.addView(info)
+        fun paint() { info.text = meterText() }
+        box.setOnClickListener {
+            val bm = getSystemService(android.os.BatteryManager::class.java)
+            if (bm.isCharging) { android.widget.Toast.makeText(this, "Desconecta el cargador para medir", android.widget.Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            prefs.edit()
+                .putLong("meterStart", android.os.SystemClock.elapsedRealtime())
+                .putInt("meterLevel", bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY))
+                .putString("meterSetup", setupLabel())
+                .apply()
+            paint()
+            android.widget.Toast.makeText(this, "Medición iniciada. Usa Kosmofonic y vuelve aquí en 20–30 min", android.widget.Toast.LENGTH_LONG).show()
+        }
+        paint()
+    }
+
+    private fun setupLabel(): String {
+        if (!prefs.getBoolean("showViz", true)) return "MilkDrop apagado"
+        val q = prefs.getString("quality", "NORMAL")!!.lowercase().replaceFirstChar { it.uppercase() }
+        return "MilkDrop en $q"
+    }
+
+    private fun meterText(): String {
+        val start = prefs.getLong("meterStart", 0L)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (start == 0L || start > now) return "Toca para empezar a medir. Desconecta el cargador, usa solo Kosmofonic 20–30 min " +
+            "con el brillo de siempre y vuelve aquí. Mide la batería de todo el celular en ese rato."
+        val bm = getSystemService(android.os.BatteryManager::class.java)
+        val level = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val used = prefs.getInt("meterLevel", level) - level
+        val min = (now - start) / 60_000.0
+        val setup = prefs.getString("meterSetup", "") ?: ""
+        val changed = if (setup != setupLabel()) "\n⚠ Empezó con $setup y ahora está en ${setupLabel()}: la cifra mezcla ambos." else ""
+        return when {
+            bm.isCharging -> "Está cargando: la medición no vale. Desconéctalo y toca para empezar de nuevo."
+            used < 0 -> "Se cargó durante la medición. Toca para empezar de nuevo."
+            min < 15 -> "Midiendo ($setup): ${"%.0f".format(min)} min, bajó $used %. Espera al menos 15 min para una cifra útil.$changed"
+            else -> "$setup: bajó $used % en ${"%.0f".format(min)} min ≈ ${"%.1f".format(used * 60 / min)} % por hora.$changed\nToca para empezar otra medición."
+        }
     }
 
     // ---------- Piezas ----------

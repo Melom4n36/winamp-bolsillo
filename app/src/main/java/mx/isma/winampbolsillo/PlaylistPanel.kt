@@ -34,6 +34,8 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
 
     private var colors = Skin.PlColors(Color.GREEN, Color.WHITE, Color.BLACK, Color.rgb(0, 0, 198))
     private val header = TextView(context)
+    private val tip = TextView(context)
+    private val emptyText = TextView(context)
     private val list = ListView(context)
     private val footer = LinearLayout(context)
     private val totalText = TextView(context)
@@ -74,12 +76,28 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
     init {
         orientation = VERTICAL
         header.apply {
-            text = "LISTA DE REPRODUCCIÓN"
+            text = "LISTA DE REPRODUCCIÓN   ✕"
             textSize = 12f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             setOnClickListener { host.onClose() }
         }
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        tip.apply {
+            text = "Toca una canción para oírla. Mantenla presionada para subirla, bajarla, ponerla después de la actual o quitarla."
+            textSize = 11f; gravity = Gravity.CENTER; alpha = 0.8f
+            setPadding(dp(10), dp(4), dp(10), dp(6))
+        }
+        addView(tip, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        emptyText.apply {
+            text = "La lista está vacía.\n\n" +
+                "+ AGREGAR: elige canciones sueltas o una carpeta completa.\n\n" +
+                "☰ LISTAS: abre una lista que hayas guardado, o guarda la actual con un nombre para volver a ella después.\n\n" +
+                "Tocar el título de arriba cierra esta ventana y vuelve MilkDrop."
+            textSize = 14f; gravity = Gravity.CENTER
+            setPadding(dp(24), dp(16), dp(24), dp(16))
+            visibility = GONE
+        }
+        addView(emptyText, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
         list.adapter = adapter
         list.divider = null
@@ -118,6 +136,8 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
         list.cacheColorHint = colors.normalBg
         header.setBackgroundColor(colors.selectedBg)
         header.setTextColor(colors.current)
+        tip.setTextColor(colors.normal)
+        emptyText.setTextColor(colors.normal)
         footer.setBackgroundColor(colors.normalBg)
         totalText.setTextColor(colors.normal)
         for (i in 0 until footer.childCount) (footer.getChildAt(i) as? Button)?.let { styleBtn(it) }
@@ -126,6 +146,9 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
 
     fun refresh() {
         if (selected >= host.count()) selected = -1
+        val empty = host.count() == 0
+        list.visibility = if (empty) GONE else VISIBLE
+        emptyText.visibility = if (empty) VISIBLE else GONE
         adapter.notifyDataSetChanged()
         updateTotal()
     }

@@ -3,7 +3,14 @@ package mx.isma.winampbolsillo
 import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
 import android.view.Choreographer
+import android.view.Surface
+import android.view.SurfaceHolder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
@@ -13,6 +20,7 @@ class VisualizerView(
     private val library: PresetLibrary,
     private val texturePath: String,
     private val onPresetChanged: (index: Int) -> Unit,
+    private val onRecovered: () -> Unit = {},
 ) : GLSurfaceView(context) {
 
     @Volatile private var handle = 0L
@@ -40,6 +48,7 @@ class VisualizerView(
         set(v) {
             field = v
             applyScale()
+            applyFrameRate()
             queueEvent { if (handle != 0L) ProjectM.nSetQuality(handle, v.meshW, v.meshH, v.fps) }
         }
 
@@ -49,9 +58,18 @@ class VisualizerView(
 
     /** Con la música en pausa, MilkDrop se mueve a pocos cuadros por segundo. */
     var playing = true
+        set(v) { if (field != v) { field = v; applyFrameRate() } }
 
     private var looping = false
     private var lastFrameNs = 0L
+    @Volatile private var drawnFrames = 0L
+    private var lastDrawnSeen = 0L
+    private var lastDrawnChangeMs = 0L
+
+    /**
+     * El reloj de la pantalla late 120 veces por segundo. En lugar de despertar al procesador en
+     * cada latido para decidir si toca dibujar, se pide el siguiente aviso justo antes del cuadro.
+     */
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!active || !isAttachedToWindow) { looping = false; return }
@@ -61,13 +79,43 @@ class VisualizerView(
                 lastFrameNs = frameTimeNanos
                 requestRender()
             }
-            Choreographer.getInstance().postFrameCallback(this)
+            checkGlThreadAlive()
+            val delayMs = ((interval - (System.nanoTime() - lastFrameNs)) / 1_000_000L - 6).coerceAtLeast(0)
+            Choreographer.getInstance().postFrameCallbackDelayed(this, delayMs)
         }
+    }
+
+    /** Si se le piden cuadros al hilo de OpenGL y no dibuja ninguno en 3 s, se le despierta. */
+    private fun checkGlThreadAlive() {
+        if (paused) return
+        val now = SystemClock.uptimeMillis()
+        val d = drawnFrames
+        if (d != lastDrawnSeen) { lastDrawnSeen = d; lastDrawnChangeMs = now; return }
+        if (lastDrawnChangeMs == 0L) { lastDrawnChangeMs = now; return }
+        if (now - lastDrawnChangeMs > 3000) {
+            Log.w(TAG, "El hilo de MilkDrop no dibujó en 3 s; se reanuda")
+            lastDrawnChangeMs = now
+            super.onResume()
+            requestRender()
+        }
+    }
+
+    /**
+     * Le dice a Android a cuántos cuadros por segundo dibuja MilkDrop. Con eso la pantalla puede
+     * bajar de 120 Hz a 60 Hz (o menos) mientras se ve el visual, lo que ahorra batería.
+     */
+    private fun applyFrameRate() {
+        if (Build.VERSION.SDK_INT < 30) return
+        val s = holder.surface ?: return
+        if (!s.isValid) return
+        val fps = if (playing) quality.fps.toFloat() else 30f
+        runCatching { s.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
     }
 
     private fun startLoop() {
         if (looping || !active) return
         looping = true
+        lastDrawnChangeMs = 0L
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
@@ -82,11 +130,18 @@ class VisualizerView(
         applyScale()
     }
 
-    override fun onResume() { super.onResume(); startLoop() }
+    private var paused = false
+    override fun onPause() { paused = true; super.onPause() }
+    override fun onResume() { paused = false; super.onResume(); startLoop() }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); startLoop() }
 
     init {
+        holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(h: SurfaceHolder) { applyFrameRate() }
+            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) { applyFrameRate() }
+            override fun surfaceDestroyed(h: SurfaceHolder) {}
+        })
         setEGLContextClientVersion(3)
         setEGLConfigChooser(8, 8, 8, 8, 0, 0) // MilkDrop no usa profundidad: menos memoria por cuadro
         preserveEGLContextOnPause = true
@@ -110,7 +165,63 @@ class VisualizerView(
         post { onPresetChanged(i) }
     }
 
+    private fun createProjectM(width: Int, height: Int) {
+        handle = ProjectM.nCreate(width, height, texturePath)
+        ProjectM.nSetPresetDuration(handle, presetSeconds)
+        ProjectM.nSetQuality(handle, quality.meshW, quality.meshH, quality.fps)
+        ProjectM.nSetHardCuts(handle, hardCuts)
+        ProjectM.nSetLocked(handle, locked)
+    }
+
     private inner class Renderer : GLSurfaceView.Renderer {
+        private var surfW = 0
+        private var surfH = 0
+
+        // Detector de imagen congelada: cada segundo se miran 9 puntos de la imagen. Si con música
+        // sonando no cambian en 8 s, projectM se trabó (pasa con algunos presets) y se reinicia solo.
+        private val px: ByteBuffer = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        private var frameNo = 0
+        private var lastSig = 0L
+        private var sameSinceNs = 0L
+        private var lastLoudNs = 0L
+
+        private fun imageSignature(): Long {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            var sig = 17L
+            for (k in 0 until 9) {
+                val x = surfW * (1 + k % 3) / 4
+                val y = surfH * (1 + k / 3) / 4
+                px.clear()
+                GLES30.glReadPixels(x, y, 1, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, px)
+                sig = sig * 31 + px.getInt(0)
+            }
+            return sig
+        }
+
+        private fun watchdog(pcmFrames: Int) {
+            val now = System.nanoTime()
+            if (pcmFrames > 0) {
+                var peak = 0
+                val n = pcmFrames * AudioTap.channels
+                var i = 0
+                while (i < n) { val a = kotlin.math.abs(pcm[i].toInt()); if (a > peak) peak = a; i += 7 }
+                if (peak > 800) lastLoudNs = now
+            }
+            if (++frameNo % 30 != 0 || surfW <= 0) return
+            val sig = imageSignature()
+            if (sig != lastSig || sameSinceNs == 0L) { lastSig = sig; sameSinceNs = now; return }
+            val loud = now - lastLoudNs < 1_500_000_000L
+            if (playing && loud && now - sameSinceNs > 8_000_000_000L) {
+                Log.w(TAG, "Imagen congelada 8 s con música sonando (preset ${library.current}); reiniciando projectM")
+                ProjectM.nDestroy(handle)
+                createProjectM(surfW, surfH)
+                val again = if (locked && library.current >= 0) library.current else library.next()
+                loadOnGlThread(again, smooth = false)
+                sameSinceNs = now
+                post { onRecovered() }
+            }
+        }
+
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
             // Si Android perdió el contexto OpenGL, se rehace projectM desde cero.
             if (handle != 0L) {
@@ -121,12 +232,10 @@ class VisualizerView(
 
         override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
             GLES30.glViewport(0, 0, width, height)
+            surfW = width; surfH = height
+            sameSinceNs = 0L
             if (handle == 0L) {
-                handle = ProjectM.nCreate(width, height, texturePath)
-                ProjectM.nSetPresetDuration(handle, presetSeconds)
-                ProjectM.nSetQuality(handle, quality.meshW, quality.meshH, quality.fps)
-                ProjectM.nSetHardCuts(handle, hardCuts)
-                ProjectM.nSetLocked(handle, locked)
+                createProjectM(width, height)
                 val start = if (library.current >= 0) library.current else library.next()
                 if (start >= 0) loadOnGlThread(start, smooth = false)
             } else {
@@ -153,7 +262,11 @@ class VisualizerView(
             val frames = AudioTap.drain(pcm)
             if (frames > 0) ProjectM.nAddPcm(h, pcm, frames, AudioTap.channels)
 
-            ProjectM.nRender(h)
+            ProjectM.nRender(handle)
+            drawnFrames++
+            watchdog(frames)
         }
     }
+
+    companion object { private const val TAG = "MilkDrop" }
 }
