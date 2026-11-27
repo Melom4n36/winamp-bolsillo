@@ -18,4 +18,5 @@ object ProjectM {
     @JvmStatic external fun nSetPresetDuration(handle: Long, seconds: Double)
     @JvmStatic external fun nSetHardCuts(handle: Long, enabled: Boolean)
     @JvmStatic external fun nSetLocked(handle: Long, locked: Boolean)
+    @JvmStatic external fun nSetQuality(handle: Long, meshW: Int, meshH: Int, fps: Int)
 }

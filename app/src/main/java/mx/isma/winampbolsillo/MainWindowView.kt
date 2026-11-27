@@ -25,6 +25,7 @@ class MainWindowView(context: Context) : View(context) {
         fun onPrev(); fun onPlay(); fun onPause(); fun onStop(); fun onNext(); fun onEject()
         fun onSeek(fraction: Float)
         fun onVolume(v: Float)
+        fun onBalance(b: Float)
         fun onShuffle(); fun onRepeat()
         fun onEq(); fun onPlaylist()
         fun onTitleTap()
@@ -41,6 +42,7 @@ class MainWindowView(context: Context) : View(context) {
     var durationMs = 0L
     var playState = 0 // 0 detenido, 1 reproduciendo, 2 pausa
     var volume = 1f
+    var balance = 0f
     var shuffle = false
     var repeat = false
     var kbps = 0
@@ -53,6 +55,8 @@ class MainWindowView(context: Context) : View(context) {
     private val off = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
     private val oc = Canvas(off)
     private val barPaint = Paint()
+    /** Un solo redibujado pendiente a la vez (antes se acumulaban cadenas y el gasto crecía con el tiempo). */
+    private val redraw = Runnable { invalidate() }
     private val pixel = Paint().apply { isFilterBitmap = false; isAntiAlias = false; isDither = false }
     private val src = Rect()
     private val dst = Rect()
@@ -73,6 +77,11 @@ class MainWindowView(context: Context) : View(context) {
     private var pressed: String? = null
     private var dragPos = -1f
     private var dragVol = -1f
+    private var dragBal = -2f
+    private fun balFrom(sx: Float): Float {
+        val b = ((sx - 177 - 7) / 24f) * 2f - 1f
+        return if (kotlin.math.abs(b) < 0.12f) 0f else b.coerceIn(-1f, 1f) // imán al centro
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
@@ -85,7 +94,8 @@ class MainWindowView(context: Context) : View(context) {
         full.set(0, 0, width, height)
         canvas.drawBitmap(off, null, full, pixel)
         // Máximo 30 redibujos por segundo, y solo mientras algo se mueve
-        if (playState == 1 || pressed != null || bars.any { it > 0.01f }) postInvalidateDelayed(33)
+        removeCallbacks(redraw)
+        if (playState == 1 || pressed != null || bars.any { it > 0.01f }) postDelayed(redraw, 33)
     }
 
     private fun blit(b: Bitmap?, sx: Int, sy: Int, w: Int, h: Int, dx: Int, dy: Int) {
@@ -139,10 +149,11 @@ class MainWindowView(context: Context) : View(context) {
         blit(vol, 0, (v * 27).roundToInt() * 15, 68, 13, 107, 57)
         blit(vol, if (pressed == "volume") 0 else 15, 422, 14, 11, 107 + (v * 51).roundToInt(), 58)
 
-        // Balance (solo se dibuja centrado)
+        // Balance (-1 izquierda … 1 derecha); el fondo se colorea según qué tan descentrado está
         val bal = s.bmp("balance.bmp") ?: vol
-        blit(bal, 9, 0, 38, 13, 177, 57)
-        blit(bal, 15, 422, 14, 11, 177 + 12, 58)
+        val b = if (dragBal > -2f) dragBal else balance
+        blit(bal, 9, (kotlin.math.abs(b) * 27).roundToInt() * 15, 38, 13, 177, 57)
+        blit(bal, if (pressed == "balance") 0 else 15, 422, 14, 11, 177 + ((b + 1f) / 2f * 24).roundToInt(), 58)
 
         // EQ / PL
         val sr = s.bmp("shufrep.bmp")
@@ -281,11 +292,13 @@ class MainWindowView(context: Context) : View(context) {
                 pressed = hit(sx, sy)
                 if (pressed == "pos") dragPos = ((sx - 16 - 14.5f) / (248 - 29)).coerceIn(0f, 1f)
                 if (pressed == "volume") dragVol = ((sx - 107 - 7) / 51f).coerceIn(0f, 1f)
+                if (pressed == "balance") dragBal = balFrom(sx)
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
                 if (pressed == "pos") dragPos = ((sx - 16 - 14.5f) / (248 - 29)).coerceIn(0f, 1f)
                 if (pressed == "volume") { dragVol = ((sx - 107 - 7) / 51f).coerceIn(0f, 1f); listener?.onVolume(dragVol) }
+                if (pressed == "balance") { dragBal = balFrom(sx); listener?.onBalance(dragBal) }
                 invalidate()
             }
             MotionEvent.ACTION_UP -> {
@@ -294,6 +307,7 @@ class MainWindowView(context: Context) : View(context) {
                 when (id) {
                     "pos" -> listener?.onSeek(dragPos)
                     "volume" -> { volume = dragVol; listener?.onVolume(dragVol) }
+                    "balance" -> { balance = dragBal; listener?.onBalance(dragBal) }
                     else -> if (inside) when (id) {
                         "prev" -> listener?.onPrev(); "play" -> listener?.onPlay(); "pause" -> listener?.onPause()
                         "stop" -> listener?.onStop(); "next" -> listener?.onNext(); "eject" -> listener?.onEject()
@@ -303,10 +317,10 @@ class MainWindowView(context: Context) : View(context) {
                         "title", "titlebar" -> listener?.onTitleTap()
                     }
                 }
-                pressed = null; dragPos = -1f; dragVol = -1f
+                pressed = null; dragPos = -1f; dragVol = -1f; dragBal = -2f
                 invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> { pressed = null; dragPos = -1f; dragVol = -1f; invalidate() }
+            MotionEvent.ACTION_CANCEL -> { pressed = null; dragPos = -1f; dragVol = -1f; dragBal = -2f; invalidate() }
         }
         return true
     }
@@ -329,7 +343,7 @@ class MainWindowView(context: Context) : View(context) {
             "next" to intArrayOf(108, 84, 22, 26), "eject" to intArrayOf(136, 84, 22, 26),
             "shuffle" to intArrayOf(164, 84, 46, 26), "repeat" to intArrayOf(210, 84, 28, 26),
             "pos" to intArrayOf(10, 68, 260, 16),
-            "volume" to intArrayOf(104, 54, 72, 16), "eq" to intArrayOf(219, 54, 23, 16), "pl" to intArrayOf(242, 54, 23, 16),
+            "volume" to intArrayOf(104, 54, 72, 16), "balance" to intArrayOf(176, 54, 42, 16), "eq" to intArrayOf(219, 54, 23, 16), "pl" to intArrayOf(242, 54, 23, 16),
             "time" to intArrayOf(36, 22, 70, 20), "title" to intArrayOf(108, 20, 160, 16),
             "titlebar" to intArrayOf(0, 0, 275, 16),
         )

@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var plPanel: PlaylistPanel
     private var lastSave = 0L
     private var tick = 0
+    private lateinit var eqWin: EqWindowView
     private lateinit var mainWin: MainWindowView
     private var stopped = true
     private var curTitle = "WINAMP DE BOLSILLO"
@@ -105,6 +106,54 @@ class MainActivity : ComponentActivity() {
     }
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    // ---------- Visualizar otra app (Spotify, YouTube…) ----------
+    private lateinit var captureBtn: Button
+
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) askProjection()
+        else toast("Sin ese permiso Android no deja que MilkDrop escuche otras apps")
+    }
+
+    private val projectionResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val data = r.data
+        if (r.resultCode != RESULT_OK || data == null) { toast("Cancelado"); return@registerForActivityResult }
+        controller?.pause()
+        val i = Intent(this, CaptureService::class.java)
+            .putExtra(CaptureService.EXTRA_CODE, r.resultCode)
+            .putExtra(CaptureService.EXTRA_DATA, data)
+        ContextCompat.startForegroundService(this, i)
+        captureBtn.text = "🎧 Detener"
+        toast("Listo: pon música en Spotify o YouTube y regresa aquí")
+    }
+
+    private fun askProjection() {
+        val mpm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        projectionResult.launch(mpm.createScreenCaptureIntent())
+    }
+
+    private fun toggleCapture() {
+        if (CaptureService.active) {
+            startService(Intent(this, CaptureService::class.java).setAction(CaptureService.ACTION_STOP))
+            captureBtn.text = "🎧 Otra app"
+            mainWin.title = "WINAMP DE BOLSILLO"
+            updateTitle()
+            return
+        }
+        if (Build.VERSION.SDK_INT < 29) { toast("Necesita Android 10 o más reciente"); return }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Visualizar otra app")
+            .setMessage("MilkDrop dibujará la música de Spotify, YouTube u otra app.\n\n" +
+                "Android te pedirá permiso de micrófono y te avisará que se \"compartirá\" el audio: es la única forma que da Android " +
+                "para que una app escuche a otra. El audio no se graba ni se guarda; solo se usa para dibujar.\n\n" +
+                "Si aparece la opción, elige compartir \"Una sola app\" o \"Pantalla completa\"; ambas funcionan.")
+            .setPositiveButton("Continuar") { _, _ ->
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) askProjection()
+                else askMic.launch(Manifest.permission.RECORD_AUDIO)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
 
     // ---------- Importar presets / texturas ----------
     private val importZip = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -199,6 +248,10 @@ class MainActivity : ComponentActivity() {
         mainWin = MainWindowView(this).apply { listener = mainListener }
         topPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         topPanel.addView(mainWin, LinearLayout.LayoutParams(MATCH, WRAP))
+        EqSettings.load(this)
+        eqWin = EqWindowView(this).apply { listener = eqListener; visibility = View.GONE }
+        topPanel.addView(eqWin, LinearLayout.LayoutParams(MATCH, WRAP))
+        mainWin.balance = EqSettings.balance
         loadSavedSkin()
         panel = buildPanel()
         root.addView(topPanel, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -253,7 +306,6 @@ class MainActivity : ComponentActivity() {
         AudioTap.enabled = true
         viz.active = plPanel.visibility != View.VISIBLE
         ui.post(ticker)
-        ui.post(scroller)
     }
 
     override fun onResume() { super.onResume(); viz.onResume() }
@@ -263,7 +315,7 @@ class MainActivity : ComponentActivity() {
         viz.active = false
         AudioTap.enabled = false
         ui.removeCallbacks(ticker)
-        ui.removeCallbacks(scroller)
+        saveQueue(force = true)
         super.onStop()
     }
 
@@ -340,19 +392,22 @@ class MainActivity : ComponentActivity() {
                 saveQueue()
                 val pos = c.currentPosition.coerceAtLeast(0)
                 val dur = c.duration
-                timeText.text = fmt(pos)
                 mainWin.positionMs = pos
                 mainWin.durationMs = dur.coerceAtLeast(0)
                 if (c.isPlaying) stopped = false
                 mainWin.playState = if (c.isPlaying) 1 else if (stopped || c.mediaItemCount == 0) 0 else 2
                 viz.playing = c.isPlaying
+                if (CaptureService.active) {
+                    mainWin.playState = 1
+                    viz.playing = true
+                    mainWin.title = "VISUALIZANDO OTRA APP (SPOTIFY, YOUTUBE...)"
+                }
                 mainWin.shuffle = c.shuffleModeEnabled
                 mainWin.repeat = c.repeatMode != Player.REPEAT_MODE_OFF
                 mainWin.volume = c.volume
                 mainWin.khz = AudioTap.sampleRate / 1000
                 mainWin.stereo = AudioTap.channels >= 2
                 mainWin.invalidate()
-                if (!userSeeking && dur > 0) seek.progress = (pos * 1000 / dur).toInt()
             }
             ui.postDelayed(this, 250)
         }
@@ -410,7 +465,7 @@ class MainActivity : ComponentActivity() {
         if (t.isBlank()) t = c.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }?.let { fileTitle(it) } ?: ""
         val n = if (c.mediaItemCount > 0) "${c.currentMediaItemIndex + 1}. " else ""
         setScroll(if (t.isBlank()) "WINAMP DE BOLSILLO" else "$n$t")
-        mainWin.title = if (t.isBlank()) "WINAMP DE BOLSILLO" else "$n$t"
+        if (!CaptureService.active) mainWin.title = if (t.isBlank()) "WINAMP DE BOLSILLO" else "$n$t"
         updateKbps()
     }
 
@@ -446,7 +501,13 @@ class MainActivity : ComponentActivity() {
         override fun onRepeat() {
             controller?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF }
         }
-        override fun onEq() { toast("El ecualizador llega en la etapa 3") }
+        override fun onEq() {
+            val show = eqWin.visibility != View.VISIBLE
+            eqWin.visibility = if (show) View.VISIBLE else View.GONE
+            mainWin.eqOn = show
+            mainWin.invalidate()
+        }
+        override fun onBalance(b: Float) { EqSettings.balance = b; EqSettings.changed(); EqSettings.save(this@MainActivity) }
         override fun onPlaylist() { togglePlaylist() }
         override fun onTitleTap() { showSkinMenu(mainWin) }
     }
@@ -463,6 +524,26 @@ class MainActivity : ComponentActivity() {
             val k = if (len > 0) (len * 8 / dur).toInt() else 0 // bytes*8/ms = kbit/s
             runOnUiThread { mainWin.kbps = k.coerceIn(0, 999) }
         }.start()
+    }
+
+    // ---------- Ecualizador ----------
+    private val eqListener = object : EqWindowView.Listener {
+        override fun onEqChanged() { EqSettings.save(this@MainActivity) }
+        override fun onClose() = mainListener.onEq()
+        override fun onPresets(anchor: View) {
+            val m = PopupMenu(this@MainActivity, anchor)
+            EqSettings.PRESETS.forEachIndexed { i, (name, _) -> m.menu.add(0, i, i, name) }
+            m.setOnMenuItemClickListener { item ->
+                val (name, g) = EqSettings.PRESETS[item.itemId]
+                for (k in 0 until 10) EqSettings.gainsDb[k] = g[k].coerceIn(-EqSettings.MAX_DB, EqSettings.MAX_DB)
+                EqSettings.enabled = true
+                EqSettings.changed(); EqSettings.save(this@MainActivity)
+                eqWin.invalidate()
+                toast("Ecualizador: $name")
+                true
+            }
+            m.show()
+        }
     }
 
     // ---------- Lista de reproducción ----------
@@ -643,6 +724,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (s == null) { toast("Ese skin no se pudo cargar"); return@runOnUiThread }
                 mainWin.skin = s
+                eqWin.skin = s
                 plPanel.setSkin(s)
                 prefs.edit().putString("skin", f?.name ?: "").apply()
             }
@@ -775,8 +857,8 @@ class MainActivity : ComponentActivity() {
 
         val row = hRow()
         playBtn = btn("▶") { }
-        row.addView(btn("⏏") { pickFiles.launch(arrayOf("audio/*")) }, weight())
-        row.addView(btn("📁") { pickFolder.launch(null) }, weight())
+        captureBtn = btn(if (CaptureService.active) "🎧 Detener" else "🎧 Otra app") { toggleCapture() }
+        row.addView(captureBtn, weight(1.8f))
         row.addView(btn("🎨 Skin") { }.also { b -> b.setOnClickListener { showSkinMenu(b) } }, weight(1.4f))
         val qBtn = btn("◐ ${viz.quality.label}") { }
         qBtn.setOnClickListener {

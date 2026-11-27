@@ -24,6 +24,7 @@ object AudioTap {
 
     private val lock = Any()
     private val chunks = ArrayDeque<Chunk>()
+    private var tmpBuf = ShortArray(8192)
     @Volatile var sampleRate = 44100
         private set
 
@@ -69,7 +70,7 @@ object AudioTap {
     }
 
     fun updatePosition(posUs: Long) {
-        if (posUs == AudioSink.CURRENT_POSITION_NOT_SET) return
+        if (posUs == AudioSink.CURRENT_POSITION_NOT_SET || live) return
         synchronized(lock) {
             lastPosUs = posUs
             lastPosNanos = System.nanoTime()
@@ -81,6 +82,36 @@ object AudioTap {
         if (!playing) return lastPosUs
         val dt = (System.nanoTime() - lastPosNanos) / 1000
         return lastPosUs + dt.coerceIn(0, 250_000)
+    }
+
+    // ---------- Modo "otra app": audio capturado en vivo, con reloj de tiempo real ----------
+    @Volatile var live = false
+        private set
+
+    fun startLive(rate: Int, ch: Int) {
+        configure(rate, ch)
+        live = true
+        synchronized(lock) { playing = true }
+    }
+
+    fun stopLive() {
+        live = false
+        reset()
+    }
+
+    fun pushLive(buf: ShortArray, frames: Int) {
+        if (!live || !enabled) return
+        val outCh = channels
+        val data = ShortArray(frames * outCh)
+        for (f in 0 until frames) for (c in 0 until outCh) data[f * outCh + c] = buf[f * 2 + c.coerceAtMost(1)]
+        val nowUs = System.nanoTime() / 1000
+        synchronized(lock) {
+            chunks.addLast(Chunk(nowUs - frames * 1_000_000L / sampleRate, data, frames))
+            while (chunks.size > 400) chunks.removeFirst()
+            lastPosUs = nowUs
+            lastPosNanos = System.nanoTime()
+            playing = true
+        }
     }
 
     /** Solo se copia audio mientras la pantalla de la app está a la vista (ahorra CPU en segundo plano). */
@@ -137,7 +168,8 @@ object AudioTap {
 
         // Recolectar en orden; si hay más de lo que cabe, conservar lo más reciente
         var count = 0
-        val tmp = ShortArray(maxFrames * ch)
+        if (tmpBuf.size < maxFrames * ch) tmpBuf = ShortArray(maxFrames * ch)
+        val tmp = tmpBuf
         for (chunk in chunks) {
             if (chunk.ptsUs > now) break
             for (f in 0 until chunk.frames) {
@@ -188,14 +220,14 @@ class TapAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
             inChannels = inputFormat.channelCount.coerceAtLeast(1)
             sampleRate = inputFormat.sampleRate
             bytesPerFrame = inChannels * (if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2)
-            AudioTap.configure(sampleRate, inChannels)
+            if (!AudioTap.live) AudioTap.configure(sampleRate, inChannels)
         }
         curPts = Long.MIN_VALUE
         super.configure(inputFormat, specifiedBufferSize, outputChannels)
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        if (!enabled) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        if (!enabled || !AudioTap.enabled || AudioTap.live) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         if (presentationTimeUs != curPts) {
             curPts = presentationTimeUs
             consumedBytes = 0
@@ -221,8 +253,8 @@ class TapAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         return p
     }
 
-    override fun play() { super.play(); AudioTap.setPlaying(true) }
-    override fun pause() { super.pause(); AudioTap.setPlaying(false) }
-    override fun flush() { super.flush(); curPts = Long.MIN_VALUE; AudioTap.reset() }
-    override fun reset() { super.reset(); AudioTap.reset() }
+    override fun play() { super.play(); if (!AudioTap.live) AudioTap.setPlaying(true) }
+    override fun pause() { super.pause(); if (!AudioTap.live) AudioTap.setPlaying(false) }
+    override fun flush() { super.flush(); curPts = Long.MIN_VALUE; if (!AudioTap.live) AudioTap.reset() }
+    override fun reset() { super.reset(); if (!AudioTap.live) AudioTap.reset() }
 }

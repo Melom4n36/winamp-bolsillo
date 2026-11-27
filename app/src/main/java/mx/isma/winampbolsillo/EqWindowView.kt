@@ -1,0 +1,162 @@
+package mx.isma.winampbolsillo
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.view.MotionEvent
+import android.view.View
+import kotlin.math.roundToInt
+
+/**
+ * Ventana del ecualizador de Winamp 2 (EQMAIN.BMP, 275×116): ON, PRESETS,
+ * preamp, 10 bandas y la gráfica de la curva. Coordenadas del original (vía Webamp).
+ */
+class EqWindowView(context: Context) : View(context) {
+
+    interface Listener {
+        fun onEqChanged()
+        fun onPresets(anchor: View)
+        fun onClose()
+    }
+
+    var listener: Listener? = null
+    var skin: Skin? = null
+        set(v) { field = v; invalidate() }
+
+    private val off = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+    private val oc = Canvas(off)
+    private val pixel = Paint().apply { isFilterBitmap = false; isAntiAlias = false }
+    private val line = Paint()
+    private val src = Rect()
+    private val dst = Rect()
+    private val full = Rect()
+    private var pressed: String? = null
+    private var dragBand = -2 // -1 = preamp, 0..9 = bandas
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        setMeasuredDimension(w, (w * H.toFloat() / W).roundToInt())
+    }
+
+    private fun blit(b: Bitmap?, sx: Int, sy: Int, w: Int, h: Int, dx: Int, dy: Int) {
+        if (b == null || sx + w > b.width || sy + h > b.height) return
+        src.set(sx, sy, sx + w, sy + h); dst.set(dx, dy, dx + w, dy + h)
+        oc.drawBitmap(b, src, dst, pixel)
+    }
+
+    /** dB (-12..12) → valor de Winamp (0..100, 100 = arriba). */
+    private fun dbToValue(db: Float) = ((db / EqSettings.MAX_DB) * 50f + 50f).coerceIn(0f, 100f)
+
+    private fun drawSlider(eq: Bitmap?, value: Float, x: Int, selected: Boolean) {
+        val n = (value / 100f * 27).roundToInt().coerceIn(0, 27)
+        blit(eq, 13 + (n % 14) * 15, 164 + (n / 14) * 65, 14, 63, x, 38)
+        val thumbY = 38 + ((1f - value / 100f) * (62 - 11)).roundToInt()
+        blit(eq, 0, if (selected) 176 else 164, 11, 11, x + 1, thumbY)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val s = skin ?: return
+        val eq = s.bmp("eqmain.bmp")
+        blit(eq, 0, 0, W, H, 0, 0)
+        blit(eq, 0, 134, 275, 14, 0, 0)
+        // ON
+        val on = EqSettings.enabled
+        val onX = if (on) (if (pressed == "on") 187 else 69) else (if (pressed == "on") 128 else 10)
+        blit(eq, onX, 119, 26, 12, 14, 18)
+        // AUTO (sin función en el celular, se dibuja apagado)
+        blit(eq, 36, 119, 32, 12, 40, 18)
+        // PRESETS
+        blit(eq, 224, if (pressed == "presets") 176 else 164, 44, 12, 217, 18)
+        // Gráfica
+        blit(eq, 0, 294, 113, 19, 86, 17)
+        val preY = 17 + ((1f - dbToValue(EqSettings.preampDb) / 100f) * 18).roundToInt()
+        blit(eq, 0, 314, 113, 1, 86, preY)
+        drawCurve(eq)
+        // Preamp y bandas
+        drawSlider(eq, dbToValue(EqSettings.preampDb), 21, dragBand == -1)
+        for (i in 0 until 10) drawSlider(eq, dbToValue(EqSettings.gainsDb[i]), 78 + i * 18, dragBand == i)
+
+        full.set(0, 0, width, height)
+        canvas.drawBitmap(off, null, full, pixel)
+    }
+
+    private fun drawCurve(eq: Bitmap?) {
+        val colors = IntArray(19)
+        for (y in 0 until 19) colors[y] = if (eq != null && 115 < eq.width && 294 + y < eq.height) eq.getPixel(115, 294 + y) else 0xFF00FF00.toInt()
+        var prevY = -1
+        for (px in 0 until 113) {
+            // Interpolación lineal entre las 10 bandas, repartidas a lo ancho de la gráfica
+            val pos = px / 112f * 9f
+            val i = pos.toInt().coerceAtMost(8)
+            val t = pos - i
+            val db = EqSettings.gainsDb[i] * (1 - t) + EqSettings.gainsDb[i + 1] * t
+            val y = ((1f - dbToValue(db) / 100f) * 18).roundToInt().coerceIn(0, 18)
+            val y0 = if (prevY < 0) y else minOf(y, prevY)
+            val y1 = if (prevY < 0) y else maxOf(y, prevY)
+            for (yy in y0..y1) {
+                line.color = colors[yy]
+                oc.drawRect((86 + px).toFloat(), (17 + yy).toFloat(), (87 + px).toFloat(), (18 + yy).toFloat(), line)
+            }
+            prevY = y
+        }
+    }
+
+    private fun sliderAt(sx: Float, sy: Float): Int {
+        if (sy < 34 || sy > 104) return -2
+        if (sx >= 17 && sx < 39) return -1
+        for (i in 0 until 10) { val x = 78 + i * 18; if (sx >= x - 2 && sx < x + 16) return i }
+        return -2
+    }
+
+    private fun setFromY(band: Int, sy: Float) {
+        val v = (1f - ((sy - 38 - 5.5f) / (62 - 11))).coerceIn(0f, 1f) * 100f
+        var db = (v - 50f) / 50f * EqSettings.MAX_DB
+        if (kotlin.math.abs(db) < 0.8f) db = 0f // imán en 0 dB, como el original
+        if (band == -1) EqSettings.preampDb = db else EqSettings.gainsDb[band] = db
+        EqSettings.changed()
+        listener?.onEqChanged()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val sx = e.x * W / width
+        val sy = e.y * H / height
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                dragBand = sliderAt(sx, sy)
+                pressed = when {
+                    dragBand > -2 -> null
+                    sx in 14f..40f && sy in 15f..33f -> "on"
+                    sx in 217f..261f && sy in 15f..33f -> "presets"
+                    sx in 250f..275f && sy < 14f -> "close"
+                    else -> null
+                }
+                if (dragBand > -2) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    setFromY(dragBand, sy)
+                }
+                invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> if (dragBand > -2) { setFromY(dragBand, sy); invalidate() }
+            MotionEvent.ACTION_UP -> {
+                when (pressed) {
+                    "on" -> { EqSettings.enabled = !EqSettings.enabled; EqSettings.changed(); listener?.onEqChanged() }
+                    "presets" -> listener?.onPresets(this)
+                    "close" -> listener?.onClose()
+                }
+                pressed = null; dragBand = -2
+                invalidate()
+            }
+            MotionEvent.ACTION_CANCEL -> { pressed = null; dragBand = -2; invalidate() }
+        }
+        return true
+    }
+
+    companion object {
+        const val W = 275
+        const val H = 116
+    }
+}

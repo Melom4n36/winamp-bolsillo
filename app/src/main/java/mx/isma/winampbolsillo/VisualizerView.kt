@@ -30,12 +30,18 @@ class VisualizerView(
      * Calidad: resolución interna (fracción de la pantalla) y cuadros por segundo.
      * La pantalla del celular es de 120 Hz; MilkDrop original corría a 30–60 cps en ventanas pequeñas.
      */
-    enum class Quality(val label: String, val scale: Float, val fps: Int) {
-        AHORRO("Ahorro", 0.34f, 30), NORMAL("Normal", 0.5f, 30), ALTA("Alta", 0.75f, 60)
+    // La malla es la rejilla de puntos donde se calculan las ecuaciones del preset en el procesador:
+    // de 64×48 (3,072 puntos) a 48×32 (1,536) la mitad del trabajo, casi sin diferencia visible.
+    enum class Quality(val label: String, val scale: Float, val fps: Int, val meshW: Int, val meshH: Int) {
+        AHORRO("Ahorro", 0.34f, 30, 32, 24), NORMAL("Normal", 0.5f, 30, 48, 32), ALTA("Alta", 0.75f, 60, 64, 48)
     }
 
     var quality = Quality.NORMAL
-        set(v) { field = v; applyScale() }
+        set(v) {
+            field = v
+            applyScale()
+            queueEvent { if (handle != 0L) ProjectM.nSetQuality(handle, v.meshW, v.meshH, v.fps) }
+        }
 
     /** false cuando MilkDrop está tapado (lista abierta) o la app no se ve: no se dibuja nada. */
     var active = true
@@ -49,7 +55,7 @@ class VisualizerView(
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!active || !isAttachedToWindow) { looping = false; return }
-            val fps = if (playing) quality.fps else 8
+            val fps = if (playing) quality.fps else 5
             val interval = 1_000_000_000L / fps
             if (frameTimeNanos - lastFrameNs >= interval - 2_000_000L) {
                 lastFrameNs = frameTimeNanos
@@ -82,7 +88,7 @@ class VisualizerView(
 
     init {
         setEGLContextClientVersion(3)
-        setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+        setEGLConfigChooser(8, 8, 8, 8, 0, 0) // MilkDrop no usa profundidad: menos memoria por cuadro
         preserveEGLContextOnPause = true
         setRenderer(Renderer())
         renderMode = RENDERMODE_WHEN_DIRTY
@@ -118,6 +124,7 @@ class VisualizerView(
             if (handle == 0L) {
                 handle = ProjectM.nCreate(width, height, texturePath)
                 ProjectM.nSetPresetDuration(handle, presetSeconds)
+                ProjectM.nSetQuality(handle, quality.meshW, quality.meshH, quality.fps)
                 ProjectM.nSetHardCuts(handle, hardCuts)
                 ProjectM.nSetLocked(handle, locked)
                 val start = if (library.current >= 0) library.current else library.next()

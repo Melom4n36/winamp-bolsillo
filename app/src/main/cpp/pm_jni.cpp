@@ -38,8 +38,8 @@ Java_mx_isma_winampbolsillo_ProjectM_nCreate(JNIEnv* env, jclass, jint w, jint h
     auto* c = new Ctx();
     c->pm = pm;
     projectm_set_window_size(pm, (size_t) w, (size_t) h);
-    projectm_set_fps(pm, 60);
-    projectm_set_mesh_size(pm, 64, 48);
+    projectm_set_fps(pm, 30);
+    projectm_set_mesh_size(pm, 48, 32);
     projectm_set_aspect_correction(pm, true);
     projectm_set_soft_cut_duration(pm, 3.0);
     projectm_set_preset_duration(pm, 25.0);
@@ -115,6 +115,14 @@ Java_mx_isma_winampbolsillo_ProjectM_nSetHardCuts(JNIEnv*, jclass, jlong h, jboo
 JNIEXPORT void JNICALL
 Java_mx_isma_winampbolsillo_ProjectM_nSetLocked(JNIEnv*, jclass, jlong h, jboolean on) {
     if (Ctx* c = ctx(h)) projectm_set_preset_locked(c->pm, on == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_mx_isma_winampbolsillo_ProjectM_nSetQuality(JNIEnv*, jclass, jlong h, jint meshW, jint meshH, jint fps) {
+    if (Ctx* c = ctx(h)) {
+        projectm_set_mesh_size(c->pm, (size_t) meshW, (size_t) meshH);
+        projectm_set_fps(c->pm, fps);
+    }
 }
 
 }  // extern "C"

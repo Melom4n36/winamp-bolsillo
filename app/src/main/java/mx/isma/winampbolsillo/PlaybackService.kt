@@ -39,6 +39,7 @@ class PlaybackService : MediaSessionService() {
             DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(enableFloatOutput)
                 .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(EqProcessor()))
                 .build()
         )
     }
@@ -63,6 +64,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        EqSettings.load(this)
         val player = ExoPlayer.Builder(this, TapRenderersFactory(this))
             .setAudioAttributes(
                 AudioAttributes.Builder()
