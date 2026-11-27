@@ -1,6 +1,6 @@
-# Winamp de bolsillo
+# Kosmofonic
 
-Reproductor de música para Android con alma de Winamp 2: música local, skins clásicos `.wsz`
+Reproductor de música para Android con alma de los reproductores clásicos de los 2000: música local, skins clásicos `.wsz`
 y el visualizador MilkDrop con miles de presets.
 
 ## Estado

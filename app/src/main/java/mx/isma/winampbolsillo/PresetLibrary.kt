@@ -17,12 +17,12 @@ import kotlin.random.Random
 class PresetLibrary(private val context: Context) {
 
     enum class Mode(val label: String) {
-        MI_WINAMP("Mi Winamp"), COTC("Cream of the Crop"), TODOS("Todos"), FAVORITOS("Favoritos")
+        MI_WINAMP("Mis presets"), COTC("Cream of the Crop"), TODOS("Todos"), FAVORITOS("Favoritos")
     }
 
     private class Entry(val name: String, val category: String, val asset: String?, val file: File?) {
         /** Identificador estable para favoritos: los de Mi Winamp por nombre, los demás por ruta. */
-        val key: String = if (category == "Mi Winamp") "mi:" + norm(name) else "cc:" + (asset ?: name)
+        val key: String = if (category == MINE) "mi:" + norm(name) else "cc:" + (asset ?: name)
     }
 
     private val prefs = context.getSharedPreferences("winamp", Context.MODE_PRIVATE)
@@ -44,7 +44,7 @@ class PresetLibrary(private val context: Context) {
     private val bundledMine: List<Entry> = runCatching {
         context.assets.open("miwinamp_index.txt").bufferedReader().readLines()
             .filter { it.endsWith(".milk") }
-            .map { p -> Entry(p.substringAfterLast('/').removeSuffix(".milk"), "Mi Winamp", p, null) }
+            .map { p -> Entry(p.substringAfterLast('/').removeSuffix(".milk"), MINE, p, null) }
     }.getOrDefault(emptyList())
 
     private val importDir = File(context.filesDir, "miwinamp")
@@ -64,7 +64,7 @@ class PresetLibrary(private val context: Context) {
 
     private fun mine(): List<Entry> {
         val imported = importDir.listFiles { f -> f.name.endsWith(".milk", true) }.orEmpty()
-            .map { Entry(it.name.substring(0, it.name.length - 5), "Mi Winamp", null, it) }
+            .map { Entry(it.name.substring(0, it.name.length - 5), MINE, null, it) }
         val names = imported.map { norm(it.name) }.toHashSet()
         return (imported + bundledMine.filter { norm(it.name) !in names }).sortedBy { it.name.lowercase() }
     }
@@ -184,6 +184,7 @@ class PresetLibrary(private val context: Context) {
     }
 
     companion object {
+        const val MINE = "Mis presets"
         private val TEX_EXT = Regex("\\.(jpg|jpeg|png|tga|bmp|dds)$", RegexOption.IGNORE_CASE)
         private val NON_ALNUM = Regex("[^a-z0-9]")
         fun norm(n: String) = n.lowercase().replace(NON_ALNUM, "")

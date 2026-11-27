@@ -36,7 +36,7 @@ class MainWindowView(context: Context) : View(context) {
         set(v) { field = v; invalidate() }
 
     // ---------- Estado que se muestra ----------
-    var title = "WINAMP DE BOLSILLO"
+    var title = "KOSMOFONIC"
         set(v) { if (v != field) { field = v; scroll = 0 } }
     var positionMs = 0L
     var durationMs = 0L

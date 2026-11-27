@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var eqWin: EqWindowView
     private lateinit var mainWin: MainWindowView
     private var stopped = true
-    private var curTitle = "WINAMP DE BOLSILLO"
+    private var curTitle = "KOSMOFONIC"
     private var kbpsFor: String? = null
     private lateinit var favBtn: Button
     private var pendingQueue: List<Pair<Uri, String>>? = null
@@ -136,7 +136,7 @@ class MainActivity : ComponentActivity() {
         if (CaptureService.active) {
             startService(Intent(this, CaptureService::class.java).setAction(CaptureService.ACTION_STOP))
             captureBtn.text = "🎧 Otra app"
-            mainWin.title = "WINAMP DE BOLSILLO"
+            mainWin.title = "KOSMOFONIC"
             updateTitle()
             return
         }
@@ -180,7 +180,7 @@ class MainActivity : ComponentActivity() {
     private fun setCollection(m: PresetLibrary.Mode) {
         val ok = library.rebuild(m)
         prefs.edit().putString("collection", library.mode.name).apply()
-        if (!ok) toast("\"Mi Winamp\" está vacía: importa tus presets. Usando Cream of the Crop")
+        if (!ok) toast("\"Mis presets\" está vacía: importa tus presets. Usando Cream of the Crop")
         else toast("${library.mode.label}: ${library.size} presets")
         collectionBtn.text = shortLabel()
         viz.next()
@@ -195,7 +195,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showCollectionMenu(anchor: View) {
         val menu = PopupMenu(this, anchor)
-        menu.menu.add(0, 1, 0, "Mi Winamp (${library.mineCount})")
+        menu.menu.add(0, 1, 0, "Mis presets (${library.mineCount})")
         menu.menu.add(0, 2, 1, "Cream of the Crop")
         menu.menu.add(0, 3, 2, "Todos")
         menu.menu.add(0, 6, 3, "★ Favoritos (${library.favoriteCount})")
@@ -282,7 +282,7 @@ class MainActivity : ComponentActivity() {
 
         if (library.size == 0) toast("No se encontraron presets en el APK")
         else if (savedMode == PresetLibrary.Mode.MI_WINAMP && library.mode != savedMode)
-            toast("Toca 📚 para importar tus presets de Winamp")
+            toast("Toca 📚 para importar tus presets")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -290,7 +290,7 @@ class MainActivity : ComponentActivity() {
         handleViewIntent(intent)
     }
 
-    /** "Abrir con Winamp de bolsillo" desde otra app: agrega la canción y la reproduce. */
+    /** "Abrir con Kosmofonic" desde otra app: agrega la canción y la reproduce. */
     private fun handleViewIntent(i: Intent?) {
         if (i?.action != Intent.ACTION_VIEW) return
         val uri = i.data ?: return
@@ -464,8 +464,8 @@ class MainActivity : ComponentActivity() {
         // Respaldo: el nombre del archivo, sacado de la ruta de la canción actual
         if (t.isBlank()) t = c.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }?.let { fileTitle(it) } ?: ""
         val n = if (c.mediaItemCount > 0) "${c.currentMediaItemIndex + 1}. " else ""
-        setScroll(if (t.isBlank()) "WINAMP DE BOLSILLO" else "$n$t")
-        if (!CaptureService.active) mainWin.title = if (t.isBlank()) "WINAMP DE BOLSILLO" else "$n$t"
+        setScroll(if (t.isBlank()) "KOSMOFONIC" else "$n$t")
+        if (!CaptureService.active) mainWin.title = if (t.isBlank()) "KOSMOFONIC" else "$n$t"
         updateKbps()
     }
 
@@ -742,7 +742,7 @@ class MainActivity : ComponentActivity() {
         val files = Skin.installed(this)
         val current = prefs.getString("skin", "") ?: ""
         menu.menu.add(0, 1, 0, "Importar skins (.wsz)…")
-        menu.menu.add(0, 2, 1, (if (current.isEmpty()) "● " else "") + "Winamp base")
+        menu.menu.add(0, 2, 1, (if (current.isEmpty()) "● " else "") + "Skin clásico (base)")
         files.forEachIndexed { i, f ->
             menu.menu.add(0, 100 + i, 2 + i, (if (f.name == current) "● " else "") + f.nameWithoutExtension.replace('_', ' '))
         }
@@ -828,7 +828,7 @@ class MainActivity : ComponentActivity() {
             setPadding(0, 0, dp(10), 0)
         }
         titleText = TextView(this).apply {
-            text = "WINAMP DE BOLSILLO"; setTextColor(green); textSize = 14f; typeface = Typeface.MONOSPACE
+            text = "KOSMOFONIC"; setTextColor(green); textSize = 14f; typeface = Typeface.MONOSPACE
             isSingleLine = true; setHorizontallyScrolling(true); ellipsize = null
         }
         lcd.addView(timeText, LinearLayout.LayoutParams(WRAP, WRAP))

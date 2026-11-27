@@ -62,19 +62,19 @@ jobs:
       - name: Renombrar APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/WinampBolsillo-${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out/Kosmofonic-${{ github.run_number }}.apk"
           ls -la out
 
       - uses: actions/upload-artifact@v4
         with:
-          name: WinampBolsillo-${{ github.run_number }}
+          name: Kosmofonic-${{ github.run_number }}
           path: out/*.apk
 
       - name: Publicar en Releases (para descargar desde el celular)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: "Winamp de bolsillo · compilación ${{ github.run_number }}"
+          name: "Kosmofonic · compilación ${{ github.run_number }}"
           body: |
             Descarga el APK de abajo desde el celular e instálalo.
             Cambios: ${{ github.event.head_commit.message }}
