@@ -526,6 +526,72 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    // ---------- Respaldo y restauración ----------
+    private val exportBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null) return@registerForActivityResult
+        saveQueue(force = true)
+        Thread {
+            val r = runCatching { Backup.export(this, uri) }
+            runOnUiThread {
+                r.onSuccess { toast("Respaldo listo: ${it.prefs} ajustes y ${it.files} archivos") }
+                 .onFailure { toast("No pude crear el respaldo: ${it.message}") }
+            }
+        }.start()
+    }
+
+    private val importBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        Thread {
+            val r = runCatching { Backup.restore(this, uri) }
+            runOnUiThread {
+                r.onSuccess {
+                    EqSettings.load(this)
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Respaldo restaurado")
+                        .setMessage("Se recuperaron ${it.prefs} ajustes y ${it.files} archivos.\n\n" +
+                            "Para que tus listas vuelvan a sonar, elige la carpeta donde está tu música " +
+                            "(por ejemplo \"Download\" o \"Music\"). Kosmofonic buscará cada canción por su nombre.")
+                        .setPositiveButton("Elegir carpeta") { _, _ -> reconnectMusic.launch(null) }
+                        .setNegativeButton("Ahora no") { _, _ -> recreate() }
+                        .setCancelable(false)
+                        .show()
+                }.onFailure { toast("No pude leer ese respaldo: ${it.message}") }
+            }
+        }.start()
+    }
+
+    private val reconnectMusic = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree == null) { recreate(); return@registerForActivityResult }
+        keepPermission(tree)
+        toast("Buscando tus canciones…")
+        Thread {
+            val r = runCatching { Backup.reconnect(this, tree) }.getOrNull()
+            runOnUiThread {
+                if (r == null) toast("No pude revisar esa carpeta")
+                else toast("Reconectadas ${r.fixed} canciones" + if (r.missing > 0) "; ${r.missing} no se encontraron" else "")
+                controller?.let { c -> if (c.mediaItemCount > 0) { c.stop(); c.clearMediaItems() } }
+                recreate()
+            }
+        }.start()
+    }
+
+    private fun showSettingsMenu(anchor: View) {
+        val m = PopupMenu(this, anchor)
+        m.menu.add(0, 1, 0, "💾 Respaldar configuración…")
+        m.menu.add(0, 2, 1, "📥 Restaurar un respaldo…")
+        m.menu.add(0, 3, 2, "🔗 Reconectar música de mis listas…")
+        m.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> exportBackup.launch("kosmofonic-respaldo-" +
+                    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) + ".zip")
+                2 -> importBackup.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                3 -> reconnectMusic.launch(null)
+            }
+            true
+        }
+        m.show()
+    }
+
     // ---------- Ecualizador ----------
     private val eqListener = object : EqWindowView.Listener {
         override fun onEqChanged() { EqSettings.save(this@MainActivity) }
@@ -857,6 +923,9 @@ class MainActivity : ComponentActivity() {
 
         val row = hRow()
         playBtn = btn("▶") { }
+        val cfgBtn = btn("⚙") { }
+        cfgBtn.setOnClickListener { showSettingsMenu(it) }
+        row.addView(cfgBtn, weight(0.8f))
         captureBtn = btn(if (CaptureService.active) "🎧 Detener" else "🎧 Otra app") { toggleCapture() }
         row.addView(captureBtn, weight(1.8f))
         row.addView(btn("🎨 Skin") { }.also { b -> b.setOnClickListener { showSkinMenu(b) } }, weight(1.4f))
