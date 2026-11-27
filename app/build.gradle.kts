@@ -11,7 +11,7 @@ android {
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "mx.isma.winampbolsillo"
+        applicationId = "com.kosmofonic.app"
         minSdk = 26
         targetSdk = 35
         versionCode = runNumber
