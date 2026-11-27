@@ -1,0 +1,119 @@
+package mx.isma.winampbolsillo
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+
+/**
+ * Lista de verificación para probar cada compilación en el celular real.
+ * Se guarda por versión y se copia como texto para pegarla en el chat.
+ */
+class ChecklistActivity : ComponentActivity() {
+
+    private val items = listOf(
+        "Abre sin cerrarse: se ven el skin y MilkDrop",
+        "⏏ abre canciones; suenan y el título aparece en la ventana",
+        "Pausa, siguiente y anterior desde la ventana",
+        "Arrastrar la posición y el volumen funciona",
+        "Balance a la izquierda o derecha se nota en audífonos",
+        "EQ: el preset \"Bajos completos\" se nota; ON lo apaga",
+        "Con la pantalla apagada 1 min sigue sonando; controles en el bloqueo",
+        "Al desconectar audífonos, la música se pausa",
+        "PL: tocar, mover, quitar y guardar una lista",
+        "Cerrar desde recientes y volver: lista y posición siguen ahí",
+        "Cambiar de skin y de colección de presets; marcar un favorito",
+        "🎧 Otra app con Spotify o YouTube: MilkDrop reacciona",
+        "Girar a horizontal no rompe nada",
+        "15 min de uso: temperatura y batería razonables",
+    )
+    private val states = arrayOf("—", "✓", "✗")
+    private val prefs by lazy { getSharedPreferences("checklist", MODE_PRIVATE) }
+    private val version by lazy { runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?" }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = K.CREMA
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
+        val scroll = ScrollView(this).apply { setBackgroundColor(K.CREMA) }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(col)
+        setContentView(scroll)
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { _, ins ->
+            val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
+            col.setPadding(dp(20) + b.left, dp(16) + b.top, dp(20) + b.right, dp(24) + b.bottom); ins
+        }
+        col.addView(K.title(this, "Verificación $version", 22f))
+        col.addView(K.hint(this, "Toca cada punto para marcarlo: — sin probar, ✓ bien, ✗ falla. Escribe una nota si algo falla."))
+        col.addView(K.stripes(this), LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(12); bottomMargin = dp(6) })
+
+        items.forEachIndexed { i, label ->
+            val card = K.card(this)
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val mark = TextView(this).apply { textSize = 20f; gravity = Gravity.CENTER; minWidth = dp(40) }
+            fun paint() {
+                val s = prefs.getInt(key(i), 0)
+                mark.text = states[s]
+                mark.setTextColor(when (s) { 1 -> K.TURQUESA; 2 -> K.TERRACOTA; else -> K.GRIS })
+            }
+            line.addView(mark)
+            line.addView(K.body(this, "${i + 1}. $label", 15f), LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(line)
+            val note = EditText(this).apply {
+                hint = "Nota (opcional)"; textSize = 14f; setText(prefs.getString(key(i) + "_n", ""))
+                setTextColor(K.TINTA); setHintTextColor(K.GRIS); background = null
+                setOnFocusChangeListener { _, has -> if (!has) prefs.edit().putString(key(i) + "_n", text.toString()).apply() }
+            }
+            card.addView(note)
+            card.setOnClickListener { prefs.edit().putInt(key(i), (prefs.getInt(key(i), 0) + 1) % 3).apply(); paint() }
+            line.setOnClickListener { card.performClick() }
+            paint()
+            col.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            notes.add(note)
+        }
+
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        bar.addView(K.button(this, "Borrar marcas", primary = false) { clear(); recreate() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(10) })
+        bar.addView(K.button(this, "Copiar resultado") { copy() }, LinearLayout.LayoutParams(0, -2, 1.3f))
+        col.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+    }
+
+    private val notes = ArrayList<EditText>()
+    private fun key(i: Int) = "v${version}_$i"
+
+    private fun saveNotes() = notes.forEachIndexed { i, n -> prefs.edit().putString(key(i) + "_n", n.text.toString()).apply() }
+
+    override fun onPause() { saveNotes(); super.onPause() }
+
+    private fun clear() {
+        val e = prefs.edit()
+        items.indices.forEach { e.remove(key(it)); e.remove(key(it) + "_n") }
+        e.apply()
+    }
+
+    private fun copy() {
+        saveNotes()
+        val sb = StringBuilder(CrashLog.header(this)).append("\nVerificación:\n")
+        items.forEachIndexed { i, label ->
+            val n = prefs.getString(key(i) + "_n", "").orEmpty()
+            sb.append("${states[prefs.getInt(key(i), 0)]} ${i + 1}. $label").append(if (n.isNotBlank()) " — $n" else "").append('\n')
+        }
+        val crashes = CrashLog.pending(this).size
+        sb.append("\nCierres inesperados registrados: $crashes\n")
+        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Verificación Kosmofonic", sb))
+        Toast.makeText(this, "Copiado: pégalo en el chat", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun dp(v: Int) = K.dp(this, v)
+
+}

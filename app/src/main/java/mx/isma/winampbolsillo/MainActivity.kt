@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var plPanel: PlaylistPanel
     private var lastSave = 0L
     private var tick = 0
+    private lateinit var qBtn: Button
+    private lateinit var vizFrameRef: FrameLayout
     private lateinit var eqWin: EqWindowView
     private lateinit var mainWin: MainWindowView
     private var stopped = true
@@ -230,6 +232,7 @@ class MainActivity : ComponentActivity() {
         // Arriba: pantalla LCD y barra de posición. En medio: MilkDrop. Abajo: botones.
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         val vizFrame = FrameLayout(this)
+        vizFrameRef = vizFrame
         viz = VisualizerView(this, library, textures) { i -> showPreset(i) }
         viz.hardCuts = prefs.getBoolean("hardCuts", false)
         viz.quality = runCatching { VisualizerView.Quality.valueOf(prefs.getString("quality", "NORMAL")!!) }
@@ -275,6 +278,8 @@ class MainActivity : ComponentActivity() {
         refreshToggles()
         connectPlayer()
         handleViewIntent(intent)
+        if (!prefs.getBoolean("welcomeDone", false)) startActivity(Intent(this, WelcomeActivity::class.java))
+        else offerCrashReport()
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -283,6 +288,19 @@ class MainActivity : ComponentActivity() {
         if (library.size == 0) toast("No se encontraron presets en el APK")
         else if (savedMode == PresetLibrary.Mode.MI_WINAMP && library.mode != savedMode)
             toast("Toca 📚 para importar tus presets")
+    }
+
+    /** Si la app se cerró sola la última vez, ofrece compartir el reporte (una sola vez por cierre). */
+    private fun offerCrashReport() {
+        val f = CrashLog.pending(this).firstOrNull() ?: return
+        if (prefs.getString("crashSeen", "") == f.name) return
+        prefs.edit().putString("crashSeen", f.name).apply()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Kosmofonic se cerró inesperadamente")
+            .setMessage("Se guardó un reporte con el error. ¿Quieres compartirlo para corregirlo? Puedes pegarlo en el chat.")
+            .setPositiveButton("Compartir") { _, _ -> CrashLog.share(this, f.readText()) }
+            .setNegativeButton("Ahora no", null)
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -304,11 +322,42 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AudioTap.enabled = true
-        viz.active = plPanel.visibility != View.VISIBLE
+        viz.active = plPanel.visibility != View.VISIBLE && prefs.getBoolean("showViz", true)
         ui.post(ticker)
     }
 
-    override fun onResume() { super.onResume(); viz.onResume() }
+    override fun onResume() {
+        super.onResume()
+        applySettings()
+        viz.onResume()
+    }
+
+    // ---------- Ajustes ----------
+    private val openSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        when (r.data?.getStringExtra(SettingsActivity.EXTRA_ACTION)) {
+            "backup" -> exportBackup.launch("kosmofonic-respaldo-" +
+                java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) + ".zip")
+            "restore" -> importBackup.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+            "reconnect" -> reconnectMusic.launch(null)
+        }
+    }
+
+    /** Lee los ajustes guardados y los aplica (al abrir y al volver de la pantalla de Ajustes). */
+    private fun applySettings() {
+        val q = runCatching { VisualizerView.Quality.valueOf(prefs.getString("quality", "NORMAL")!!) }.getOrDefault(VisualizerView.Quality.NORMAL)
+        if (q != viz.quality) viz.quality = q
+        if (::qBtn.isInitialized) qBtn.text = "◐ ${q.label}"
+        viz.presetSeconds = prefs.getFloat("presetSeconds", 25f).toDouble()
+        viz.hardCuts = prefs.getBoolean("hardCuts", false)
+        library.shuffle = prefs.getBoolean("shuffle", true)
+        mainWin.showRemaining = prefs.getBoolean("remaining", false)
+        val showViz = prefs.getBoolean("showViz", true)
+        viz.visibility = if (showViz) View.VISIBLE else View.GONE
+        vizFrameRef.setBackgroundColor(if (showViz) Color.BLACK else K.CREMA)
+        viz.active = showViz && plPanel.visibility != View.VISIBLE
+        refreshToggles()
+        updatePlayState()
+    }
     override fun onPause() { viz.onPause(); super.onPause() }
 
     override fun onStop() {
@@ -477,7 +526,7 @@ class MainActivity : ComponentActivity() {
     private fun updatePlayState() {
         val playing = controller?.isPlaying == true
         playBtn.text = if (playing) "❚❚" else "▶"
-        if (playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (playing && prefs.getBoolean("keepScreen", true)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
@@ -617,7 +666,7 @@ class MainActivity : ComponentActivity() {
         val show = plPanel.visibility != View.VISIBLE
         plPanel.visibility = if (show) View.VISIBLE else View.GONE
         mainWin.plOn = show
-        viz.active = !show // con la lista encima, MilkDrop deja de dibujarse
+        viz.active = !show && prefs.getBoolean("showViz", true) // con la lista encima, MilkDrop deja de dibujarse
         mainWin.invalidate()
         if (show) { plPanel.refresh(); plPanel.scrollToCurrent() }
     }
@@ -924,12 +973,12 @@ class MainActivity : ComponentActivity() {
         val row = hRow()
         playBtn = btn("▶") { }
         val cfgBtn = btn("⚙") { }
-        cfgBtn.setOnClickListener { showSettingsMenu(it) }
+        cfgBtn.setOnClickListener { openSettings.launch(Intent(this, SettingsActivity::class.java)) }
         row.addView(cfgBtn, weight(0.8f))
         captureBtn = btn(if (CaptureService.active) "🎧 Detener" else "🎧 Otra app") { toggleCapture() }
         row.addView(captureBtn, weight(1.8f))
         row.addView(btn("🎨 Skin") { }.also { b -> b.setOnClickListener { showSkinMenu(b) } }, weight(1.4f))
-        val qBtn = btn("◐ ${viz.quality.label}") { }
+        qBtn = btn("◐ ${viz.quality.label}") { }
         qBtn.setOnClickListener {
             val all = VisualizerView.Quality.values()
             viz.quality = all[(viz.quality.ordinal + 1) % all.size]
