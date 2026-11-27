@@ -121,7 +121,7 @@ class PlaybackService : MediaSessionService() {
                     player.currentMediaItemIndex.coerceAtLeast(0), player.currentPosition.coerceAtLeast(0))
             }
             // Soltar la sesión quita la notificación aunque el sistema siga conectado al servicio
-            session?.run { player.release(); release() }
+            session?.run { this.player.release(); release() }
             session = null
             stopSelf()
         }
