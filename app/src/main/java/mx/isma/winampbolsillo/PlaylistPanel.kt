@@ -159,8 +159,9 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
         tip.setTextColor(colors.normal)
         search.setTextColor(colors.current)
         search.setHintTextColor(colors.normal and 0x00FFFFFF or 0x99000000.toInt())
+        val pc = colors // dentro de GradientDrawable.apply, "colors" sería la propiedad del dibujable
         search.background = GradientDrawable().apply {
-            setColor(colors.selectedBg); setStroke(dp(1), colors.normal); cornerRadius = dp(4).toFloat()
+            setColor(pc.selectedBg); setStroke(dp(1), pc.normal); cornerRadius = dp(4).toFloat()
         }
         emptyText.setTextColor(colors.normal)
         footer.setBackgroundColor(colors.normalBg)
