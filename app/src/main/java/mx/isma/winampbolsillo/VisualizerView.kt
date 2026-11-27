@@ -44,13 +44,51 @@ class VisualizerView(
         AHORRO("Ahorro", 0.34f, 30, 32, 24), NORMAL("Normal", 0.5f, 30, 48, 32), ALTA("Alta", 0.75f, 60, 64, 48)
     }
 
+    /** Ajuste fino de Alta (laboratorio): cuadros por segundo, malla y resolución. */
+    data class Tune(val fps: Int, val meshW: Int, val meshH: Int, val scale: Float)
+
     var quality = Quality.NORMAL
-        set(v) {
-            field = v
-            applyScale()
-            applyFrameRate()
-            queueEvent { if (handle != 0L) ProjectM.nSetQuality(handle, v.meshW, v.meshH, v.fps) }
-        }
+        set(v) { field = v; applyParams() }
+
+    /** Si no es null, reemplaza los valores de Alta. */
+    var altaTune: Tune? = null
+        set(v) { if (field != v) { field = v; applyParams() } }
+
+    /** Tope de cuadros por segundo del ahorro automático (0 = sin tope). */
+    var fpsCap = 0
+        set(v) { if (field != v) { field = v; applyParams() } }
+
+    private val params: Tune
+        get() = altaTune.takeIf { quality == Quality.ALTA }
+            ?: Tune(quality.fps, quality.meshW, quality.meshH, quality.scale)
+
+    /** Cuadros por segundo con la música sonando, ya con el tope del ahorro automático. */
+    val targetFps: Int get() = params.fps.let { if (fpsCap > 0) minOf(it, fpsCap) else it }
+
+    private fun applyParams() {
+        applyScale()
+        applyFrameRate()
+        val p = params
+        val f = targetFps
+        queueEvent { if (handle != 0L) ProjectM.nSetQuality(handle, p.meshW, p.meshH, f) }
+    }
+
+    // ---------- Medidas (para el laboratorio de Alta) ----------
+    /** Tiempo del procesador por cuadro (ms), cuadro completo con la gráfica (ms) y cuadros por segundo reales. */
+    @Volatile var statCpuMs = 0f
+        private set
+    @Volatile var statFrameMs = 0f
+        private set
+    @Volatile var statFps = 0f
+        private set
+    /** Cambios de preset: último, promedio y peor tiempo de carga (ms). */
+    @Volatile var statLoadLastMs = 0f
+        private set
+    @Volatile var statLoadAvgMs = 0f
+        private set
+    @Volatile var statLoadMaxMs = 0f
+        private set
+    private var loadCount = 0
 
     /** false cuando MilkDrop está tapado (lista abierta) o la app no se ve: no se dibuja nada. */
     var active = true
@@ -73,7 +111,7 @@ class VisualizerView(
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!active || !isAttachedToWindow) { looping = false; return }
-            val fps = if (playing) quality.fps else 5
+            val fps = if (playing) targetFps else 5
             val interval = 1_000_000_000L / fps
             if (frameTimeNanos - lastFrameNs >= interval - 2_000_000L) {
                 lastFrameNs = frameTimeNanos
@@ -108,7 +146,7 @@ class VisualizerView(
         if (Build.VERSION.SDK_INT < 30) return
         val s = holder.surface ?: return
         if (!s.isValid) return
-        val fps = if (playing) quality.fps.toFloat() else 30f
+        val fps = if (playing) targetFps.toFloat() else 30f
         runCatching { s.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
     }
 
@@ -121,7 +159,8 @@ class VisualizerView(
 
     private fun applyScale() {
         if (width > 0 && height > 0) {
-            holder.setFixedSize((width * quality.scale).toInt().coerceAtLeast(64), (height * quality.scale).toInt().coerceAtLeast(64))
+            val sc = params.scale
+            holder.setFixedSize((width * sc).toInt().coerceAtLeast(64), (height * sc).toInt().coerceAtLeast(64))
         }
     }
 
@@ -160,20 +199,31 @@ class VisualizerView(
     }
 
     private fun loadOnGlThread(i: Int, smooth: Boolean) {
+        val t0 = System.nanoTime()
         val data = library.read(i) ?: return
         ProjectM.nLoadPreset(handle, data, smooth)
+        // Cuánto se detuvo el dibujo por cargar el preset (lectura + análisis + shaders)
+        val ms = (System.nanoTime() - t0) / 1e6f
+        loadCount++
+        statLoadLastMs = ms
+        statLoadAvgMs += (ms - statLoadAvgMs) / minOf(loadCount, 20)
+        if (ms > statLoadMaxMs) statLoadMaxMs = ms
+        if (ms > 150) Log.i(TAG, "Preset lento: ${"%.0f".format(ms)} ms · ${library.nameOf(i)}")
         post { onPresetChanged(i) }
     }
 
     private fun createProjectM(width: Int, height: Int) {
         handle = ProjectM.nCreate(width, height, texturePath)
         ProjectM.nSetPresetDuration(handle, presetSeconds)
-        ProjectM.nSetQuality(handle, quality.meshW, quality.meshH, quality.fps)
+        params.let { ProjectM.nSetQuality(handle, it.meshW, it.meshH, targetFps) }
         ProjectM.nSetHardCuts(handle, hardCuts)
         ProjectM.nSetLocked(handle, locked)
     }
 
     private inner class Renderer : GLSurfaceView.Renderer {
+        private var statFrames = 0
+        private var fpsWindowStart = 0L
+        private var fpsWindowFrames = 0
         private var surfW = 0
         private var surfH = 0
 
@@ -262,7 +312,22 @@ class VisualizerView(
             val frames = AudioTap.drain(pcm)
             if (frames > 0) ProjectM.nAddPcm(h, pcm, frames, AudioTap.channels)
 
+            val t0 = System.nanoTime()
             ProjectM.nRender(handle)
+            val cpu = (System.nanoTime() - t0) / 1e6f
+            statCpuMs += (cpu - statCpuMs) * 0.05f
+            // Cada 2 s se espera a que la gráfica termine, para medir el cuadro completo
+            if (++statFrames % 120 == 0) {
+                GLES30.glFinish()
+                statFrameMs = (System.nanoTime() - t0) / 1e6f
+            }
+            val now = System.nanoTime()
+            if (fpsWindowStart == 0L) fpsWindowStart = now
+            fpsWindowFrames++
+            if (now - fpsWindowStart >= 1_000_000_000L) {
+                statFps = fpsWindowFrames * 1e9f / (now - fpsWindowStart)
+                fpsWindowStart = now; fpsWindowFrames = 0
+            }
             drawnFrames++
             watchdog(frames)
         }

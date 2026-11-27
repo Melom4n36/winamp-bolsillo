@@ -53,8 +53,9 @@ class SettingsActivity : ComponentActivity() {
         choiceFloat("Cambiar de preset cada", "presetSeconds", listOf(10f, 15f, 25f, 40f, 60f, 120f), 25f) { "${it.toInt()} s" }
         switch("Cortes al ritmo", "Cambia de preset de golpe en los bajos fuertes, como el MilkDrop original.", "hardCuts", false)
         switch("Presets al azar", "Si lo apagas, avanzan en orden alfabético.", "shuffle", true)
-        switch("Ahorro automático", "Baja MilkDrop a Ahorro si el celular está en ahorro de batería, caliente o por debajo del 15 %. " +
-            "Vuelve solo a tu calidad cuando pasa. En el botón de calidad aparece ⚡ mientras está activo.", "autoSaver", true)
+        switch("Ahorro automático", "Si el celular está en ahorro de batería, por debajo del 15 % o tibio, MilkDrop baja a 30 cps " +
+            "sin perder resolución. Solo si se calienta de verdad baja a Ahorro, para protegerlo. Vuelve solo cuando pasa; " +
+            "mientras actúa, el botón de calidad muestra ⚡.", "autoSaver", true)
 
         // ---------- Reproductor ----------
         col.addView(K.section(this, "REPRODUCTOR"))
@@ -84,6 +85,19 @@ class SettingsActivity : ComponentActivity() {
             CrashLog.share(this, f?.readText() ?: CrashLog.snapshot(this))
         }
         meterRow()
+        col.addView(K.section(this, "LABORATORIO DE ALTA"))
+        col.addView(K.hint(this, "Para que Alta gaste menos sin que se note: bloquea un preset que te guste (candado), cambia una opción a la vez " +
+            "y compara con tus ojos. Lo que no notes es ahorro gratis. Luego confirma con el medidor de consumo.").apply {
+            setPadding(dp(4), 0, dp(4), dp(8))
+        })
+        choice("Cuadros por segundo", "altaFps", listOf("60" to "60", "45" to "45", "30" to "30"), "60",
+            "Fluidez del movimiento. 30 hace la mitad de trabajo que 60.")
+        choice("Malla de deformación", "altaMesh", listOf("64x48" to "Fina", "48x36" to "Media", "32x24" to "Ligera"), "64x48",
+            "Cuadrícula con la que MilkDrop dobla la imagen; la calcula el procesador. Fina 64×48 · Media 48×36 · Ligera 32×24.")
+        choice("Resolución", "altaScale", listOf("85" to "85 %", "75" to "75 %", "65" to "65 %"), "75",
+            "Porcentaje de la resolución de la pantalla con que se dibuja. 65 % hace 25 % menos trabajo que 75 %.")
+        switch("Mostrar medidas sobre MilkDrop", "Cuadros por segundo reales, tiempo de cada cuadro y cuánto tarda cada cambio de preset. " +
+            "Los cambios de preset de más de 150 ms quedan anotados en el registro.", "labStats", false)
         row("💥  Simular un cierre de MilkDrop", "Prueba que los cierres dentro de MilkDrop (C++) queden registrados. " +
             "La app se cerrará; al abrirla de nuevo debe ofrecerte el reporte.") {
             android.app.AlertDialog.Builder(this)

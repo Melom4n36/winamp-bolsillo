@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
     private var bars = androidx.core.graphics.Insets.NONE
     private var lastCapture = false
     private var autoReason: String? = null
+    private lateinit var statsText: TextView
 
     private val prefs by lazy { getSharedPreferences("winamp", MODE_PRIVATE) }
 
@@ -255,6 +256,11 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(14), dp(10), dp(14), dp(10)); alpha = 0f; maxLines = 2
         }
         vizFrame.addView(banner, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+        statsText = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE
+            setBackgroundColor(Color.argb(150, 0, 0, 0)); setPadding(dp(8), dp(4), dp(8), dp(4)); visibility = View.GONE
+        }
+        vizFrame.addView(statsText, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(8), dp(8), 0) })
         overlay = buildOverlay()
         vizFrame.addView(overlay, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(12)) })
         plPanel = PlaylistPanel(this, plHost).apply { visibility = View.GONE }
@@ -360,6 +366,7 @@ class MainActivity : ComponentActivity() {
 
     /** Lee los ajustes guardados y los aplica (al abrir y al volver de la pantalla de Ajustes). */
     private fun applySettings() {
+        applyLab()
         applyQuality(announce = false)
         ReplayGain.load(this)
         viz.presetSeconds = prefs.getFloat("presetSeconds", 25f).toDouble()
@@ -379,7 +386,13 @@ class MainActivity : ComponentActivity() {
     private fun chosenQuality() = runCatching { VisualizerView.Quality.valueOf(prefs.getString("quality", "NORMAL")!!) }
         .getOrDefault(VisualizerView.Quality.NORMAL)
 
-    /** Motivo para bajar MilkDrop a Ahorro por su cuenta, o null si no hace falta. */
+    /** El celular se está calentando de verdad: solo entonces se baja la resolución. */
+    private fun overheated(): Boolean {
+        val pm = getSystemService(android.os.PowerManager::class.java) ?: return false
+        return Build.VERSION.SDK_INT >= 29 && pm.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE
+    }
+
+    /** Motivo para que MilkDrop ahorre por su cuenta, o null si no hace falta. */
     private fun autoSaverReason(): String? {
         if (!prefs.getBoolean("autoSaver", true)) return null
         val pm = getSystemService(android.os.PowerManager::class.java) ?: return null
@@ -392,17 +405,45 @@ class MainActivity : ComponentActivity() {
         return null
     }
 
+    /**
+     * Ahorro automático en dos niveles, para que Alta se mantenga lo más posible:
+     *  - suave (ahorro del celular, batería ≤ 15 %, calor moderado): misma resolución, 30 cps
+     *  - fuerte (calor severo): baja a Ahorro para proteger el celular
+     */
     private fun applyQuality(announce: Boolean) {
         val chosen = chosenQuality()
-        val reason = autoSaverReason()?.takeIf { chosen != VisualizerView.Quality.AHORRO }
-        val q = if (reason != null) VisualizerView.Quality.AHORRO else chosen
+        val reason = autoSaverReason()
+        val strong = reason != null && overheated() && chosen != VisualizerView.Quality.AHORRO
+        val q = if (strong) VisualizerView.Quality.AHORRO else chosen
         if (q != viz.quality) viz.quality = q
-        if (::qBtn.isInitialized) { qBtn.text = q.label + if (reason != null) " ⚡" else ""; qBtn.on = reason != null }
-        if (announce && reason != autoReason) {
-            if (reason != null) flash("⚡ MilkDrop en Ahorro: $reason")
-            else flash("MilkDrop vuelve a calidad ${chosen.label}")
+        viz.fpsCap = if (reason != null) 30 else 0
+        val baseFps = if (q == VisualizerView.Quality.ALTA) viz.altaTune?.fps ?: q.fps else q.fps
+        val acting = reason != null && (strong || baseFps > 30) // ¿de verdad cambió algo?
+        if (::qBtn.isInitialized) { qBtn.text = q.label + if (acting) " ⚡" else ""; qBtn.on = acting }
+        val key = if (acting) "$reason/$strong" else null
+        if (announce && key != autoReason) {
+            when {
+                strong -> flash("⚡ MilkDrop en Ahorro: $reason")
+                acting -> flash("⚡ MilkDrop a 30 cps: $reason")
+                else -> flash("MilkDrop vuelve a calidad ${chosen.label}")
+            }
         }
-        autoReason = reason
+        autoReason = key
+    }
+
+    /** Laboratorio de Alta (Ajustes → Pruebas): ajuste fino y medidas sobre MilkDrop. */
+    private fun applyLab() {
+        val fps = prefs.getString("altaFps", "60")!!.toIntOrNull() ?: 60
+        val (mw, mh) = (prefs.getString("altaMesh", "64x48")!!.split("x").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: listOf(64, 48))
+        val sc = (prefs.getString("altaScale", "75")!!.toIntOrNull() ?: 75) / 100f
+        viz.altaTune = VisualizerView.Tune(fps, mw, mh, sc)
+        statsText.visibility = if (prefs.getBoolean("labStats", false)) View.VISIBLE else View.GONE
+    }
+
+    private fun refreshStats() {
+        if (statsText.visibility != View.VISIBLE) return
+        statsText.text = "%.0f cps · CPU %.1f ms · cuadro %.1f ms\npreset: último %.0f · prom %.0f · peor %.0f ms".format(
+            viz.statFps, viz.statCpuMs, viz.statFrameMs, viz.statLoadLastMs, viz.statLoadAvgMs, viz.statLoadMaxMs)
     }
 
     override fun onStop() {
@@ -486,7 +527,7 @@ class MainActivity : ComponentActivity() {
                 updatePlayState()
             }
             if (tick % 40 == 0) applyQuality(announce = true) // cada ~10 s: batería y temperatura
-            if (tick % 4 == 0) { refreshSleep(); refreshOverlay() }
+            if (tick % 4 == 0) { refreshSleep(); refreshOverlay(); refreshStats() }
             ui.postDelayed(this, 250)
         }
     }
@@ -1068,11 +1109,11 @@ class MainActivity : ComponentActivity() {
             val next = all[(chosenQuality().ordinal + 1) % all.size]
             prefs.edit().putString("quality", next.name).apply()
             applyQuality(announce = false)
-            if (autoReason != null) { toast("Elegiste ${next.label}, pero sigue en Ahorro: $autoReason"); return@setOnClickListener }
+            if (qBtn.on == true) { toast("Elegiste ${next.label}; el ahorro automático sigue activo"); return@setOnClickListener }
             toast(when (next) {
                 VisualizerView.Quality.AHORRO -> "MilkDrop: ahorro (30 cps, baja resolución)"
                 VisualizerView.Quality.NORMAL -> "MilkDrop: normal (30 cps, media resolución)"
-                VisualizerView.Quality.ALTA -> "MilkDrop: alta (60 cps, alta resolución); gasta más batería"
+                VisualizerView.Quality.ALTA -> "MilkDrop: alta (alta resolución, ${viz.targetFps} cps)"
             })
         }
         add(qBtn)
