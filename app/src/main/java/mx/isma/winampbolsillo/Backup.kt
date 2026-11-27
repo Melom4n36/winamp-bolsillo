@@ -141,6 +141,8 @@ object Backup {
     }.getOrDefault(false)
 
     /** Nombre del archivo a partir de una ruta de documento (p. ej. ".../primary%3ADownload%2Fcancion.mp3"). */
-    private fun fileNameOf(uri: String): String? =
-        Uri.decode(Uri.parse(uri).lastPathSegment ?: return null).substringAfterLast('/').substringAfterLast(':').ifEmpty { null }
+    private fun fileNameOf(uri: String): String? {
+        val seg = Uri.parse(uri).lastPathSegment ?: return null
+        return Uri.decode(seg).substringAfterLast('/').substringAfterLast(':').ifEmpty { null }
+    }
 }
