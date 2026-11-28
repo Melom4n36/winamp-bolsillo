@@ -36,6 +36,8 @@ class ChecklistActivity : ComponentActivity() {
         "Quitarla de recientes detiene la música; al volver, lista y posición siguen ahí",
         "Cambiar de skin y de colección de presets; marcar un favorito",
         "🎧 Otra app: 20 min seguidos (6+ canciones) sin que MilkDrop se detenga",
+        "🎧 Otra app: al salir de Kosmofonic la notificación dice \"en pausa\"; al volver, MilkDrop retoma solo",
+        "🎧 Otra app 1 h con pantalla apagada: en Batería de HyperOS, \"Mantener encendido\" de Kosmofonic cerca de 0",
         "Horizontal: MilkDrop completo; un toque al centro muestra la barra flotante y se esconde sola; su último botón muestra la ventana",
         "Laboratorio de Alta con medidas visibles: anota cps, cuadro y preset (peor) con 60·Fina·75 %",
         "Laboratorio: ¿qué opciones bajaste sin notar diferencia a la vista? (anótalas)",

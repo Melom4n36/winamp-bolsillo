@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private var lastCapture = false
     private var autoReason: String? = null
     private lateinit var statsText: TextView
+    private var fgSince = 0L
 
     private val prefs by lazy { getSharedPreferences("winamp", MODE_PRIVATE) }
 
@@ -342,6 +343,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() {
+        CaptureService.instance?.setPaused(false)
+        fgSince = android.os.SystemClock.elapsedRealtime()
         super.onStart()
         AudioTap.enabled = true
         viz.active = plPanel.visibility != View.VISIBLE && prefs.getBoolean("showViz", true)
@@ -431,6 +434,16 @@ class MainActivity : ComponentActivity() {
         autoReason = key
     }
 
+    /** Medidor de consumo: suma el tiempo que Kosmofonic estuvo a la vista durante la medición. */
+    private fun meterAddForeground() {
+        val start = prefs.getLong("meterStart", 0L)
+        if (start == 0L || fgSince == 0L) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val from = maxOf(fgSince, start)
+        if (now > from) prefs.edit().putLong("meterFgMs", prefs.getLong("meterFgMs", 0L) + (now - from)).apply()
+        fgSince = 0L
+    }
+
     /** Laboratorio de Alta (Ajustes → Pruebas): ajuste fino y medidas sobre MilkDrop. */
     private fun applyLab() {
         val fps = prefs.getString("altaFps", "60")!!.toIntOrNull() ?: 60
@@ -447,6 +460,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        CaptureService.instance?.setPaused(true)
+        meterAddForeground()
         viz.active = false
         AudioTap.enabled = false
         ui.removeCallbacks(ticker)

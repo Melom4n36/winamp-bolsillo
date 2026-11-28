@@ -151,6 +151,7 @@ class SettingsActivity : ComponentActivity() {
                 .putLong("meterStart", android.os.SystemClock.elapsedRealtime())
                 .putInt("meterLevel", bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY))
                 .putString("meterSetup", setupLabel())
+                .putLong("meterFgMs", 0L)
                 .apply()
             paint()
             android.widget.Toast.makeText(this, "Medición iniciada. Usa Kosmofonic y vuelve aquí en 20–30 min", android.widget.Toast.LENGTH_LONG).show()
@@ -174,12 +175,16 @@ class SettingsActivity : ComponentActivity() {
         val used = prefs.getInt("meterLevel", level) - level
         val min = (now - start) / 60_000.0
         val setup = prefs.getString("meterSetup", "") ?: ""
+        // Cuánto de la medición estuvo Kosmofonic a la vista (MilkDrop solo dibuja entonces)
+        val fgMin = prefs.getLong("meterFgMs", 0L) / 60_000.0
+        val fgNote = "\nKosmofonic a la vista: ${"%.0f".format(fgMin)} de ${"%.0f".format(min)} min" +
+            if (min >= 15 && fgMin < min * 0.8) ". Ojo: mide sobre todo el celular en segundo plano, no a MilkDrop." else "."
         val changed = if (setup != setupLabel()) "\n⚠ Empezó con $setup y ahora está en ${setupLabel()}: la cifra mezcla ambos." else ""
         return when {
             bm.isCharging -> "Está cargando: la medición no vale. Desconéctalo y toca para empezar de nuevo."
             used < 0 -> "Se cargó durante la medición. Toca para empezar de nuevo."
-            min < 15 -> "Midiendo ($setup): ${"%.0f".format(min)} min, bajó $used %. Espera al menos 15 min para una cifra útil.$changed"
-            else -> "$setup: bajó $used % en ${"%.0f".format(min)} min ≈ ${"%.1f".format(used * 60 / min)} % por hora.$changed\nToca para empezar otra medición."
+            min < 15 -> "Midiendo ($setup): ${"%.0f".format(min)} min, bajó $used %. Espera al menos 15 min para una cifra útil.$changed$fgNote"
+            else -> "$setup: bajó $used % en ${"%.0f".format(min)} min ≈ ${"%.1f".format(used * 60 / min)} % por hora.$changed$fgNote\nToca para empezar otra medición."
         }
     }
 

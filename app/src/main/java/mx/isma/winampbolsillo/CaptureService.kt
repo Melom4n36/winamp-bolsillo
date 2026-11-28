@@ -29,6 +29,10 @@ class CaptureService : Service() {
     private var projection: MediaProjection? = null
     private var record: AudioRecord? = null
     @Volatile private var running = false
+    // En pausa mientras Kosmofonic no se ve: sin grabación activa, Android no mantiene despierto
+    // el celular por nosotros (antes la captura seguía con la pantalla apagada).
+    private val lock = Object()
+    @Volatile private var paused = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -77,14 +81,30 @@ class CaptureService : Service() {
         active = true
         running = true
         rec.startRecording()
+        instance = this
         Thread({
             val buf = ShortArray(1024)
             while (running) {
+                synchronized(lock) { while (paused && running) lock.wait() }
+                if (!running) break
                 val n2 = rec.read(buf, 0, buf.size)
                 if (n2 > 0) AudioTap.pushLive(buf, n2 / 2)
+                else if (n2 < 0) Thread.sleep(100) // error de grabación: no girar en vacío
             }
         }, "captura-audio").start()
         return START_NOT_STICKY
+    }
+
+    /** La pantalla de Kosmofonic avisa si está a la vista (false = pausar la grabación). */
+    fun setPaused(p: Boolean) {
+        synchronized(lock) {
+            if (paused == p) return
+            paused = p
+            val r = record ?: return
+            if (p) runCatching { r.stop() }
+            else { runCatching { r.startRecording() }; lock.notifyAll() }
+        }
+        getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification())
     }
 
     private fun notification(): Notification {
@@ -96,8 +116,9 @@ class CaptureService : Service() {
         val stop = PendingIntent.getService(this, 2, Intent(this, CaptureService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
         return b.setSmallIcon(R.drawable.ic_stat_kosmofonic)
-            .setContentTitle("MilkDrop está visualizando otra app")
-            .setContentText("Spotify, YouTube u otra app que esté sonando")
+            .setContentTitle(if (paused) "Visualizar otra app: en pausa" else "MilkDrop está visualizando otra app")
+            .setContentText(if (paused) "Vuelve a Kosmofonic y MilkDrop retoma el audio; mientras, no gasta batería"
+                else "Spotify, YouTube u otra app que esté sonando")
             .setContentIntent(open)
             .addAction(@Suppress("DEPRECATION") Notification.Action.Builder(0, "Detener", stop).build())
             .setOngoing(true)
@@ -109,7 +130,9 @@ class CaptureService : Service() {
     }
 
     override fun onDestroy() {
+        instance = null
         running = false
+        synchronized(lock) { lock.notifyAll() }
         active = false
         runCatching { record?.stop() }
         runCatching { record?.release() }
@@ -127,6 +150,8 @@ class CaptureService : Service() {
         private const val CHANNEL = "captura"
         private const val NOTIF_ID = 42
         @Volatile var active = false
+            private set
+        @Volatile var instance: CaptureService? = null
             private set
     }
 }
