@@ -73,6 +73,7 @@ class SettingsActivity : ComponentActivity() {
         actionRow("💾  Respaldar configuración", "backup")
         actionRow("📥  Restaurar un respaldo", "restore")
         actionRow("🔗  Reconectar música de mis listas", "reconnect")
+        row("🔐  Permisos de acceso a tu música", runCatching { Permisos.texto(Permisos.revisar(this)) }.getOrDefault("No pude revisarlos.")) { }
 
         // ---------- Calidad ----------
         col.addView(K.section(this, "PRUEBAS Y ERRORES"))

@@ -1,0 +1,48 @@
+package mx.isma.winampbolsillo
+
+import android.content.Context
+import android.net.Uri
+
+/**
+ * Diagnóstico de permisos de lectura de música (Storage Access Framework).
+ * Android guarda los permisos persistentes por app (máximo 512 desde Android 11). Si se llega al tope,
+ * los permisos nuevos fallan en silencio y solo duran hasta que se cierra la app (o se actualiza).
+ */
+object Permisos {
+    const val MAX = 512
+
+    class Reporte(val total: Int, val carpetas: Int, val sueltos: Int, val canciones: Int, val sinAcceso: Int, val listasAfectadas: List<String>)
+
+    /** Una canción tiene acceso si su permiso exacto está guardado o si pertenece a una carpeta guardada. */
+    fun revisar(context: Context): Reporte {
+        val granted = context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }
+        val trees = granted.filter { it.pathSegments.firstOrNull() == "tree" }
+        val treeKeys = trees.map { it.authority + "/" + it.pathSegments.getOrNull(1) }.toSet()
+        val exact = granted.map { it.toString() }.toSet()
+        var canciones = 0
+        var sin = 0
+        val afectadas = ArrayList<String>()
+        val listas = PlaylistStore.names(context) + PlaylistStore.CURRENT
+        for (n in listas) {
+            val l = PlaylistStore.load(context, n) ?: continue
+            var malas = 0
+            for (u in l.uris) {
+                canciones++
+                val uri = Uri.parse(u)
+                val ok = u in exact || (uri.pathSegments.firstOrNull() == "tree" &&
+                    (uri.authority + "/" + uri.pathSegments.getOrNull(1)) in treeKeys)
+                if (!ok) malas++
+            }
+            sin += malas
+            if (malas > 0) afectadas.add(if (n == PlaylistStore.CURRENT) "lista en curso" else n)
+        }
+        return Reporte(granted.size, trees.size, granted.size - trees.size, canciones, sin, afectadas)
+    }
+
+    fun texto(r: Reporte): String = buildString {
+        append("Permisos guardados: ${r.total} de ${MAX} (${r.carpetas} carpetas, ${r.sueltos} archivos sueltos).\n")
+        append("Canciones en tus listas: ${r.canciones}; sin permiso guardado: ${r.sinAcceso}.")
+        if (r.listasAfectadas.isNotEmpty()) append("\nListas afectadas: " + r.listasAfectadas.take(6).joinToString(", "))
+        if (r.total >= MAX - 10) append("\n⚠ Llegaste al tope de Android: los permisos nuevos no se guardan.")
+    }
+}
