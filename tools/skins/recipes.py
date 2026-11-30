@@ -118,7 +118,7 @@ def build(sk, eqmain, r):
     engraved = []
     for row in (0, 1):
         for cell in TRANSPORT + (("eject",) if eject else ()):
-            c = ej_center if cell == "eject" else center
+            c = r.get("centers", {}).get(cell) or (ej_center if cell == "eject" else center)
             units = 7 if (cell != "eject" and not r.get("small")) else 5.2
             if r["buttons"] == "engrave":
                 dark = engrave1x(cb, cell, row, c, units, r.get("mode", "auto"))
@@ -132,6 +132,10 @@ def build(sk, eqmain, r):
                 P.enhance_rect(cb, (x, 0, w, h), inset=2)
     if r.get("indicators"):
         indicator_badges(e["shufrep.bmp"], r["indicators"], r.get("indicator_offsets"))
+    if r.get("text_contrast"):
+        for name in ("text.bmp", "numbers.bmp", "nums_ex.bmp"):
+            if name in e:
+                e[name] = boost_ink(e[name], r["text_contrast"])
     if "text.bmp" in e and (r.get("letters") or P.letters_ambiguous(e["text.bmp"])):
         e["text.bmp"] = P.fix_letters(e["text.bmp"])
 
@@ -186,3 +190,19 @@ def replace_button(img, cell, row, center, units=7, box=13, thresh=38, ink_lift=
     ox, oy = int(round(cx - gw / 2)), int(round(cy - gh / 2))
     for x, y in pixels(g):
         px[ox + x, oy + y] = ink
+
+
+def boost_ink(img, amount=0.55, light=(255, 226, 170)):
+    """Aclara las letras de la fuente respecto a su fondo (el color más común), sin tocar el fondo."""
+    from collections import Counter
+    img = img.copy()
+    px = img.load()
+    paper = Counter(img.getdata()).most_common(1)[0][0]
+    for y in range(img.height):
+        for x in range(img.width):
+            c = px[x, y]
+            d = sum(abs(c[i] - paper[i]) for i in range(3)) / 3
+            if d > 12:
+                t = min(1.0, d / 60) * amount
+                px[x, y] = mix(c, light, t)
+    return img

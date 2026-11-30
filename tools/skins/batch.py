@@ -25,7 +25,7 @@ TANDAS = {
         "Necromech": dict(up="smooth", buttons="badge", center=(11.5, 9), eject_center=(11, 8), indicators=("eq", "pl", "shuf", "rep")),
         "VGACHIP": dict(up="pixel", buttons="badge", center=(11.5, 9), eject_center=(11, 8), indicators=("eq", "pl", "shuf", "rep")),
         "expensivehifi11": dict(up="smooth", buttons="engrave", center=(11.5, 8), eject_center=(11, 8), indicators=("eq", "pl")),
-        "joc_nightfly": dict(up="smooth", buttons="engrave", center=(11.5, 12.5), eject_center=(10, 8), indicators=("eq", "pl", "shuf", "rep")),
+        "joc_nightfly": dict(up="smooth", buttons="badge", centers={"prev": (12, 12), "play": (13, 12.5), "pause": (13.5, 12.5), "stop": (15, 10.5), "next": (14.5, 10), "eject": (11, 6)}, indicators=("eq", "pl", "shuf", "rep")),
         "wskin01": dict(up="smooth", buttons="engrave", center=(13, 8.5), eject=None, indicators=("eq", "pl", "shuf", "rep")),
     },
     2: {
@@ -42,11 +42,11 @@ TANDAS = {
         "v2_technics_white_resting_by_johnnyg0": dict(up="smooth", buttons="badge", center=(11.5, 9), eject_center=(11, 8), indicators=ALL),
     },
     4: {
-        "Bionica_v2_classic_green": dict(up="smooth", buttons="engrave", center=(11.5, 4.5), eject_center=(11, 4), small=True, indicators=ALL),
+        "Bionica_v2_classic_green": dict(up="smooth", buttons="badge", centers={"prev": (11, 4.5), "play": (11, 4.5), "pause": (11, 4.5), "stop": (11, 12), "next": (11, 4.5), "eject": (11.5, 13)}, indicators=ALL),
         "Hitman47": dict(up="smooth", buttons="engrave", center=(11.5, 9), eject_center=(11, 8)),
         "Unreal_Skin_Of_The_Same_Game": dict(up="smooth", buttons="engrave", center=(11.5, 9), eject_center=(11, 8), indicators=("eq",)),
         "Windows_XP": dict(up="smooth", buttons="engrave", center=(11.5, 9), eject_center=(11, 8), indicators=("shuf", "rep")),
-        "intolerant3D & loiden - remake": dict(up="smooth", buttons="engrave", center=(11.5, 9), eject_center=(11, 8), indicators=ALL),
+        "intolerant3D & loiden - remake": dict(up="smooth", buttons="engrave", center=(11.5, 9), eject_center=(11, 8), indicators=ALL, text_contrast=0.6, letters=True),
     },
 }
 

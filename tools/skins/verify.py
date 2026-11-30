@@ -2,7 +2,7 @@
 import sys
 import zipfile
 
-ALLOWED = {"cbuttons.bmp", "shufrep.bmp", "text.bmp"}
+ALLOWED = {"cbuttons.bmp", "shufrep.bmp", "text.bmp", "numbers.bmp", "nums_ex.bmp"}
 HD_NEEDED = {"main", "cbuttons", "shufrep", "titlebar", "posbar", "volume", "playpaus", "monoster", "text"}
 
 
