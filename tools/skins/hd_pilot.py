@@ -249,13 +249,14 @@ FONT_COL = {"m": 12, "w": 22, "h": 7}
 
 def fix_letters(text_bmp, letters=("m", "w")):
     """Redibuja letras que en la fuente del skin se confunden con otras (p. ej. M idéntica a H)."""
+    from collections import Counter
     img = text_bmp.copy()
     px = img.load()
     hx = FONT_COL["h"] * 5
     cells = [px[hx + dx, dy] for dx in range(5) for dy in range(6)]
-    ink = max(cells, key=lum)
-    paper = min(cells, key=lum)
-    top_blank = all(lum(px[hx + dx, 0]) < lum(ink) * 0.5 for dx in range(5))
+    paper = Counter(cells).most_common(1)[0][0]
+    ink = max(cells, key=lambda c: sum(abs(c[i] - paper[i]) for i in range(3)))
+    top_blank = all(px[hx + dx, 0] == paper for dx in range(5))
     for ch in letters:
         pat = LETTER_FIX[ch][1:] if top_blank else LETTER_FIX[ch]
         x0, y0 = FONT_COL[ch] * 5, 1 if top_blank else 0
@@ -263,6 +264,13 @@ def fix_letters(text_bmp, letters=("m", "w")):
             for dx, c in enumerate(row):
                 px[x0 + dx, y0 + dy] = ink if c == "#" else paper
     return img
+
+
+def letters_ambiguous(text_bmp):
+    """True si la M de la fuente es idéntica a la H (como en algunos skins)."""
+    px = text_bmp.load()
+    m, h = FONT_COL["m"] * 5, FONT_COL["h"] * 5
+    return all(px[m + dx, dy] == px[h + dx, dy] for dx in range(5) for dy in range(6))
 
 
 def hd_sony(sk, e):
