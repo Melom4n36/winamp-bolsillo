@@ -52,8 +52,18 @@ class MainWindowView(context: Context) : View(context) {
     var plOn = false
     var showRemaining = false
 
-    private val off = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
-    private val oc = Canvas(off)
+    // Lienzo de trabajo a la escala del skin (1 = original, 4 = capa HD)
+    private var k = 1
+    private var off = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+    private var oc = Canvas(off)
+    private val smooth = Paint().apply { isFilterBitmap = true; isAntiAlias = false; isDither = false }
+
+    private fun ensureCanvas(scale: Int) {
+        if (scale == k && off.width == W * scale) return
+        k = scale
+        off = Bitmap.createBitmap(W * k, H * k, Bitmap.Config.ARGB_8888)
+        oc = Canvas(off)
+    }
     private val barPaint = Paint()
     /** Un solo redibujado pendiente a la vez (antes se acumulaban cadenas y el gasto crecía con el tiempo). */
     private val redraw = Runnable { invalidate() }
@@ -90,31 +100,36 @@ class MainWindowView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val s = skin ?: return
+        ensureCanvas(s.scale)
         drawWindow(s)
+        s.overlay?.let { if (k > 1) { src.set(0, 0, it.width, it.height); dst.set(0, 0, W * k, H * k); oc.drawBitmap(it, src, dst, pixel) } }
         full.set(0, 0, width, height)
-        canvas.drawBitmap(off, null, full, pixel)
+        // Original: píxel nítido. HD: suavizado al ajustar al ancho de la pantalla.
+        canvas.drawBitmap(off, null, full, if (k > 1) smooth else pixel)
         // Máximo 30 redibujos por segundo, y solo mientras algo se mueve
         removeCallbacks(redraw)
         if (playState == 1 || pressed != null || bars.any { it > 0.01f }) postDelayed(redraw, 33)
     }
 
-    private fun blit(b: Bitmap?, sx: Int, sy: Int, w: Int, h: Int, dx: Int, dy: Int) {
-        if (b == null || sx + w > b.width || sy + h > b.height) return
-        src.set(sx, sy, sx + w, sy + h); dst.set(dx, dy, dx + w, dy + h)
-        oc.drawBitmap(b, src, dst, pixel)
+    private fun blit(b: Skin.Src?, sx: Int, sy: Int, w: Int, h: Int, dx: Int, dy: Int) {
+        if (b == null) return
+        val f = b.f
+        if ((sx + w) * f > b.bmp.width || (sy + h) * f > b.bmp.height) return
+        src.set(sx * f, sy * f, (sx + w) * f, (sy + h) * f); dst.set(dx * k, dy * k, (dx + w) * k, (dy + h) * k)
+        oc.drawBitmap(b.bmp, src, dst, pixel)
     }
 
     private fun drawWindow(s: Skin) {
-        blit(s.bmp("main.bmp"), 0, 0, W, H, 0, 0)
-        blit(s.bmp("titlebar.bmp"), 27, 0, 275, 14, 0, 0)
+        blit(s.src("main.bmp", k), 0, 0, W, H, 0, 0)
+        blit(s.src("titlebar.bmp", k), 27, 0, 275, 14, 0, 0)
 
         // Botones de transporte (fila de abajo del CBUTTONS = presionados)
-        val cb = s.bmp("cbuttons.bmp")
+        val cb = s.src("cbuttons.bmp", k)
         BUTTONS.forEach { (id, sx, w, dx) -> blit(cb, sx, if (pressed == id) 18 else 0, w, 18, dx, 88) }
         blit(cb, 114, if (pressed == "eject") 16 else 0, 22, 16, 136, 89)
 
         // Indicador de estado
-        val pp = s.bmp("playpaus.bmp")
+        val pp = s.src("playpaus.bmp", k)
         when (playState) {
             1 -> { blit(pp, 0, 0, 9, 9, 26, 28); blit(pp, 39, 0, 3, 9, 24, 28) }
             2 -> blit(pp, 9, 0, 9, 9, 26, 28)
@@ -138,30 +153,30 @@ class MainWindowView(context: Context) : View(context) {
         if (khz > 0) drawText(s, khz.toString().padStart(2).takeLast(2), 156, 43, 10)
 
         // Mono / estéreo
-        val ms = s.bmp("monoster.bmp")
+        val ms = s.src("monoster.bmp", k)
         val active = playState != 0
         blit(ms, 29, if (active && !stereo) 0 else 12, 27, 12, 212, 41)
         blit(ms, 0, if (active && stereo) 0 else 12, 29, 12, 239, 41)
 
         // Volumen (28 fondos apilados de 15 px) y su perilla
-        val vol = s.bmp("volume.bmp")
+        val vol = s.src("volume.bmp", k)
         val v = if (dragVol >= 0) dragVol else volume
         blit(vol, 0, (v * 27).roundToInt() * 15, 68, 13, 107, 57)
         blit(vol, if (pressed == "volume") 0 else 15, 422, 14, 11, 107 + (v * 51).roundToInt(), 58)
 
         // Balance (-1 izquierda … 1 derecha); el fondo se colorea según qué tan descentrado está
-        val bal = s.bmp("balance.bmp") ?: vol
+        val bal = s.src("balance.bmp", k) ?: vol
         val b = if (dragBal > -2f) dragBal else balance
         blit(bal, 9, (kotlin.math.abs(b) * 27).roundToInt() * 15, 38, 13, 177, 57)
         blit(bal, if (pressed == "balance") 0 else 15, 422, 14, 11, 177 + ((b + 1f) / 2f * 24).roundToInt(), 58)
 
         // EQ / PL
-        val sr = s.bmp("shufrep.bmp")
+        val sr = s.src("shufrep.bmp", k)
         blit(sr, if (pressed == "eq") 46 else 0, if (eqOn) 73 else 61, 23, 12, 219, 58)
         blit(sr, if (pressed == "pl") 69 else 23, if (plOn) 73 else 61, 23, 12, 242, 58)
 
         // Barra de posición
-        val pb = s.bmp("posbar.bmp")
+        val pb = s.src("posbar.bmp", k)
         blit(pb, 0, 0, 248, 10, 16, 72)
         if (durationMs > 0) {
             val f = if (dragPos >= 0) dragPos else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
@@ -175,7 +190,7 @@ class MainWindowView(context: Context) : View(context) {
 
     private fun drawTime(s: Skin) {
         val ex = s.has("nums_ex.bmp")
-        val nums = if (ex) s.bmp("nums_ex.bmp") else s.bmp("numbers.bmp")
+        val nums = if (ex) s.src("nums_ex.bmp", k) else s.src("numbers.bmp", k)
         var ms = positionMs
         if (showRemaining && durationMs > 0) ms = (durationMs - positionMs).coerceAtLeast(0)
         if (playState == 0) ms = 0
@@ -190,7 +205,7 @@ class MainWindowView(context: Context) : View(context) {
     }
 
     private fun drawText(s: Skin, str: String, x0: Int, y: Int, maxW: Int) {
-        val t = s.bmp("text.bmp")
+        val t = s.src("text.bmp", k)
         var x = x0
         for (ch in str.lowercase()) {
             if (x + 5 > x0 + maxW) break
@@ -215,13 +230,13 @@ class MainWindowView(context: Context) : View(context) {
             val x = 24 + b * 4
             for (row in 16 - h until 16) {
                 p.color = c[(2 + row).coerceAtMost(17)]
-                oc.drawRect(x.toFloat(), (43 + row).toFloat(), (x + 3).toFloat(), (44 + row).toFloat(), p)
+                oc.drawRect((x * k).toFloat(), ((43 + row) * k).toFloat(), ((x + 3) * k).toFloat(), ((44 + row) * k).toFloat(), p)
             }
             peaks[b] = if (bars[b] >= peaks[b]) bars[b] else max(0f, peaks[b] - 0.02f)
             val py = 43 + 16 - (peaks[b] * 16).roundToInt().coerceIn(1, 16)
             if (peaks[b] > 0.02f) {
                 p.color = c[23]
-                oc.drawRect(x.toFloat(), py.toFloat(), (x + 3).toFloat(), (py + 1).toFloat(), p)
+                oc.drawRect((x * k).toFloat(), (py * k).toFloat(), ((x + 3) * k).toFloat(), ((py + 1) * k).toFloat(), p)
             }
         }
     }

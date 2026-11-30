@@ -26,9 +26,18 @@ class EqWindowView(context: Context) : View(context) {
     var skin: Skin? = null
         set(v) { field = v; invalidate() }
 
-    private val off = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
-    private val oc = Canvas(off)
+    private var k = 1
+    private var off = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+    private var oc = Canvas(off)
     private val pixel = Paint().apply { isFilterBitmap = false; isAntiAlias = false }
+    private val smooth = Paint().apply { isFilterBitmap = true; isAntiAlias = false }
+
+    private fun ensureCanvas(scale: Int) {
+        if (scale == k && off.width == W * scale) return
+        k = scale
+        off = Bitmap.createBitmap(W * k, H * k, Bitmap.Config.ARGB_8888)
+        oc = Canvas(off)
+    }
     private val line = Paint()
     private val src = Rect()
     private val dst = Rect()
@@ -41,16 +50,18 @@ class EqWindowView(context: Context) : View(context) {
         setMeasuredDimension(w, (w * H.toFloat() / W).roundToInt())
     }
 
-    private fun blit(b: Bitmap?, sx: Int, sy: Int, w: Int, h: Int, dx: Int, dy: Int) {
-        if (b == null || sx + w > b.width || sy + h > b.height) return
-        src.set(sx, sy, sx + w, sy + h); dst.set(dx, dy, dx + w, dy + h)
-        oc.drawBitmap(b, src, dst, pixel)
+    private fun blit(b: Skin.Src?, sx: Int, sy: Int, w: Int, h: Int, dx: Int, dy: Int) {
+        if (b == null) return
+        val f = b.f
+        if ((sx + w) * f > b.bmp.width || (sy + h) * f > b.bmp.height) return
+        src.set(sx * f, sy * f, (sx + w) * f, (sy + h) * f); dst.set(dx * k, dy * k, (dx + w) * k, (dy + h) * k)
+        oc.drawBitmap(b.bmp, src, dst, pixel)
     }
 
     /** dB (-12..12) → valor de Winamp (0..100, 100 = arriba). */
     private fun dbToValue(db: Float) = ((db / EqSettings.MAX_DB) * 50f + 50f).coerceIn(0f, 100f)
 
-    private fun drawSlider(eq: Bitmap?, value: Float, x: Int, selected: Boolean) {
+    private fun drawSlider(eq: Skin.Src?, value: Float, x: Int, selected: Boolean) {
         val n = (value / 100f * 27).roundToInt().coerceIn(0, 27)
         blit(eq, 13 + (n % 14) * 15, 164 + (n / 14) * 65, 14, 63, x, 38)
         val thumbY = 38 + ((1f - value / 100f) * (62 - 11)).roundToInt()
@@ -59,7 +70,8 @@ class EqWindowView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val s = skin ?: return
-        val eq = s.bmp("eqmain.bmp")
+        ensureCanvas(s.eqScale)
+        val eq = s.src("eqmain.bmp", k)
         blit(eq, 0, 0, W, H, 0, 0)
         blit(eq, 0, 134, 275, 14, 0, 0)
         // ON
@@ -80,12 +92,16 @@ class EqWindowView(context: Context) : View(context) {
         for (i in 0 until 10) drawSlider(eq, dbToValue(EqSettings.gainsDb[i]), 78 + i * 18, dragBand == i)
 
         full.set(0, 0, width, height)
-        canvas.drawBitmap(off, null, full, pixel)
+        canvas.drawBitmap(off, null, full, if (k > 1) smooth else pixel)
     }
 
-    private fun drawCurve(eq: Bitmap?) {
+    private fun drawCurve(eq: Skin.Src?) {
         val colors = IntArray(19)
-        for (y in 0 until 19) colors[y] = if (eq != null && 115 < eq.width && 294 + y < eq.height) eq.getPixel(115, 294 + y) else 0xFF00FF00.toInt()
+        for (y in 0 until 19) {
+            val f = eq?.f ?: 1
+            colors[y] = if (eq != null && 115 * f < eq.bmp.width && (294 + y) * f < eq.bmp.height)
+                eq.bmp.getPixel(115 * f + f / 2, (294 + y) * f + f / 2) else 0xFF00FF00.toInt()
+        }
         var prevY = -1
         for (px in 0 until 113) {
             // Interpolación lineal entre las 10 bandas, repartidas a lo ancho de la gráfica
@@ -98,7 +114,7 @@ class EqWindowView(context: Context) : View(context) {
             val y1 = if (prevY < 0) y else maxOf(y, prevY)
             for (yy in y0..y1) {
                 line.color = colors[yy]
-                oc.drawRect((86 + px).toFloat(), (17 + yy).toFloat(), (87 + px).toFloat(), (18 + yy).toFloat(), line)
+                oc.drawRect(((86 + px) * k).toFloat(), ((17 + yy) * k).toFloat(), ((87 + px) * k).toFloat(), ((18 + yy) * k).toFloat(), line)
             }
             prevY = y
         }
