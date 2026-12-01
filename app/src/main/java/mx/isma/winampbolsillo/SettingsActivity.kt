@@ -85,6 +85,12 @@ class SettingsActivity : ComponentActivity() {
             val f = CrashLog.pending(this).firstOrNull()
             CrashLog.share(this, f?.readText() ?: CrashLog.snapshot(this))
         }
+        if (n > 0) row("🗑  Borrar reportes ya revisados", "Para que el contador solo muestre cierres nuevos.") {
+            android.app.AlertDialog.Builder(this).setTitle("Borrar ${n} reporte(s)")
+                .setMessage("Solo bórralos si ya me los compartiste o eran pruebas.")
+                .setPositiveButton("Borrar") { _, _ -> CrashLog.clear(this); recreate() }
+                .setNegativeButton("Cancelar", null).show()
+        }
         meterRow()
         col.addView(K.section(this, "LABORATORIO DE ALTA"))
         col.addView(K.hint(this, "Para que Alta gaste menos sin que se note: bloquea un preset que te guste (candado), cambia una opción a la vez " +

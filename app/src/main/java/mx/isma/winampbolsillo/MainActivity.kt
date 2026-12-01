@@ -344,7 +344,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         CaptureService.instance?.setPaused(false)
-        fgSince = android.os.SystemClock.elapsedRealtime()
         super.onStart()
         AudioTap.enabled = true
         viz.active = plPanel.visibility != View.VISIBLE && prefs.getBoolean("showViz", true)
@@ -353,6 +352,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        fgSince = android.os.SystemClock.elapsedRealtime()
         applySettings()
         viz.onResume()
     }
@@ -383,7 +383,9 @@ class MainActivity : ComponentActivity() {
         refreshToggles()
         updatePlayState()
     }
-    override fun onPause() { viz.onPause(); super.onPause() }
+    // El tiempo a la vista se suma en onPause: corre ANTES de que Ajustes se abra y lea el medidor
+    // (onStop llega después, y por eso Ajustes mostraba 0 minutos).
+    override fun onPause() { meterAddForeground(); viz.onPause(); super.onPause() }
 
     // ---------- Ahorro automático ----------
     private fun chosenQuality() = runCatching { VisualizerView.Quality.valueOf(prefs.getString("quality", "NORMAL")!!) }
@@ -461,7 +463,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         CaptureService.instance?.setPaused(true)
-        meterAddForeground()
         viz.active = false
         AudioTap.enabled = false
         ui.removeCallbacks(ticker)
