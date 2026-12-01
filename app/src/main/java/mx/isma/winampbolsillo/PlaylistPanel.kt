@@ -68,7 +68,9 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
             val color = if (cur) colors.current else colors.normal
             row.setBackgroundColor(if (position == selected) colors.selectedBg else colors.normalBg)
             (row.getChildAt(0) as TextView).apply {
-                text = "${position + 1}. ${TrackInfo.label(context, uri)}"
+                val bad = FailedTracks.has(context, uri)
+                text = (if (bad) "⚠ " else "") + "${position + 1}. ${TrackInfo.label(context, uri)}"
+                alpha = if (bad) 0.5f else 1f
                 setTextColor(color)
                 typeface = if (cur) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }

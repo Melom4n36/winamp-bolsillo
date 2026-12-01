@@ -64,7 +64,7 @@ object PlaylistStore {
     private fun safe(name: String) = name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60)
 
     fun names(context: Context): List<String> =
-        dir(context).listFiles { f -> f.name.endsWith(".json") && f.name != CURRENT }.orEmpty()
+        dir(context).listFiles { f -> f.name.endsWith(".json") && !f.name.startsWith("_") }.orEmpty()
             .map { it.name.removeSuffix(".json") }.sortedBy { it.lowercase() }
 
     fun save(context: Context, name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0) {

@@ -39,6 +39,21 @@ object Permisos {
         return Reporte(granted.size, trees.size, granted.size - trees.size, canciones, sin, afectadas)
     }
 
+    /** Suelta los permisos de archivos sueltos que ya no aparecen en ninguna lista. */
+    fun liberarSobrantes(context: Context): Int {
+        val usados = HashSet<String>()
+        for (n in PlaylistStore.names(context) + PlaylistStore.CURRENT) PlaylistStore.load(context, n)?.uris?.let { usados.addAll(it) }
+        var n = 0
+        for (p in context.contentResolver.persistedUriPermissions) {
+            if (p.uri.pathSegments.firstOrNull() == "tree") continue
+            if (p.uri.toString() !in usados) {
+                runCatching { context.contentResolver.releasePersistableUriPermission(p.uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                n++
+            }
+        }
+        return n
+    }
+
     fun texto(r: Reporte): String = buildString {
         append("Permisos guardados: ${r.total} de ${MAX} (${r.carpetas} carpetas, ${r.sueltos} archivos sueltos).\n")
         append("Canciones en tus listas: ${r.canciones}; sin permiso guardado: ${r.sinAcceso}.")

@@ -63,10 +63,15 @@ class MainWindowView(context: Context) : View(context) {
         k = scale
         off = Bitmap.createBitmap(W * k, H * k, Bitmap.Config.ARGB_8888)
         oc = Canvas(off)
+        needFull = true
     }
+
+    /** Redibujo ligero desde el reloj de la pantalla: solo lo que se mueve (si nada más cambió). */
+    fun tick() { isRedrawTick = true; invalidate(); isRedrawTick = false }
     private val barPaint = Paint()
     /** Un solo redibujado pendiente a la vez (antes se acumulaban cadenas y el gasto crecía con el tiempo). */
-    private val redraw = Runnable { invalidate() }
+    // El redibujo periódico no fuerza el repintado completo; cualquier otro invalidate() sí.
+    private val redraw = Runnable { isRedrawTick = true; invalidate(); isRedrawTick = false }
     private val pixel = Paint().apply { isFilterBitmap = false; isAntiAlias = false; isDither = false }
     private val src = Rect()
     private val dst = Rect()
@@ -98,17 +103,79 @@ class MainWindowView(context: Context) : View(context) {
         setMeasuredDimension(w, (w * H.toFloat() / W).roundToInt())
     }
 
+    // Firma de todo lo que casi no cambia (botones, indicadores, volumen…). Si es igual a la del cuadro
+    // anterior, solo se repintan las zonas que se mueven solas: espectro, tiempo, título y posición.
+    // Así, con un skin HD, cada cuadro mueve unos cuantos miles de píxeles en vez de 500 mil.
+    private var lastSig = ""
+    private var lastSkin: Skin? = null
+
+    private fun staticSig(): String =
+        "$pressed|$playState|$volume|$balance|$shuffle|$repeat|$kbps|$khz|$stereo|$eqOn|$plOn|$showRemaining|$dragVol|$dragBal|${dragPos >= 0}|$width"
+
     override fun onDraw(canvas: Canvas) {
         val s = skin ?: return
         ensureCanvas(s.scale)
-        drawWindow(s)
-        s.overlay?.let { if (k > 1) { src.set(0, 0, it.width, it.height); dst.set(0, 0, W * k, H * k); oc.drawBitmap(it, src, dst, pixel) } }
+        val sig = staticSig()
+        if (s !== lastSkin || sig != lastSig || needFull) {
+            drawWindow(s)
+            drawOverlay(s, 0, 0, W, H)
+            lastSkin = s; lastSig = sig; needFull = false
+        } else {
+            drawMoving(s)
+        }
         full.set(0, 0, width, height)
         // Original: píxel nítido. HD: suavizado al ajustar al ancho de la pantalla.
         canvas.drawBitmap(off, null, full, if (k > 1) smooth else pixel)
         // Máximo 30 redibujos por segundo, y solo mientras algo se mueve
         removeCallbacks(redraw)
         if (playState == 1 || pressed != null || bars.any { it > 0.01f }) postDelayed(redraw, 33)
+    }
+
+    private var needFull = true
+
+    override fun invalidate() { needFull = needFull || !isRedrawTick; super.invalidate() }
+    private var isRedrawTick = false
+
+    private fun drawOverlay(s: Skin, x: Int, y: Int, w: Int, h: Int) {
+        val o = s.overlay ?: return
+        if (k == 1) return
+        val f = o.width / W
+        src.set(x * f, y * f, (x + w) * f, (y + h) * f); dst.set(x * k, y * k, (x + w) * k, (y + h) * k)
+        oc.drawBitmap(o, src, dst, pixel)
+    }
+
+    /** Repinta una zona con el fondo del skin (main.bmp), lista para dibujar encima. */
+    private fun restore(s: Skin, x: Int, y: Int, w: Int, h: Int) = blit(s.src("main.bmp", k), x, y, w, h, x, y)
+
+    /** Solo lo que se mueve sin que nadie toque nada. */
+    private fun drawMoving(s: Skin) {
+        restore(s, 24, 43, 76, 16); drawSpectrum(s); drawOverlay(s, 24, 43, 76, 16)
+        restore(s, 36, 26, 66, 13); drawTimeAndBlink(s); drawOverlay(s, 36, 26, 66, 13)
+        restore(s, 111, 27, 154, 6); drawMarquee(s); drawOverlay(s, 111, 27, 154, 6)
+        drawPosbar(s); drawOverlay(s, 16, 72, 248, 10)
+    }
+
+    private fun drawTimeAndBlink(s: Skin) {
+        val blinkOff = playState == 2 && (System.currentTimeMillis() / 500) % 2 == 0L
+        if (!blinkOff) drawTime(s)
+    }
+
+    private fun drawMarquee(s: Skin) {
+        val now = System.currentTimeMillis()
+        val text = "$title  ***  "
+        val fits = title.length * 5 <= 154
+        if (!fits && now - lastScroll > 200) { scroll = (scroll + 1) % text.length; lastScroll = now }
+        val shown = if (fits) title else text.substring(scroll) + text.substring(0, scroll)
+        drawText(s, shown, 111, 27, 154)
+    }
+
+    private fun drawPosbar(s: Skin) {
+        val pb = s.src("posbar.bmp", k)
+        blit(pb, 0, 0, 248, 10, 16, 72)
+        if (durationMs > 0) {
+            val f = if (dragPos >= 0) dragPos else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+            blit(pb, if (pressed == "pos") 278 else 248, 0, 29, 10, 16 + (f * (248 - 29)).roundToInt(), 72)
+        }
     }
 
     private fun blit(b: Skin.Src?, sx: Int, sy: Int, w: Int, h: Int, dx: Int, dy: Int) {
@@ -137,18 +204,12 @@ class MainWindowView(context: Context) : View(context) {
         }
 
         // Tiempo (en pausa parpadea, como el original)
-        val blinkOff = playState == 2 && (System.currentTimeMillis() / 500) % 2 == 0L
-        if (!blinkOff) drawTime(s)
+        drawTimeAndBlink(s)
 
         drawSpectrum(s)
 
         // Marquesina, kbps, kHz
-        val now = System.currentTimeMillis()
-        val text = "$title  ***  "
-        val fits = title.length * 5 <= 154
-        if (!fits && now - lastScroll > 200) { scroll = (scroll + 1) % text.length; lastScroll = now }
-        val shown = if (fits) title else text.substring(scroll) + text.substring(0, scroll)
-        drawText(s, shown, 111, 27, 154)
+        drawMarquee(s)
         if (kbps > 0) drawText(s, kbps.toString().padStart(3).takeLast(3), 111, 43, 15)
         if (khz > 0) drawText(s, khz.toString().padStart(2).takeLast(2), 156, 43, 10)
 
@@ -176,12 +237,7 @@ class MainWindowView(context: Context) : View(context) {
         blit(sr, if (pressed == "pl") 69 else 23, if (plOn) 73 else 61, 23, 12, 242, 58)
 
         // Barra de posición
-        val pb = s.src("posbar.bmp", k)
-        blit(pb, 0, 0, 248, 10, 16, 72)
-        if (durationMs > 0) {
-            val f = if (dragPos >= 0) dragPos else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
-            blit(pb, if (pressed == "pos") 278 else 248, 0, 29, 10, 16 + (f * (248 - 29)).roundToInt(), 72)
-        }
+        drawPosbar(s)
 
         // Shuffle / Repeat
         blit(sr, 28, (if (shuffle) 30 else 0) + (if (pressed == "shuffle") 15 else 0), 47, 15, 164, 89)

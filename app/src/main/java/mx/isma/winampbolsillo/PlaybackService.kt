@@ -9,7 +9,13 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -78,6 +84,13 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         SleepTimer.attach(player)
+        exo = player
+        player.addListener(queueAndErrors)
+        // La lista en curso vive aquí: se recupera al crear el servicio, en pausa y donde se quedó
+        QueueStore.load(this)?.takeIf { it.uris.isNotEmpty() }?.let { l ->
+            player.setMediaItems(l.uris.map { itemFor(it) }, l.index, l.positionMs)
+            player.prepare()
+        }
 
         val openApp = PendingIntent.getActivity(
             this, 0,
@@ -101,6 +114,17 @@ class PlaybackService : MediaSessionService() {
                     }.toMutableList()
                     return Futures.immediateFuture(resolved)
                 }
+
+                // Los controles de música del sistema pueden reanudar Kosmofonic aunque la app no esté abierta
+                // (por ejemplo, después de reiniciar el celular).
+                override fun onPlaybackResumption(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                    val l = QueueStore.load(this@PlaybackService)
+                    if (l == null || l.uris.isEmpty()) return Futures.immediateFailedFuture(UnsupportedOperationException("Sin lista"))
+                    return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(l.uris.map { itemFor(it) }, l.index, l.positionMs))
+                }
             })
             .build()
     }
@@ -120,8 +144,7 @@ class PlaybackService : MediaSessionService() {
             SleepTimer.detach()
             if (player != null && player.mediaItemCount > 0) runCatching {
                 // Guardar dónde se quedó (la música pudo seguir avanzando con la app en segundo plano)
-                PlaylistStore.save(this, PlaylistStore.CURRENT, List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId },
-                    player.currentMediaItemIndex.coerceAtLeast(0), player.currentPosition.coerceAtLeast(0))
+                QueueStore.savePosition(this, uris(), player.currentMediaItemIndex.coerceAtLeast(0), player.currentPosition.coerceAtLeast(0))
             }
             // Soltar la sesión quita la notificación aunque el sistema siga conectado al servicio
             session?.run { this.player.release(); release() }
@@ -130,7 +153,84 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    // ---------- Lista en curso y errores de reproducción ----------
+    private var exo: ExoPlayer? = null
+    private val h = Handler(Looper.getMainLooper())
+    private var failStreak = 0
+
+    private fun uris(): List<String> {
+        val p = exo ?: return emptyList()
+        return List(p.mediaItemCount) { p.getMediaItemAt(it).mediaId }
+    }
+
+    private fun savePos() {
+        val p = exo ?: return
+        if (p.mediaItemCount == 0) return
+        QueueStore.savePosition(this, uris(), p.currentMediaItemIndex.coerceAtLeast(0), p.currentPosition.coerceAtLeast(0))
+    }
+
+    private val posTicker = object : Runnable {
+        override fun run() { savePos(); h.postDelayed(this, 5000) }
+    }
+
+    private fun toast(msg: String) = Toast.makeText(applicationContext, msg, Toast.LENGTH_LONG).show()
+
+    private val queueAndErrors = object : Player.Listener {
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+            val p = exo ?: return
+            QueueStore.saveContent(this@PlaybackService, uris(), p.currentMediaItemIndex.coerceAtLeast(0), p.currentPosition.coerceAtLeast(0))
+        }
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = savePos()
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            h.removeCallbacks(posTicker)
+            if (isPlaying) {
+                failStreak = 0
+                exo?.currentMediaItem?.mediaId?.let { FailedTracks.remove(this@PlaybackService, it) }
+                h.postDelayed(posTicker, 5000)
+            } else savePos()
+        }
+        override fun onPlayerError(error: PlaybackException) {
+            val p = exo ?: return
+            val id = p.currentMediaItem?.mediaId
+            val name = id?.let { nameFromUri(it) } ?: "Canción"
+            val code = error.errorCode
+            val kind = when {
+                code == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND || code == PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "no disponible"
+                code in 3000..3999 || code in 4000..4999 -> "formato no compatible"
+                else -> "error"
+            }
+            id?.let { FailedTracks.add(this@PlaybackService, it) }
+            failStreak++
+            val access = kind == "no disponible"
+            if (failStreak >= 3 || !p.hasNextMediaItem()) {
+                // Freno: tres seguidas o fin de la lista. Una carpeta movida no provoca un ciclo infinito.
+                if (access) getSharedPreferences("winamp", MODE_PRIVATE).edit().putBoolean("needReconnect", true).apply()
+                toast(if (access && failStreak >= 3)
+                    "Kosmofonic no puede abrir tus canciones (perdió el acceso o se movieron). Abre la app para reconectar tu carpeta de música."
+                else "No se pudo abrir \"$name\" ($kind).")
+                failStreak = 0
+            } else {
+                toast("Saltada: \"$name\" ($kind)")
+                p.seekToNextMediaItem(); p.prepare(); p.play()
+            }
+        }
+    }
+
+    private fun nameFromUri(uri: String): String =
+        Uri.decode(Uri.parse(uri).lastPathSegment ?: uri).substringAfterLast('/').substringAfterLast(':').substringBeforeLast('.')
+
+    private fun itemFor(uri: String): MediaItem {
+        val u = Uri.parse(uri)
+        return MediaItem.Builder().setMediaId(uri).setUri(u)
+            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(u)
+                .setExtras(Bundle().apply { putString(EXTRA_NAME, nameFromUri(uri)) }).build())
+            .build()
+    }
+
     override fun onDestroy() {
+        h.removeCallbacks(posTicker)
+        savePos()
         SleepTimer.detach()
         session?.run {
             player.release()

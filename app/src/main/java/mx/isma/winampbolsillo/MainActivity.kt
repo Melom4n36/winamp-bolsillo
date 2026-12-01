@@ -109,7 +109,11 @@ class MainActivity : ComponentActivity() {
         toast("Buscando canciones…")
         Thread {
             val found = ArrayList<Pair<Uri, String>>()
-            DocumentFile.fromTreeUri(this, tree)?.let { walk(it, found) }
+            runCatching { FolderScanner.files(this, tree) }.getOrDefault(emptyList()).forEach { e ->
+                // .wma: Android no lo decodifica, así que no se agrega
+                val wma = e.name.endsWith(".wma", true) || e.mime == "audio/x-ms-wma"
+                if (!wma && (e.mime.startsWith("audio/") || AUDIO_EXT.containsMatchIn(e.name))) found.add(e.uri to e.name)
+            }
             found.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.second })
             runOnUiThread {
                 if (found.isEmpty()) toast("No encontré audio en esa carpeta") else setQueue(found, appendNext)
@@ -497,6 +501,7 @@ class MainActivity : ComponentActivity() {
             if (pendingQueue == null && c.mediaItemCount == 0) restoreQueue(c)
             pendingQueue?.let { pendingQueue = null; setQueue(it) }
             plPanel.refresh()
+            checkMusicAccess()
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -510,6 +515,7 @@ class MainActivity : ComponentActivity() {
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
             plPanel.refresh(); saveQueue(force = true)
         }
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) { plPanel.refresh() }
     }
 
     private val ticker = object : Runnable {
@@ -533,7 +539,7 @@ class MainActivity : ComponentActivity() {
                 mainWin.volume = c.volume
                 mainWin.khz = AudioTap.sampleRate / 1000
                 mainWin.stereo = AudioTap.channels >= 2
-                mainWin.invalidate()
+                mainWin.tick()
             }
             // La captura de otra app puede detenerse desde su notificación
             if (CaptureService.active != lastCapture) {
@@ -688,7 +694,7 @@ class MainActivity : ComponentActivity() {
                             "Para que tus listas vuelvan a sonar, elige la carpeta donde está tu música " +
                             "(por ejemplo \"Download\" o \"Music\"). Kosmofonic buscará cada canción por su nombre.")
                         .setPositiveButton("Elegir carpeta") { _, _ -> reconnectMusic.launch(null) }
-                        .setNegativeButton("Ahora no") { _, _ -> recreate() }
+                        .setNegativeButton("Ahora no") { _, _ -> controller?.let { restoreQueue(it) }; recreate() }
                         .setCancelable(false)
                         .show()
                 }.onFailure { toast("No pude leer ese respaldo: ${it.message}") }
@@ -697,7 +703,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val reconnectMusic = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree == null) { recreate(); return@registerForActivityResult }
+        if (tree == null) return@registerForActivityResult
         keepPermission(tree)
         toast("Buscando tus canciones…")
         Thread {
@@ -705,8 +711,11 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (r == null) toast("No pude revisar esa carpeta")
                 else toast("Reconectadas ${r.fixed} canciones" + if (r.missing > 0) "; ${r.missing} no se encontraron" else "")
-                controller?.let { c -> if (c.mediaItemCount > 0) { c.stop(); c.clearMediaItems() } }
-                recreate()
+                prefs.edit().putBoolean("needReconnect", false).apply()
+                FailedTracks.clear(this)
+                // La lista reparada se carga directo en el reproductor; el servicio la guarda solo.
+                controller?.let { restoreQueue(it) }
+                plPanel.refresh()
             }
         }.start()
     }
@@ -827,16 +836,12 @@ class MainActivity : ComponentActivity() {
         return List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }
     }
 
-    private fun saveQueue(force: Boolean = false) {
-        val c = controller ?: return
-        val now = System.currentTimeMillis()
-        if (!force && now - lastSave < 5000) return
-        lastSave = now
-        PlaylistStore.save(this, PlaylistStore.CURRENT, currentUris(), c.currentMediaItemIndex.coerceAtLeast(0), c.currentPosition.coerceAtLeast(0))
-    }
+    /** La lista en curso ahora la guarda el servicio de reproducción (QueueStore); la pantalla ya no escribe. */
+    @Suppress("UNUSED_PARAMETER")
+    private fun saveQueue(force: Boolean = false) = Unit
 
     private fun restoreQueue(c: MediaController) {
-        val l = PlaylistStore.load(this, PlaylistStore.CURRENT) ?: return
+        val l = QueueStore.load(this) ?: return
         if (l.uris.isEmpty()) return
         c.setMediaItems(l.uris.map { itemFor(it) }, l.index.coerceIn(0, l.uris.size - 1), l.positionMs)
         c.prepare()
@@ -967,16 +972,13 @@ class MainActivity : ComponentActivity() {
     private fun setupGestures() {
         val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
-            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                val x = e.x / viz.width
-                when {
-                    x > 0.7f -> viz.next()
-                    x < 0.3f -> viz.previous()
-                    else -> onCenterTap()
-                }
-                return true
-            }
-            override fun onDoubleTap(e: MotionEvent): Boolean { onCenterTap(); return true }
+            // Lados: responden al levantar el dedo, sin esperar a ver si es doble toque.
+            // Un doble toque en un lado cuenta como un segundo salto. El centro sí espera.
+            private fun side(e: MotionEvent): Int { val x = e.x / viz.width; return if (x > 0.7f) 1 else if (x < 0.3f) -1 else 0 }
+            private fun jump(dir: Int) { if (dir > 0) viz.next() else viz.previous() }
+            override fun onSingleTapUp(e: MotionEvent): Boolean { val d = side(e); if (d != 0) jump(d); return true }
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean { if (side(e) == 0) onCenterTap(); return true }
+            override fun onDoubleTap(e: MotionEvent): Boolean { val d = side(e); if (d != 0) jump(d) else onCenterTap(); return true }
             override fun onLongPress(e: MotionEvent) {
                 viz.locked = !viz.locked; refreshToggles()
                 toast(if (viz.locked) "Preset bloqueado" else "Preset desbloqueado")
@@ -1277,7 +1279,37 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun keepPermission(uri: Uri) {
-        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val ok = runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
+        if (!ok) toast("Android no guardó el permiso de esta música: dejará de sonar al cerrar la app. Revisa Ajustes → Permisos.")
+    }
+
+    /**
+     * Al abrir: si tus listas se quedaron sin permiso de lectura (Android puede quitarlo, por ejemplo al
+     * actualizar) o el servicio no pudo abrir varias canciones seguidas, ofrecer reconectar la carpeta.
+     * También libera permisos de archivos sueltos que ya no están en ninguna lista (Android permite 512).
+     */
+    private var accessChecked = false
+    private fun checkMusicAccess() {
+        if (accessChecked) return
+        accessChecked = true
+        Thread {
+            runCatching { Permisos.liberarSobrantes(this) }
+            val r = runCatching { Permisos.revisar(this) }.getOrNull()
+            val flag = prefs.getBoolean("needReconnect", false)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if ((r != null && r.canciones > 0 && r.sinAcceso * 2 >= r.canciones) || flag) {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Tus listas perdieron el acceso a la música")
+                        .setMessage("Android quitó el permiso de Kosmofonic para leer tus canciones " +
+                            "(puede pasar al actualizar la app). Elige otra vez tu carpeta de música, por ejemplo \"Download\", " +
+                            "y tus listas vuelven a sonar sin perder nada.")
+                        .setPositiveButton("Elegir carpeta") { _, _ -> reconnectMusic.launch(null) }
+                        .setNegativeButton("Ahora no", null)
+                        .show()
+                }
+            }
+        }.start()
     }
 
     private fun displayName(uri: Uri): String =
@@ -1289,6 +1321,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
-        private val AUDIO_EXT = Regex("\\.(mp3|flac|ogg|oga|opus|m4a|aac|wav|wma)$", RegexOption.IGNORE_CASE)
+        private val AUDIO_EXT = Regex("\\.(mp3|flac|ogg|oga|opus|m4a|aac|wav)$", RegexOption.IGNORE_CASE)
     }
 }

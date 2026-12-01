@@ -107,14 +107,7 @@ object Backup {
      */
     fun reconnect(context: Context, tree: Uri): Reconnect {
         val byName = HashMap<String, String>()
-        fun walk(d: DocumentFile, depth: Int) {
-            if (depth > 8) return
-            for (f in d.listFiles()) {
-                if (f.isDirectory) walk(f, depth + 1)
-                else f.name?.let { byName.putIfAbsent(it.lowercase(), f.uri.toString()) }
-            }
-        }
-        DocumentFile.fromTreeUri(context, tree)?.let { walk(it, 0) }
+        for (e in FolderScanner.files(context, tree)) byName.putIfAbsent(e.name.lowercase(), e.uri.toString())
 
         var fixed = 0
         var missing = 0
