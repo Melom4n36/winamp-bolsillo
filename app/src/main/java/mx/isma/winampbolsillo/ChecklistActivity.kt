@@ -21,6 +21,13 @@ import androidx.core.view.WindowInsetsCompat
 class ChecklistActivity : ComponentActivity() {
 
     private val items = listOf(
+        "ETAPA 1 · Al instalar encima: ANTES de escanear, Ajustes → Permisos (¿0 o 1?). Si la app ofrece reconectar, acepta y elige tu carpeta",
+        "ETAPA 1 · Renombra una canción de tu lista con el explorador: la salta con aviso y queda marcada con ⚠",
+        "ETAPA 1 · Respaldar → Restaurar → la lista en curso sigue ahí y suena",
+        "ETAPA 1 · Agregar tu carpeta de música más grande: ¿cuántos segundos tarda?",
+        "ETAPA 1 · MilkDrop: dos toques rápidos a la derecha avanzan dos presets, sin esperar",
+        "ETAPA 1 · Reinicia el celular y reanuda Kosmofonic desde los controles de música del sistema",
+        "ETAPA 1 · Skin a la vista con música: el espectro, el tiempo y el título se mueven normal",
         "Abre sin cerrarse: se ven el skin y MilkDrop",
         "Ajustes → \"Simular un cierre de MilkDrop\": al reabrir ofrece un reporte que menciona SIGABRT",
         "Botones de audífonos (Bluetooth o cable): pausa y siguiente funcionan",
