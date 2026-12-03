@@ -22,7 +22,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -31,9 +35,9 @@ import com.google.common.util.concurrent.ListenableFuture
  * con controles en la notificación y en la pantalla de bloqueo.
  */
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
 
     /** Envuelve la salida de audio con TapAudioSink para alimentar a MilkDrop en sincronía. */
     private class TapRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
@@ -99,9 +103,30 @@ class PlaybackService : MediaSessionService() {
         )
 
         val art = runCatching { resources.openRawResource(R.drawable.artwork_default).use { it.readBytes() } }.getOrNull()
-        session = MediaSession.Builder(this, FallbackMetadataPlayer(player, art))
-            .setSessionActivity(openApp)
-            .setCallback(object : MediaSession.Callback {
+        // Es "biblioteca" (MediaLibraryService) solo porque Android exige eso para mostrar la tarjeta
+        // de "reanudar" en los controles de música del sistema después de reiniciar. La raíz va vacía.
+        session = MediaLibrarySession.Builder(this, FallbackMetadataPlayer(player, art), object : MediaLibrarySession.Callback {
+                override fun onGetLibraryRoot(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    params: LibraryParams?,
+                ): ListenableFuture<LibraryResult<MediaItem>> {
+                    val root = MediaItem.Builder().setMediaId("root").setMediaMetadata(
+                        MediaMetadata.Builder().setTitle("Kosmofonic").setIsBrowsable(true).setIsPlayable(false).build()
+                    ).build()
+                    return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+                }
+
+                override fun onGetChildren(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    parentId: String,
+                    page: Int,
+                    pageSize: Int,
+                    params: LibraryParams?,
+                ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+                    Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params))
+
                 // Las canciones llegan desde la pantalla con la ruta en requestMetadata.mediaUri
                 override fun onAddMediaItems(
                     mediaSession: MediaSession,
@@ -126,10 +151,11 @@ class PlaybackService : MediaSessionService() {
                     return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(l.uris.map { itemFor(it) }, l.index, l.positionMs))
                 }
             })
+            .setSessionActivity(openApp)
             .build()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     /**
      * Al quitar Kosmofonic de la lista de apps recientes. Por omisión la música se detiene (así lo
