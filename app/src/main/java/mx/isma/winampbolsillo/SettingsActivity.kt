@@ -51,6 +51,11 @@ class SettingsActivity : ComponentActivity() {
         choice("Calidad", "quality", listOf("AHORRO" to "Ahorro", "NORMAL" to "Normal", "ALTA" to "Alta"), "NORMAL",
             "Ahorro: menos resolución y cálculo. Alta: 60 cuadros por segundo, gasta más.")
         choiceFloat("Cambiar de preset cada", "presetSeconds", listOf(10f, 15f, 25f, 40f, 60f, 120f), 25f) { "${it.toInt()} s" }
+        choiceFloat("Reacción al ritmo", "beatBoost", listOf(0f, 0.6f, 1.2f), 0f,
+            "Exagera los golpes de la música solo para MilkDrop (no cambia lo que escuchas). " +
+                "Úsalo si los presets se ven flojos con música muy comprimida.") {
+            when (it) { 0f -> "Normal"; 0.6f -> "Más"; else -> "Mucha" }
+        }
         switch("Cortes al ritmo", "Cambia de preset de golpe en los bajos fuertes, como el MilkDrop original.", "hardCuts", false)
         switch("Presets al azar", "Si lo apagas, avanzan en orden alfabético.", "shuffle", true)
         switch("Ahorro automático", "Si el celular está en ahorro de batería, por debajo del 15 % o tibio, MilkDrop baja a 30 cps " +
@@ -235,7 +240,7 @@ class SettingsActivity : ComponentActivity() {
         paint()
     }
 
-    private fun choiceFloat(label: String, key: String, opts: List<Float>, def: Float, fmt: (Float) -> String) {
+    private fun choiceFloat(label: String, key: String, opts: List<Float>, def: Float, help: String? = null, fmt: (Float) -> String) {
         val box = rowBox()
         box.addView(K.body(this, label))
         val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
@@ -248,6 +253,7 @@ class SettingsActivity : ComponentActivity() {
             line.addView(t, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
         }
         box.addView(line)
+        help?.let { box.addView(K.hint(this, it).apply { setPadding(0, dp(6), 0, 0) }) }
         paint()
     }
 

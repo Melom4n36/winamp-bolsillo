@@ -2,7 +2,7 @@ name: Compilar APK
 
 on:
   push:
-    branches: [main, biblioteca]
+    branches: [main, biblioteca, sensibilidad]
     paths-ignore: [".github/skins/**", ".github/workflows/skins.yml"]
   workflow_dispatch:
 

@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsCompat
 class ChecklistActivity : ComponentActivity() {
 
     private val items = listOf(
+        "REACCIÓN · Ajustes → Reacción al ritmo en \"Mucha\": con la misma canción y preset, ¿se mueve más con los golpes que en \"Normal\"? ¿Algún preset se ve peor?",
         "BIBLIOTECA · PL → + → 📚 Biblioteca: pide \"Música y audio\"; al aceptar, ¿aparece tu música (también la de Download)? ¿cuántos segundos tarda en abrir?",
         "BIBLIOTECA · Artistas, Álbumes y Carpetas agrupan bien; un álbum sale en orden de pista",
         "BIBLIOTECA · Buscar sin acentos encuentra; tocar una canción suena esa y siguen las de esa lista",
