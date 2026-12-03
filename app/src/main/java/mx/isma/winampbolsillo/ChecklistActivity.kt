@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsCompat
 class ChecklistActivity : ComponentActivity() {
 
     private val items = listOf(
+        "REACCIÓN · Ajustes → Reacción al ritmo en \"Mucha\": con la misma canción y preset, ¿se mueve más con los golpes que en \"Normal\"? ¿Algún preset se ve peor?",
         "ETAPA 1 · Al instalar encima: ANTES de escanear, Ajustes → Permisos (¿0 o 1?). Si la app ofrece reconectar, acepta y elige tu carpeta",
         "ETAPA 1 · Renombra una canción de tu lista con el explorador: la salta con aviso y queda marcada con ⚠",
         "ETAPA 1 · Respaldar → Restaurar → la lista en curso sigue ahí y suena",

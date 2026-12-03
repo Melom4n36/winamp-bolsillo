@@ -25,6 +25,8 @@ class VisualizerView(
 
     @Volatile private var handle = 0L
     private val pcm = ShortArray(4096)
+    /** "Reacción al ritmo" (Ajustes): exagera golpes y huecos solo para MilkDrop. */
+    val boost = BeatBoost()
     @Volatile private var pendingPreset = -1
     @Volatile private var pendingSmooth = true
     @Volatile var presetSeconds = 25.0
@@ -310,7 +312,10 @@ class VisualizerView(
             }
 
             val frames = AudioTap.drain(pcm)
-            if (frames > 0) ProjectM.nAddPcm(h, pcm, frames, AudioTap.channels)
+            if (frames > 0) {
+                boost.process(pcm, frames, AudioTap.channels, AudioTap.sampleRate)
+                ProjectM.nAddPcm(h, pcm, frames, AudioTap.channels)
+            }
 
             val t0 = System.nanoTime()
             ProjectM.nRender(handle)
