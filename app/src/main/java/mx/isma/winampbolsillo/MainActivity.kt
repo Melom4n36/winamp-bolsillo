@@ -499,6 +499,9 @@ class MainActivity : ComponentActivity() {
             c.addListener(playerListener)
             updateTitle(); updatePlayState()
             if (pendingQueue == null && c.mediaItemCount == 0) restoreQueue(c)
+            // El servicio ya restauró la cola en su posición: no es un "stop", es una pausa.
+            // Sin esto, Play reiniciaba la canción desde 0 (fallo #20 del build 42).
+            if (c.mediaItemCount > 0 && c.currentPosition > 0) stopped = false
             pendingQueue?.let { pendingQueue = null; setQueue(it) }
             plPanel.refresh()
             checkMusicAccess()

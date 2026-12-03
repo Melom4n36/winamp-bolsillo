@@ -51,6 +51,9 @@ class PresetLibrary(private val context: Context) {
 
     @Volatile private var entries: List<Entry> = emptyList()
     private val history = ArrayDeque<Int>()
+    /** Bolsa barajada: en modo azar cada preset sale una vez antes de que alguno se repita. */
+    private val bag = ArrayDeque<Int>()
+    private var bagFor = -1
     @Volatile var current: Int = -1
         private set
     var shuffle = true
@@ -84,6 +87,7 @@ class PresetLibrary(private val context: Context) {
         }
         mode = if (!ok) Mode.COTC else m
         history.clear()
+        bag.clear(); bagFor = -1
         current = -1
         return ok
     }
@@ -113,8 +117,19 @@ class PresetLibrary(private val context: Context) {
         if (n == 0) return -1
         if (current >= 0) history.addLast(current)
         if (history.size > 200) history.removeFirst()
-        current = if (shuffle) Random.nextInt(n) else (current + 1) % n
+        current = if (shuffle) fromBag(n) else (current + 1) % n
         return current
+    }
+
+    private fun fromBag(n: Int): Int {
+        if (n == 1) return 0
+        if (bag.isEmpty() || bagFor != n) {
+            val order = (0 until n).shuffled(Random)
+            bag.clear(); bag.addAll(order); bagFor = n
+            // Al empezar una vuelta nueva, que no repita el que acaba de sonar.
+            if (bag.first() == current) bag.addLast(bag.removeFirst())
+        }
+        return bag.removeFirst()
     }
 
     @Synchronized fun previous(): Int {
