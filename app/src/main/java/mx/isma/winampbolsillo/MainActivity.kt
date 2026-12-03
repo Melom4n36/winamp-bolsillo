@@ -122,6 +122,21 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    /** Lo que se eligió en la Biblioteca: reproducir ya, después de la actual o al final. */
+    private val openLibrary = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val d = r.data
+        if (r.resultCode != RESULT_OK || d == null) return@registerForActivityResult
+        val uris = d.getStringArrayListExtra(LibraryActivity.EXTRA_URIS).orEmpty()
+        val names = d.getStringArrayListExtra(LibraryActivity.EXTRA_NAMES).orEmpty()
+        val items = uris.mapIndexed { i, u -> Uri.parse(u) to (names.getOrNull(i) ?: "Pista") }
+        if (items.isEmpty()) return@registerForActivityResult
+        when (d.getStringExtra(LibraryActivity.EXTRA_HOW)) {
+            LibraryActivity.APPEND -> setQueue(items, append = true, stripExt = false)
+            LibraryActivity.NEXT -> playNext(items)
+            else -> setQueue(items, start = d.getIntExtra(LibraryActivity.EXTRA_START, 0), stripExt = false)
+        }
+    }
+
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     // ---------- Visualizar otra app (Spotify, YouTube…) ----------
@@ -568,28 +583,40 @@ class MainActivity : ComponentActivity() {
             )
             .build()
 
-    private fun setQueue(items: List<Pair<Uri, String>>, append: Boolean = false) {
+    /** stripExt: los nombres de archivo traen extensión (".mp3"); los títulos de la Biblioteca no. */
+    private fun mediaOf(items: List<Pair<Uri, String>>, stripExt: Boolean): List<MediaItem> = items.map { (uri, name) ->
+        MediaItem.Builder()
+            .setMediaId(uri.toString())
+            .setRequestMetadata(
+                MediaItem.RequestMetadata.Builder()
+                    .setMediaUri(uri)
+                    .setExtras(Bundle().apply {
+                        putString(PlaybackService.EXTRA_NAME, if (stripExt) name.substringBeforeLast('.') else name)
+                    })
+                    .build()
+            )
+            .build()
+    }
+
+    private fun playNext(items: List<Pair<Uri, String>>) {
+        val c = controller
+        if (c == null || c.mediaItemCount == 0) { setQueue(items, stripExt = false); return }
+        c.addMediaItems(c.currentMediaItemIndex + 1, mediaOf(items, stripExt = false))
+        toast(if (items.size == 1) "Sonará después de la actual" else "${items.size} canciones sonarán después de la actual")
+    }
+
+    private fun setQueue(items: List<Pair<Uri, String>>, append: Boolean = false, start: Int = 0, stripExt: Boolean = true) {
         val c = controller ?: run {
             pendingQueue = items
             toast("Conectando con el reproductor…")
             return
         }
-        val media = items.map { (uri, name) ->
-            MediaItem.Builder()
-                .setMediaId(uri.toString())
-                .setRequestMetadata(
-                    MediaItem.RequestMetadata.Builder()
-                        .setMediaUri(uri)
-                        .setExtras(Bundle().apply { putString(PlaybackService.EXTRA_NAME, name.substringBeforeLast('.')) })
-                        .build()
-                )
-                .build()
-        }
+        val media = mediaOf(items, stripExt)
         if (append && c.mediaItemCount > 0) {
             c.addMediaItems(media)
             toast("${media.size} canción(es) agregada(s) a la lista")
         } else {
-            c.setMediaItems(media)
+            c.setMediaItems(media, start.coerceIn(0, media.size - 1), 0)
             c.prepare()
             stopped = false
             c.play()
@@ -794,9 +821,11 @@ class MainActivity : ComponentActivity() {
 
         override fun onAdd(anchor: View) {
             val m = PopupMenu(this@MainActivity, anchor)
-            m.menu.add(0, 1, 0, "🎵 Canciones sueltas… (se suman al final)")
-            m.menu.add(0, 2, 1, "📁 Una carpeta completa… (se suma al final)")
+            m.menu.add(0, 9, 0, "📚 Biblioteca: artistas, álbumes, carpetas…")
+            m.menu.add(0, 1, 1, "🎵 Canciones sueltas… (se suman al final)")
+            m.menu.add(0, 2, 2, "📁 Una carpeta completa… (se suma al final)")
             m.setOnMenuItemClickListener { item ->
+                if (item.itemId == 9) { openLibrary.launch(Intent(this@MainActivity, LibraryActivity::class.java)); return@setOnMenuItemClickListener true }
                 appendNext = true
                 if (item.itemId == 1) pickFiles.launch(arrayOf("audio/*")) else pickFolder.launch(null)
                 true

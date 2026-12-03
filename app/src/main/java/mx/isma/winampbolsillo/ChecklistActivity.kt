@@ -21,6 +21,13 @@ import androidx.core.view.WindowInsetsCompat
 class ChecklistActivity : ComponentActivity() {
 
     private val items = listOf(
+        "BIBLIOTECA · PL → + → 📚 Biblioteca: pide \"Música y audio\"; al aceptar, ¿aparece tu música (también la de Download)? ¿cuántos segundos tarda en abrir?",
+        "BIBLIOTECA · Artistas, Álbumes y Carpetas agrupan bien; un álbum sale en orden de pista",
+        "BIBLIOTECA · Buscar sin acentos encuentra; tocar una canción suena esa y siguen las de esa lista",
+        "BIBLIOTECA · Las portadas aparecen al desplazarte, sin trabarse; las que no tienen quedan en gris",
+        "BIBLIOTECA · Con la biblioteca abierta, descarga o copia una canción nueva: aparece sola en unos segundos",
+        "BIBLIOTECA · Mantener presionada: \"Reproducir después\" la pone justo después de la actual; \"Sumar\" al final",
+        "BIBLIOTECA · Guardar la lista con canciones de la biblioteca, cerrar la app y volver: siguen sonando (y Ajustes → Permisos no las cuenta como sin acceso)",
         "ETAPA 1 · Al instalar encima: ANTES de escanear, Ajustes → Permisos (¿0 o 1?). Si la app ofrece reconectar, acepta y elige tu carpeta",
         "ETAPA 1 · Renombra una canción de tu lista con el explorador: la salta con aviso y queda marcada con ⚠",
         "ETAPA 1 · Respaldar → Restaurar → la lista en curso sigue ahí y suena",

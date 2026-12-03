@@ -2,7 +2,7 @@ name: Compilar APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, biblioteca]
     paths-ignore: [".github/skins/**", ".github/workflows/skins.yml"]
   workflow_dispatch:
 
@@ -84,6 +84,7 @@ jobs:
           path: out/*.apk
 
       - name: Publicar en Releases (para descargar desde el celular)
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
@@ -95,6 +96,7 @@ jobs:
           make_latest: true
 
       - name: Conservar solo las últimas 5 versiones publicadas
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -105,7 +107,7 @@ jobs:
 
       # El repo es privado: deja el resultado en la rama ci-status para poder revisarlo con git.
       - name: Guardar estado de la compilación
-        if: always()
+        if: always() && github.ref == 'refs/heads/main'
         run: |
           mkdir -p /tmp/st && cd /tmp/st
           echo "run=${{ github.run_number }} status=${{ job.status }} commit=${{ github.sha }}" > status.txt
