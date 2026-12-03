@@ -201,6 +201,9 @@ class PlaybackService : MediaSessionService() {
                 else -> "error"
             }
             id?.let { FailedTracks.add(this@PlaybackService, it) }
+            // Si nadie pidió reproducir (por ejemplo, al recuperar la lista al abrir la app), solo se marca:
+            // ni avisos ni saltos, y sobre todo nada de empezar a sonar por su cuenta.
+            if (!p.playWhenReady) return
             failStreak++
             val access = kind == "no disponible"
             if (failStreak >= 3 || !p.hasNextMediaItem()) {

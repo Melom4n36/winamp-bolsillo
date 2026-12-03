@@ -23,6 +23,9 @@ object TrackInfo {
 
     fun peek(uri: String): Info? = cache[uri]
 
+    /** Olvida lo que no se pudo leer (sin permiso, por ejemplo) para volver a intentarlo tras reconectar. */
+    fun forgetUnreadable() { cache.entries.removeIf { it.value.durationMs <= 0L }; names.clear() }
+
     private val names = ConcurrentHashMap<String, String>()
 
     // Preguntarle a Android el nombre de un archivo es una consulta lenta: se recuerda la respuesta

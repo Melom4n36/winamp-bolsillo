@@ -597,13 +597,14 @@ class MainActivity : ComponentActivity() {
 
     private fun updateTitle() {
         val c = controller ?: return
-        val md = c.mediaMetadata
-        var t = listOfNotNull(
-            md.artist?.toString()?.takeIf { it.isNotBlank() },
-            md.title?.toString()?.takeIf { it.isNotBlank() },
-        ).joinToString(" - ")
-        // Respaldo: el nombre del archivo, sacado de la ruta de la canción actual
-        if (t.isBlank()) t = c.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }?.let { fileTitle(it) } ?: ""
+        // El título sale de la misma fuente que la lista (etiquetas del archivo o su nombre), no de los
+        // metadatos de la sesión: esos podían quedarse con la canción anterior cuando la nueva no trae etiquetas.
+        val uri = c.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }
+        var t = ""
+        if (uri != null) {
+            t = TrackInfo.label(this, uri)
+            if (TrackInfo.peek(uri) == null) TrackInfo.load(this, uri) { updateTitle() }
+        }
         val n = if (c.mediaItemCount > 0) "${c.currentMediaItemIndex + 1}. " else ""
         if (!CaptureService.active) mainWin.title = if (t.isBlank()) "KOSMOFONIC" else "$n$t"
         songText = t
@@ -713,6 +714,7 @@ class MainActivity : ComponentActivity() {
                 else toast("Reconectadas ${r.fixed} canciones" + if (r.missing > 0) "; ${r.missing} no se encontraron" else "")
                 prefs.edit().putBoolean("needReconnect", false).apply()
                 FailedTracks.clear(this)
+                TrackInfo.forgetUnreadable()
                 // La lista reparada se carga directo en el reproductor; el servicio la guarda solo.
                 controller?.let { restoreQueue(it) }
                 plPanel.refresh()
