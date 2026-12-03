@@ -44,6 +44,8 @@
 
         <activity android:name=".SettingsActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro" />
         <activity android:name=".WelcomeActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro" />
+        <activity android:name=".LibraryActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro"
+            android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ChecklistActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro"
             android:windowSoftInputMode="adjustResize" />
 

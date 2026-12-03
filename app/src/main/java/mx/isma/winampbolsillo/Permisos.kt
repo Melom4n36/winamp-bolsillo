@@ -19,6 +19,7 @@ object Permisos {
         val trees = granted.filter { it.pathSegments.firstOrNull() == "tree" }
         val treeKeys = trees.map { it.authority + "/" + it.pathSegments.getOrNull(1) }.toSet()
         val exact = granted.map { it.toString() }.toSet()
+        val musica = MusicLibrary.hasPermission(context)
         var canciones = 0
         var sin = 0
         val afectadas = ArrayList<String>()
@@ -29,7 +30,8 @@ object Permisos {
             for (u in l.uris) {
                 canciones++
                 val uri = Uri.parse(u)
-                val ok = u in exact || (uri.pathSegments.firstOrNull() == "tree" &&
+                // Las de la Biblioteca (content://media) dependen del permiso "Música y audio", no de SAF.
+                val ok = (uri.authority == "media" && musica) || u in exact || (uri.pathSegments.firstOrNull() == "tree" &&
                     (uri.authority + "/" + uri.pathSegments.getOrNull(1)) in treeKeys)
                 if (!ok) malas++
             }
