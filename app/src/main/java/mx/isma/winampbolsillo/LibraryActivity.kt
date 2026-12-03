@@ -12,6 +12,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.EditText
+import android.widget.ImageView
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.PopupMenu
@@ -64,6 +69,24 @@ class LibraryActivity : ComponentActivity() {
     }
 
     private fun dp(v: Int) = K.dp(this, v)
+
+    /** Música nueva o borrada: Android avisa y la lista se actualiza sola (espera 1.5 s a que termine de indexar). */
+    private val ui = Handler(Looper.getMainLooper())
+    private val reload = Runnable { if (MusicLibrary.hasPermission(this)) load(quiet = true) }
+    private val observer = object : ContentObserver(ui) {
+        override fun onChange(selfChange: Boolean) { ui.removeCallbacks(reload); ui.postDelayed(reload, 1500) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        runCatching { contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, observer) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        runCatching { contentResolver.unregisterContentObserver(observer) }
+        ui.removeCallbacks(reload)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -127,17 +150,22 @@ class LibraryActivity : ComponentActivity() {
         if (MusicLibrary.hasPermission(this)) load() else askPermission.launch(MusicLibrary.permission)
     }
 
-    private fun load() {
-        showStatus("Leyendo tu música…")
+    private fun load(quiet: Boolean = false) {
+        if (!quiet) showStatus("Leyendo tu música…")
         Thread {
             val songs = MusicLibrary.load(this)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 all = songs
+                // Si había un artista, álbum o carpeta abierto, se vuelve a abrir con sus canciones nuevas.
+                opened = opened?.let { o -> regroup().firstOrNull { it.key == o.key } }
+                if (quiet) Covers.clear()
+                val keep = list.firstVisiblePosition
                 if (songs.isEmpty()) showStatus(
                     "Android no tiene canciones indexadas. Si tu música está en una carpeta que Android no revisa, " +
                         "usa \"Una carpeta completa\" en el botón + de la lista.")
                 refresh()
+                if (quiet) list.setSelection(keep)
             }
         }.start()
     }
@@ -178,6 +206,13 @@ class LibraryActivity : ComponentActivity() {
         }
         rowsAdapter.notifyDataSetChanged()
         list.setSelection(0)
+    }
+
+    private fun regroup(): List<Group> = when (tab) {
+        Tab.ARTISTS -> LibraryIndex.artists(all)
+        Tab.ALBUMS -> LibraryIndex.albums(all)
+        Tab.FOLDERS -> LibraryIndex.folders(all)
+        Tab.SONGS -> emptyList()
     }
 
     private fun filtered(songs: List<Song>): List<Song> =
@@ -264,17 +299,24 @@ class LibraryActivity : ComponentActivity() {
         override fun getView(i: Int, convert: View?, parent: ViewGroup?): View {
             val v = (convert as? LinearLayout) ?: LinearLayout(this@LibraryActivity).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(4), dp(10), dp(4), dp(10))
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+                addView(ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true
+                    outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(view: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, view.width, view.height, dp(6).toFloat())
+                    }
+                }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(12) })
                 val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
                 texts.addView(TextView(context).apply { textSize = 15f; setTextColor(K.TINTA); isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END })
                 texts.addView(TextView(context).apply { textSize = 12f; setTextColor(K.GRIS); isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END })
                 addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(TextView(context).apply { textSize = 12f; setTextColor(K.GRIS); setPadding(dp(8), 0, 0, 0) })
             }
-            val texts = v.getChildAt(0) as LinearLayout
+            val cover = v.getChildAt(0) as ImageView
+            val texts = v.getChildAt(1) as LinearLayout
             val main = texts.getChildAt(0) as TextView
             val sub = texts.getChildAt(1) as TextView
-            val right = v.getChildAt(1) as TextView
+            val right = v.getChildAt(2) as TextView
             val r = rows[i]
             val s = r.song
             if (s != null) {
@@ -287,7 +329,17 @@ class LibraryActivity : ComponentActivity() {
                 sub.text = groupSubtitle(g)
                 right.text = "›"
             }
+            bindCover(cover, s ?: r.group?.takeIf { tab != Tab.FOLDERS }?.songs?.firstOrNull())
             return v
+        }
+
+        private fun bindCover(iv: ImageView, s: Song?) {
+            iv.tag = s?.albumId
+            iv.setImageDrawable(null)
+            iv.background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(Color.rgb(228, 224, 214)) }
+            if (s == null) return
+            val px = dp(44)
+            Covers.load(this@LibraryActivity, s, px * 2) { b -> if (iv.tag == s.albumId && b != null) iv.setImageBitmap(b) }
         }
     }
 }

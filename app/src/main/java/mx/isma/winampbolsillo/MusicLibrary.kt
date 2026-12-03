@@ -149,3 +149,31 @@ object MusicLibrary {
     /** Ruta para reproducirla: content://media/... (no necesita permiso persistente). */
     fun uriOf(s: Song): Uri = ContentUris.withAppendedId(collection, s.id)
 }
+
+/**
+ * Portadas en miniatura, una por álbum, con caché en memoria (hasta ~8 MB).
+ * Android 10+ las saca de la propia canción; en versiones anteriores no se muestran.
+ */
+object Covers {
+    private val NONE = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ALPHA_8)
+    private val cache = object : android.util.LruCache<Long, android.graphics.Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: Long, value: android.graphics.Bitmap) = value.byteCount.coerceAtLeast(1)
+    }
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun load(context: Context, s: Song, sizePx: Int, done: (android.graphics.Bitmap?) -> Unit) {
+        cache.get(s.albumId)?.let { done(it.takeIf { b -> b !== NONE }); return }
+        if (Build.VERSION.SDK_INT < 29) { done(null); return }
+        val app = context.applicationContext
+        pool.execute {
+            val b = runCatching {
+                app.contentResolver.loadThumbnail(MusicLibrary.uriOf(s), android.util.Size(sizePx, sizePx), null)
+            }.getOrNull()
+            cache.put(s.albumId, b ?: NONE)
+            main.post { done(b) }
+        }
+    }
+
+    fun clear() = cache.evictAll()
+}
