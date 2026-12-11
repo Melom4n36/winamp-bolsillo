@@ -1035,7 +1035,7 @@ class MainActivity : ComponentActivity() {
             root.orientation = LinearLayout.HORIZONTAL
             sideCol.addView(topPanel, LinearLayout.LayoutParams(MATCH, WRAP))
             sideCol.addView(panel, LinearLayout.LayoutParams(MATCH, WRAP))
-            val w = (resources.displayMetrics.widthPixels * 0.42f).toInt().coerceAtMost(dp(420))
+            val w = (resources.displayMetrics.widthPixels * 0.45f).toInt().coerceAtMost(dp(450))
             root.addView(sideScroll, 0, LinearLayout.LayoutParams(w, MATCH))
             vizFrameRef.layoutParams = LinearLayout.LayoutParams(0, MATCH, 1f)
         } else {
@@ -1065,16 +1065,17 @@ class MainActivity : ComponentActivity() {
         val b = bars
         if (isLandscape()) {
             sideCol.setPadding(b.left, b.top, 0, b.bottom)
-            topPanel.setPadding(dp(6), dp(4), dp(6), dp(4))
-            panel.setPadding(dp(6), dp(2), dp(6), dp(6))
+            topPanel.setPadding(dp(4), dp(4), dp(4), dp(2))
+            panel.setPadding(dp(6), dp(2), dp(6), dp(4))
             banner.setPadding(dp(12), dp(8) + b.top, dp(12) + b.right, dp(8))
             (overlay.layoutParams as? FrameLayout.LayoutParams)?.let {
                 it.setMargins(dp(12) + if (panelsShown) 0 else b.left, 0, dp(12) + b.right, dp(12) + b.bottom); overlay.layoutParams = it
             }
         } else {
             sideCol.setPadding(0, 0, 0, 0)
-            topPanel.setPadding(dp(6) + b.left, dp(4) + b.top, dp(6) + b.right, dp(4))
-            panel.setPadding(dp(6) + b.left, dp(2), dp(6) + b.right, dp(6) + b.bottom)
+            // La ventana con skin va de orilla a orilla (antes dejaba 6 dp por lado): se ve un poco más grande.
+            topPanel.setPadding(b.left, dp(4) + b.top, b.right, dp(4))
+            panel.setPadding(dp(6) + b.left, dp(2), dp(6) + b.right, dp(4) + b.bottom)
             banner.setPadding(dp(12) + b.left, dp(8), dp(12) + b.right, dp(8))
         }
     }
@@ -1100,17 +1101,17 @@ class MainActivity : ComponentActivity() {
         val p = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Bar.FONDO) }
         // franja con los colores del logo
         p.addView(K.stripes(this), LinearLayout.LayoutParams(MATCH, dp(3)).apply {
-            leftMargin = -dp(6); rightMargin = -dp(6); topMargin = -dp(2); bottomMargin = dp(4)
+            leftMargin = -dp(6); rightMargin = -dp(6); topMargin = -dp(2); bottomMargin = dp(3)
         })
         playBtn = Button(this) // solo guarda el estado; los controles de música están en la ventana con skin
 
         // Fila del preset: ◀ [categoría / nombre] ▶ ★ candado
         val prow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         prow.addView(BarButton(this, R.drawable.ic_k_chevron_left, "").apply { contentDescription = "Preset anterior"; setOnClickListener { viz.previous() } },
-            LinearLayout.LayoutParams(dp(42), dp(48)))
+            LinearLayout.LayoutParams(dp(42), dp(44)))
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setPadding(dp(10), dp(5), dp(10), dp(6))
+            setPadding(dp(10), dp(3), dp(10), dp(4))
             background = GradientDrawable().apply { setColor(Bar.FONDO_ALTO); cornerRadius = dp(10).toFloat() }
         }
         presetCat = TextView(this).apply {
@@ -1125,7 +1126,7 @@ class MainActivity : ComponentActivity() {
         info.setOnClickListener { showCollectionMenu(it) }
         prow.addView(info, LinearLayout.LayoutParams(0, WRAP, 1f))
         prow.addView(BarButton(this, R.drawable.ic_k_chevron_right, "").apply { contentDescription = "Preset siguiente"; setOnClickListener { viz.next() } },
-            LinearLayout.LayoutParams(dp(42), dp(48)))
+            LinearLayout.LayoutParams(dp(42), dp(44)))
         favBtn = BarButton(this, R.drawable.ic_k_star, "", K.MOSTAZA).apply { contentDescription = "Favorito"; setOnClickListener { toggleFavorite() } }
         lockBtn = BarButton(this, R.drawable.ic_k_lock_open, "", K.TERRACOTA).apply {
             contentDescription = "Bloquear preset"
@@ -1134,20 +1135,20 @@ class MainActivity : ComponentActivity() {
                 toast(if (viz.locked) "Preset bloqueado: no cambiará solo" else "Cambio automático de preset activado")
             }
         }
-        prow.addView(favBtn, LinearLayout.LayoutParams(dp(42), dp(48)))
-        prow.addView(lockBtn, LinearLayout.LayoutParams(dp(42), dp(48)))
+        prow.addView(favBtn, LinearLayout.LayoutParams(dp(42), dp(44)))
+        prow.addView(lockBtn, LinearLayout.LayoutParams(dp(42), dp(44)))
         p.addView(prow)
 
         // Fila de herramientas
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, 0) }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(2), 0, 0) }
         fun add(b: BarButton) = row.addView(b, LinearLayout.LayoutParams(0, WRAP, 1f))
-        add(BarButton(this, R.drawable.ic_k_settings, "Ajustes").apply {
+        add(BarButton(this, R.drawable.ic_k_settings, "Ajustes", compact = true).apply {
             setOnClickListener { openSettings.launch(Intent(this@MainActivity, SettingsActivity::class.java)) }
         })
-        captureBtn = BarButton(this, R.drawable.ic_k_headphones, "Otra app", K.TERRACOTA).apply { setOnClickListener { toggleCapture() } }
+        captureBtn = BarButton(this, R.drawable.ic_k_headphones, "Otra app", K.TERRACOTA, compact = true).apply { setOnClickListener { toggleCapture() } }
         add(captureBtn)
-        add(BarButton(this, R.drawable.ic_k_palette, "Skin").apply { setOnClickListener { showSkinMenu(it) } })
-        qBtn = BarButton(this, R.drawable.ic_k_adjustments_horizontal, viz.quality.label, K.MOSTAZA)
+        add(BarButton(this, R.drawable.ic_k_palette, "Skin", compact = true).apply { setOnClickListener { showSkinMenu(it) } })
+        qBtn = BarButton(this, R.drawable.ic_k_adjustments_horizontal, viz.quality.label, K.MOSTAZA, compact = true)
         qBtn.setOnClickListener {
             val next = if (chosenQuality() == VisualizerView.Quality.ALTA) VisualizerView.Quality.AHORRO else VisualizerView.Quality.ALTA
             prefs.edit().putString("quality", next.name).apply()
@@ -1159,23 +1160,23 @@ class MainActivity : ComponentActivity() {
             })
         }
         add(qBtn)
-        collectionBtn = BarButton(this, R.drawable.ic_k_books, shortLabel()).apply { setOnClickListener { showCollectionMenu(it) } }
+        collectionBtn = BarButton(this, R.drawable.ic_k_books, shortLabel(), compact = true).apply { setOnClickListener { showCollectionMenu(it) } }
         add(collectionBtn)
-        shuffleBtn = BarButton(this, R.drawable.ic_k_arrows_shuffle, "Azar").apply {
+        shuffleBtn = BarButton(this, R.drawable.ic_k_arrows_shuffle, "Azar", compact = true).apply {
             setOnClickListener {
                 library.shuffle = !library.shuffle; prefs.edit().putBoolean("shuffle", library.shuffle).apply(); refreshToggles()
                 toast(if (library.shuffle) "Presets al azar" else "Presets en orden alfabético")
             }
         }
         add(shuffleBtn)
-        cutsBtn = BarButton(this, R.drawable.ic_k_bolt, "Cortes", K.MOSTAZA).apply {
+        cutsBtn = BarButton(this, R.drawable.ic_k_bolt, "Cortes", K.MOSTAZA, compact = true).apply {
             setOnClickListener {
                 viz.hardCuts = !viz.hardCuts; prefs.edit().putBoolean("hardCuts", viz.hardCuts).apply(); refreshToggles()
                 toast(if (viz.hardCuts) "Cortes con el ritmo: sí" else "Cortes con el ritmo: no")
             }
         }
         add(cutsBtn)
-        sleepBtn = BarButton(this, R.drawable.ic_k_moon, "Dormir", K.MOSTAZA).apply { setOnClickListener { showSleepMenu(it) } }
+        sleepBtn = BarButton(this, R.drawable.ic_k_moon, "Dormir", K.MOSTAZA, compact = true).apply { setOnClickListener { showSleepMenu(it) } }
         add(sleepBtn)
         p.addView(row)
         return p

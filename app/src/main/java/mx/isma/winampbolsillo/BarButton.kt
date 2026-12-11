@@ -24,7 +24,7 @@ object Bar {
  * Botón de la barra: ícono arriba y etiqueta corta abajo. [on] lo pinta con el color de acento
  * para que se vea de un vistazo qué está activado (azar, cortes, bloqueo, captura, temporizador).
  */
-class BarButton(context: Context, icon: Int, label: String, private val accent: Int = K.TURQUESA) : LinearLayout(context) {
+class BarButton(context: Context, icon: Int, label: String, private val accent: Int = K.TURQUESA, compact: Boolean = false) : LinearLayout(context) {
     private val img = ImageView(context)
     private val txt = TextView(context)
     private val d = context.resources.displayMetrics.density
@@ -42,17 +42,20 @@ class BarButton(context: Context, icon: Int, label: String, private val accent: 
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
-        minimumHeight = (48 * d).toInt()
-        setPadding((2 * d).toInt(), (5 * d).toInt(), (2 * d).toInt(), (4 * d).toInt())
+        // Versión compacta (barra de abajo): un poco más baja para dejarle espacio a la ventana con skin.
+        minimumHeight = ((if (compact) 44 else 48) * d).toInt()
+        if (compact) setPadding((2 * d).toInt(), (3 * d).toInt(), (2 * d).toInt(), (2 * d).toInt())
+        else setPadding((2 * d).toInt(), (5 * d).toInt(), (2 * d).toInt(), (4 * d).toInt())
         background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null,
             GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = 10 * d })
         img.setImageResource(icon)
-        addView(img, LayoutParams((22 * d).toInt(), (22 * d).toInt()))
-        txt.textSize = 10f
+        val icon = ((if (compact) 20 else 22) * d).toInt()
+        addView(img, LayoutParams(icon, icon))
+        txt.textSize = if (compact) 9.5f else 10f
         txt.isSingleLine = true
         txt.ellipsize = TextUtils.TruncateAt.END
         txt.gravity = Gravity.CENTER
-        txt.setPadding(0, (2 * d).toInt(), 0, 0)
+        txt.setPadding(0, ((if (compact) 1 else 2) * d).toInt(), 0, 0)
         addView(txt, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         text = label
         contentDescription = label

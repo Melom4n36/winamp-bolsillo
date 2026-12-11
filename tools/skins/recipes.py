@@ -117,19 +117,22 @@ def build(sk, eqmain, r):
     ej_center = r.get("eject_center", (11, 8))
     engraved = []
     for row in (0, 1):
-        for cell in TRANSPORT + (("eject",) if eject else ()):
+        for cell in r.get("cells") or (TRANSPORT + (("eject",) if eject else ())):
             c = r.get("centers", {}).get(cell) or (ej_center if cell == "eject" else center)
             units = 7 if (cell != "eject" and not r.get("small")) else 5.2
-            if r["buttons"] == "engrave":
+            mode_b = r.get("cell_modes", {}).get(cell, r["buttons"])
+            if mode_b == "engrave":
                 dark = engrave1x(cb, cell, row, c, units, r.get("mode", "auto"))
                 engraved.append((cell, row, c, units, dark))
-            elif r["buttons"] == "badge":
+            elif mode_b == "badge":
                 badge_button(cb, cell, row, c, units)
-            elif r["buttons"] == "replace":
+            elif mode_b == "replace":
                 replace_button(cb, cell, row, c, units, box=r.get("box", 13), thresh=r.get("thresh", 38), ink_lift=r.get("ink_lift", 0.0))
-            elif r["buttons"] == "enhance" and row == 0:
+            elif mode_b == "enhance" and row == 0:
                 x, w, h = CELLS[cell]
                 P.enhance_rect(cb, (x, 0, w, h), inset=2)
+    if r.get("custom"):
+        r["custom"](e)
     if r.get("indicators"):
         indicator_badges(e["shufrep.bmp"], r["indicators"], r.get("indicator_offsets"))
     if r.get("text_contrast"):
@@ -171,9 +174,10 @@ def replace_button(img, cell, row, center, units=7, box=13, thresh=38, ink_lift=
     son el símbolo del artista. Se pintan con el fondo y el ícono estándar se dibuja con el color de ese símbolo."""
     x0, w, h = CELLS[cell]
     cx, cy = x0 + center[0], row * h + center[1]
-    half = box // 2
-    xs = range(max(x0, int(cx) - half), min(x0 + w, int(cx) + half + 1))
-    ys = range(max(row * h, int(cy) - half), min(row * h + h, int(cy) + half + 1))
+    bw, bh = box if isinstance(box, tuple) else (box, box)
+    hx, hy = bw // 2, bh // 2
+    xs = range(max(x0, int(cx) - hx), min(x0 + w, int(cx) + hx + 1))
+    ys = range(max(row * h, int(cy) - hy), min(row * h + h, int(cy) + hy + 1))
     px = img.load()
     cols = [px[x, y] for x in xs for y in ys]
     bg = sorted(cols, key=lum)[len(cols) // 2]
