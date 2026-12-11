@@ -57,9 +57,14 @@ object Permisos {
     }
 
     fun texto(r: Reporte): String = buildString {
-        append("Permisos guardados: ${r.total} de ${MAX} (${r.carpetas} carpetas, ${r.sueltos} archivos sueltos).\n")
-        append("Canciones en tus listas: ${r.canciones}; sin permiso guardado: ${r.sinAcceso}.")
-        if (r.listasAfectadas.isNotEmpty()) append("\nListas afectadas: " + r.listasAfectadas.take(6).joinToString(", "))
-        if (r.total >= MAX - 10) append("\n⚠ Llegaste al tope de Android: los permisos nuevos no se guardan.")
+        when {
+            r.canciones == 0 -> append("Todo en orden. Cuando agregues canciones o carpetas, aquí verás si Kosmofonic puede leerlas.")
+            r.sinAcceso == 0 -> append("Todo en orden: Kosmofonic puede leer las ${r.canciones} canciones de tus listas.")
+            else -> {
+                append("${r.sinAcceso} de ${r.canciones} canciones de tus listas no se pueden leer. Usa \"Reconectar música de mis listas\".")
+                if (r.listasAfectadas.isNotEmpty()) append("\nListas afectadas: " + r.listasAfectadas.take(6).joinToString(", "))
+            }
+        }
+        if (r.total >= MAX - 10) append("\n⚠ Android ya no deja guardar más accesos a archivos sueltos: mejor agrega carpetas o usa Mi música.")
     }
 }

@@ -47,157 +47,72 @@ class SettingsActivity : ComponentActivity() {
 
         // ---------- Visualizador ----------
         col.addView(K.section(this, "VISUALIZADOR MILKDROP"))
-        switch("Mostrar MilkDrop", "Apágalo para usarla solo como reproductor y gastar mucha menos batería.", "showViz", true)
-        choice("Calidad", "quality", listOf("AHORRO" to "Ahorro", "NORMAL" to "Normal", "ALTA" to "Alta"), "NORMAL",
-            "Ahorro: menos resolución y cálculo. Alta: 60 cuadros por segundo, gasta más.")
-        choiceFloat("Cambiar de preset cada", "presetSeconds", listOf(10f, 15f, 25f, 40f, 60f, 120f), 25f) { "${it.toInt()} s" }
+        switch("Mostrar MilkDrop", "Apágalo para usar Kosmofonic solo como reproductor y gastar mucha menos batería.", "showViz", true)
+        choice("Calidad", "quality", listOf("ALTA" to "Ultra", "AHORRO" to "Ahorro"),
+            VisualizerView.Quality.parse(prefs.getString("quality", null)).name,
+            "Ultra: la máxima calidad, 60 cuadros por segundo. Ahorro: más ligero; úsalo si tu celular se calienta o se ve trabado.")
+        choiceFloat("Cambiar de visual cada", "presetSeconds", listOf(10f, 15f, 25f, 40f, 60f, 120f), 25f) { "${it.toInt()} s" }
         choiceFloat("Reacción al ritmo", "beatBoost", listOf(0f, 0.6f, 1.2f), 0f,
-            "Exagera los golpes de la música solo para MilkDrop (no cambia lo que escuchas). " +
-                "Úsalo si los presets se ven flojos con música muy comprimida.") {
+            "Hace que el visual responda con más fuerza a los golpes de la música. No cambia lo que escuchas.") {
             when (it) { 0f -> "Normal"; 0.6f -> "Más"; else -> "Mucha" }
         }
-        switch("Cortes al ritmo", "Cambia de preset de golpe en los bajos fuertes, como el MilkDrop original.", "hardCuts", false)
-        switch("Presets al azar", "Si lo apagas, avanzan en orden alfabético.", "shuffle", true)
-        switch("Ahorro automático", "Si el celular está en ahorro de batería, por debajo del 15 % o tibio, MilkDrop baja a 30 cps " +
-            "sin perder resolución. Solo si se calienta de verdad baja a Ahorro, para protegerlo. Vuelve solo cuando pasa; " +
-            "mientras actúa, el botón de calidad muestra ⚡.", "autoSaver", true)
+        switch("Cortes al ritmo", "Cambia de visual de golpe con los bajos fuertes, como el MilkDrop original.", "hardCuts", false)
+        switch("Visuales al azar", "Si lo apagas, avanzan en orden alfabético.", "shuffle", true)
+        switch("Cuidar el celular", "Si hay poca batería, ahorro de energía o el celular se calienta, MilkDrop baja el ritmo solo " +
+            "y vuelve a la normalidad cuando pasa. Mientras actúa verás ⚡ en el botón de calidad.", "autoSaver", true)
 
         // ---------- Reproductor ----------
         col.addView(K.section(this, "REPRODUCTOR"))
-        switch("Mantener la pantalla encendida", "Solo mientras suena música y la app está abierta.", "keepScreen", true)
-        switch("Mostrar tiempo restante", "En la ventana principal (también se cambia tocando el reloj).", "remaining", false)
+        switch("Mantener la pantalla encendida", "Solo mientras suena música y Kosmofonic está abierta.", "keepScreen", true)
+        switch("Mostrar tiempo restante", "En el reloj de la ventana principal (también se cambia tocando el reloj).", "remaining", false)
         choice("Volumen parejo entre canciones", "rgMode",
             listOf("OFF" to "Apagado", "TRACK" to "Por canción", "ALBUM" to "Por álbum"), "TRACK",
-            "Usa las etiquetas ReplayGain que guardan foobar2000, Mp3tag o Picard para que ninguna canción suene " +
-            "mucho más fuerte que otra. \"Por álbum\" respeta las diferencias dentro de un disco. " +
-            "Las canciones sin etiqueta suenan igual que siempre.\n" + rgStatus())
-        switch("Detener la música al quitarla de recientes", "Si lo apagas, sigue sonando hasta que la detengas desde la notificación, como Spotify.", "stopOnSwipe", true)
+            "Evita que una canción suene mucho más fuerte que otra, si tus archivos traen esa información (ReplayGain). " +
+            "Las que no la traen suenan igual que siempre.")
+        switch("Detener la música al quitarla de recientes", "Si lo apagas, sigue sonando hasta que la detengas desde la notificación.", "stopOnSwipe", true)
 
         // ---------- Datos ----------
         col.addView(K.section(this, "TUS DATOS"))
-        actionRow("💾  Respaldar configuración", "backup")
-        actionRow("📥  Restaurar un respaldo", "restore")
-        actionRow("🔗  Reconectar música de mis listas", "reconnect")
-        row("🔐  Permisos de acceso a tu música", runCatching { Permisos.texto(Permisos.revisar(this)) }.getOrDefault("No pude revisarlos.")) { }
+        actionRow("💾  Respaldar configuración", "Guarda tus listas, favoritos, ecualizador y ajustes en un archivo.", "backup")
+        actionRow("📥  Restaurar un respaldo", null, "restore")
+        actionRow("🔗  Reconectar música de mis listas", "Si tus listas dejaron de sonar (por ejemplo, después de mover tu música).", "reconnect")
+        row("🔐  Acceso a tu música", runCatching { Permisos.texto(Permisos.revisar(this)) }.getOrDefault("No pude revisarlo.")) { }
 
-        // ---------- Calidad ----------
-        col.addView(K.section(this, "PRUEBAS Y ERRORES"))
-        row("✅  Lista de verificación de esta versión", "Para probar cada compilación y copiarme el resultado.") {
-            startActivity(Intent(this, ChecklistActivity::class.java))
+        // ---------- Ayuda ----------
+        col.addView(K.section(this, "AYUDA"))
+        row("👋  Ver la guía de bienvenida", "Cómo se usa cada parte de Kosmofonic.") {
+            startActivity(Intent(this, WelcomeActivity::class.java))
+        }
+        row("💬  Reportar un problema", "Algo se ve raro o no funciona: comparte un reporte técnico con quien te pasó la app. " +
+            "No incluye tu música ni datos personales.") {
+            CrashLog.share(this, CrashLog.snapshot(this))
         }
         val n = CrashLog.pending(this).size
-        row("🧾  Reportes de errores (${n})", if (n == 0) "No hay cierres inesperados registrados." else "Toca para compartir el más reciente.") {
-            val f = CrashLog.pending(this).firstOrNull()
-            CrashLog.share(this, f?.readText() ?: CrashLog.snapshot(this))
-        }
-        if (n > 0) row("🗑  Borrar reportes ya revisados", "Para que el contador solo muestre cierres nuevos.") {
-            android.app.AlertDialog.Builder(this).setTitle("Borrar ${n} reporte(s)")
-                .setMessage("Solo bórralos si ya me los compartiste o eran pruebas.")
-                .setPositiveButton("Borrar") { _, _ -> CrashLog.clear(this); recreate() }
-                .setNegativeButton("Cancelar", null).show()
-        }
-        meterRow()
-        col.addView(K.section(this, "LABORATORIO DE ALTA"))
-        col.addView(K.hint(this, "Para que Alta gaste menos sin que se note: bloquea un preset que te guste (candado), cambia una opción a la vez " +
-            "y compara con tus ojos. Lo que no notes es ahorro gratis. Luego confirma con el medidor de consumo.").apply {
-            setPadding(dp(4), 0, dp(4), dp(8))
-        })
-        choice("Cuadros por segundo", "altaFps", listOf("60" to "60", "45" to "45", "30" to "30"), "60",
-            "Fluidez del movimiento. 30 hace la mitad de trabajo que 60.")
-        choice("Malla de deformación", "altaMesh", listOf("64x48" to "Fina", "48x36" to "Media", "32x24" to "Ligera"), "64x48",
-            "Cuadrícula con la que MilkDrop dobla la imagen; la calcula el procesador. Fina 64×48 · Media 48×36 · Ligera 32×24.")
-        choice("Resolución", "altaScale", listOf("85" to "85 %", "75" to "75 %", "65" to "65 %"), "75",
-            "Porcentaje de la resolución de la pantalla con que se dibuja. 65 % hace 25 % menos trabajo que 75 %.")
-        switch("Mostrar medidas sobre MilkDrop", "Cuadros por segundo reales, tiempo de cada cuadro y cuánto tarda cada cambio de preset. " +
-            "Los cambios de preset de más de 150 ms quedan anotados en el registro.", "labStats", false)
-        row("💥  Simular un cierre de MilkDrop", "Prueba que los cierres dentro de MilkDrop (C++) queden registrados. " +
-            "La app se cerrará; al abrirla de nuevo debe ofrecerte el reporte.") {
-            android.app.AlertDialog.Builder(this)
-                .setTitle("Simular un cierre")
-                .setMessage("Kosmofonic se cerrará de golpe, como si MilkDrop fallara. Ábrela otra vez y debería ofrecerte el reporte.")
-                .setPositiveButton("Cerrar ahora") { _, _ -> ProjectM.nCrashForTest() }
-                .setNegativeButton("Cancelar", null)
-                .show()
-        }
-        row("📋  Compartir registro del momento", "Si algo se ve raro aunque la app no se haya cerrado.") {
-            CrashLog.share(this, CrashLog.snapshot(this))
+        if (n > 0) {
+            row("🧾  Cierres inesperados ($n)", "Toca para compartir el más reciente.") {
+                val f = CrashLog.pending(this).firstOrNull()
+                CrashLog.share(this, f?.readText() ?: CrashLog.snapshot(this))
+            }
+            row("🗑  Borrar esos reportes", "Hazlo después de compartirlos.") {
+                android.app.AlertDialog.Builder(this).setTitle("Borrar $n reporte(s)")
+                    .setMessage("Solo bórralos si ya los compartiste.")
+                    .setPositiveButton("Borrar") { _, _ -> CrashLog.clear(this); recreate() }
+                    .setNegativeButton("Cancelar", null).show()
+            }
         }
 
         // ---------- Acerca de ----------
         col.addView(K.section(this, "ACERCA DE"))
-        row("👋  Ver la bienvenida otra vez", null) { startActivity(Intent(this, WelcomeActivity::class.java)) }
         val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
         col.addView(K.card(this).apply {
-            addView(K.body(this@SettingsActivity, "Kosmofonic $ver").apply { textSize = 17f; setTextColor(K.MARINO) })
+            addView(K.body(this@SettingsActivity, "Kosmofonic $ver · versión de prueba").apply { textSize = 17f; setTextColor(K.MARINO) })
             addView(K.hint(this@SettingsActivity,
                 "Visualizador: projectM (LGPL 2.1), la reimplementación libre de MilkDrop de Ryan Geiss.\n" +
-                "Presets: colección Cream of the Crop y sus autores originales.\n" +
-                "Skins clásicos .wsz: propiedad de sus autores; incluidos para uso personal.\n" +
-                "Reproductor: AndroidX Media3."))
+                "Visuales: colección Cream of the Crop y sus autores originales.\n" +
+                "Skins clásicos .wsz: propiedad de sus autores.\n" +
+                "Reproductor: AndroidX Media3. Íconos: Tabler Icons (MIT).\n" +
+                "Winamp y MilkDrop son marcas de sus dueños; Kosmofonic no está afiliada a ellos."))
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-    }
-
-    private fun rgStatus(): String {
-        val db = ReplayGain.appliedDb
-        return when {
-            ReplayGain.mode == ReplayGain.Mode.OFF -> "Ahora: apagado."
-            db != null -> "Canción actual: ${if (db >= 0) "+" else "−"}${"%.1f".format(kotlin.math.abs(db))} dB (${ReplayGain.appliedFrom})."
-            ReplayGain.appliedFrom.isNotEmpty() -> "Canción actual: sin etiqueta, suena igual."
-            else -> "Pon una canción para ver qué ajuste recibe."
-        }
-    }
-
-    // ---------- Medidor de consumo ----------
-    // Mide cuánto baja la batería del celular entero en un rato de uso. No es exacto al
-    // decimal (Android da la batería en % enteros), por eso pide al menos 15 minutos.
-    private fun meterRow() {
-        val box = rowBox()
-        box.addView(K.body(this, "🔋  Medidor de consumo"))
-        val info = K.hint(this, "")
-        box.addView(info)
-        fun paint() { info.text = meterText() }
-        box.setOnClickListener {
-            val bm = getSystemService(android.os.BatteryManager::class.java)
-            if (bm.isCharging) { android.widget.Toast.makeText(this, "Desconecta el cargador para medir", android.widget.Toast.LENGTH_SHORT).show(); return@setOnClickListener }
-            prefs.edit()
-                .putLong("meterStart", android.os.SystemClock.elapsedRealtime())
-                .putInt("meterLevel", bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY))
-                .putString("meterSetup", setupLabel())
-                .putLong("meterFgMs", 0L)
-                .apply()
-            paint()
-            android.widget.Toast.makeText(this, "Medición iniciada. Usa Kosmofonic y vuelve aquí en 20–30 min", android.widget.Toast.LENGTH_LONG).show()
-        }
-        paint()
-    }
-
-    private fun setupLabel(): String {
-        if (!prefs.getBoolean("showViz", true)) return "MilkDrop apagado"
-        val q = prefs.getString("quality", "NORMAL")!!.lowercase().replaceFirstChar { it.uppercase() }
-        return "MilkDrop en $q"
-    }
-
-    private fun meterText(): String {
-        val start = prefs.getLong("meterStart", 0L)
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (start == 0L || start > now) return "Toca para empezar a medir. Desconecta el cargador, usa solo Kosmofonic 20–30 min " +
-            "con el brillo de siempre y vuelve aquí. Mide la batería de todo el celular en ese rato."
-        val bm = getSystemService(android.os.BatteryManager::class.java)
-        val level = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
-        val used = prefs.getInt("meterLevel", level) - level
-        val min = (now - start) / 60_000.0
-        val setup = prefs.getString("meterSetup", "") ?: ""
-        // Cuánto de la medición estuvo Kosmofonic a la vista (MilkDrop solo dibuja entonces)
-        val fgMin = prefs.getLong("meterFgMs", 0L) / 60_000.0
-        val fgNote = "\nKosmofonic a la vista: ${"%.0f".format(fgMin)} de ${"%.0f".format(min)} min" +
-            if (min >= 15 && fgMin < min * 0.8) ". Ojo: mide sobre todo el celular en segundo plano, no a MilkDrop." else "."
-        val changed = if (setup != setupLabel()) "\n⚠ Empezó con $setup y ahora está en ${setupLabel()}: la cifra mezcla ambos." else ""
-        return when {
-            bm.isCharging -> "Está cargando: la medición no vale. Desconéctalo y toca para empezar de nuevo."
-            used < 0 -> "Se cargó durante la medición. Toca para empezar de nuevo."
-            min < 15 -> "Midiendo ($setup): ${"%.0f".format(min)} min, bajó $used %. Espera al menos 15 min para una cifra útil.$changed$fgNote"
-            else -> "$setup: bajó $used % en ${"%.0f".format(min)} min ≈ ${"%.1f".format(used * 60 / min)} % por hora.$changed$fgNote\nToca para empezar otra medición."
-        }
     }
 
     // ---------- Piezas ----------
@@ -273,7 +188,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /** Acciones que necesitan al reproductor (respaldo, etc.): se las regresamos a la pantalla principal. */
-    private fun actionRow(label: String, action: String) = row(label, null) {
+    private fun actionRow(label: String, help: String?, action: String) = row(label, help) {
         setResult(RESULT_OK, Intent().putExtra(EXTRA_ACTION, action))
         finish()
     }

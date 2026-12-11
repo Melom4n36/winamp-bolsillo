@@ -42,27 +42,28 @@ class VisualizerView(
      */
     // La malla es la rejilla de puntos donde se calculan las ecuaciones del preset en el procesador:
     // de 64×48 (3,072 puntos) a 48×32 (1,536) la mitad del trabajo, casi sin diferencia visible.
+    // Versión para usuarios: solo dos niveles. Ultra = lo máximo que probamos estable en el POCO X7 Pro
+    // (60 cps, malla fina 64×48, 85 % de resolución); Ahorro = lo más ligero, para celulares modestos.
     enum class Quality(val label: String, val scale: Float, val fps: Int, val meshW: Int, val meshH: Int) {
-        AHORRO("Ahorro", 0.34f, 30, 32, 24), NORMAL("Normal", 0.5f, 30, 48, 32), ALTA("Alta", 0.75f, 60, 64, 48)
+        AHORRO("Ahorro", 0.34f, 30, 32, 24), ALTA("Ultra", 0.85f, 60, 64, 48);
+
+        companion object {
+            /** Lee la calidad guardada; valores viejos (NORMAL) o desconocidos pasan a Ultra. */
+            fun parse(s: String?): Quality = if (s == AHORRO.name) AHORRO else ALTA
+        }
     }
 
-    /** Ajuste fino de Alta (laboratorio): cuadros por segundo, malla y resolución. */
-    data class Tune(val fps: Int, val meshW: Int, val meshH: Int, val scale: Float)
+    private data class Tune(val fps: Int, val meshW: Int, val meshH: Int, val scale: Float)
 
-    var quality = Quality.NORMAL
+    var quality = Quality.ALTA
         set(v) { field = v; applyParams() }
-
-    /** Si no es null, reemplaza los valores de Alta. */
-    var altaTune: Tune? = null
-        set(v) { if (field != v) { field = v; applyParams() } }
 
     /** Tope de cuadros por segundo del ahorro automático (0 = sin tope). */
     var fpsCap = 0
         set(v) { if (field != v) { field = v; applyParams() } }
 
     private val params: Tune
-        get() = altaTune.takeIf { quality == Quality.ALTA }
-            ?: Tune(quality.fps, quality.meshW, quality.meshH, quality.scale)
+        get() = Tune(quality.fps, quality.meshW, quality.meshH, quality.scale)
 
     /** Cuadros por segundo con la música sonando, ya con el tope del ahorro automático. */
     val targetFps: Int get() = params.fps.let { if (fpsCap > 0) minOf(it, fpsCap) else it }
@@ -75,7 +76,7 @@ class VisualizerView(
         queueEvent { if (handle != 0L) ProjectM.nSetQuality(handle, p.meshW, p.meshH, f) }
     }
 
-    // ---------- Medidas (para el laboratorio de Alta) ----------
+    // ---------- Medidas (para el registro de diagnóstico) ----------
     /** Tiempo del procesador por cuadro (ms), cuadro completo con la gráfica (ms) y cuadros por segundo reales. */
     @Volatile var statCpuMs = 0f
         private set

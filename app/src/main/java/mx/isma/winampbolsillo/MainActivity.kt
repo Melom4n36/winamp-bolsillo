@@ -89,8 +89,6 @@ class MainActivity : ComponentActivity() {
     private var bars = androidx.core.graphics.Insets.NONE
     private var lastCapture = false
     private var autoReason: String? = null
-    private lateinit var statsText: TextView
-    private var fgSince = 0L
 
     private val prefs by lazy { getSharedPreferences("winamp", MODE_PRIVATE) }
 
@@ -212,14 +210,14 @@ class MainActivity : ComponentActivity() {
     private fun setCollection(m: PresetLibrary.Mode) {
         val ok = library.rebuild(m)
         prefs.edit().putString("collection", library.mode.name).apply()
-        if (!ok) toast("\"Mis presets\" está vacía: importa tus presets. Usando Cream of the Crop")
+        if (!ok) toast("La Selección está vacía: importa presets. Usando Cream of the Crop")
         else toast("${library.mode.label}: ${library.size} presets")
         collectionBtn.text = shortLabel()
         viz.next()
     }
 
     private fun shortLabel() = when (library.mode) {
-        PresetLibrary.Mode.MI_WINAMP -> "Míos"
+        PresetLibrary.Mode.MI_WINAMP -> "Selección"
         PresetLibrary.Mode.COTC -> "CotC"
         PresetLibrary.Mode.TODOS -> "Todos"
         PresetLibrary.Mode.FAVORITOS -> "Favoritos"
@@ -227,7 +225,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showCollectionMenu(anchor: View) {
         val menu = PopupMenu(this, anchor)
-        menu.menu.add(0, 1, 0, "Mis presets (${library.mineCount})")
+        menu.menu.add(0, 1, 0, "Selección Kosmofonic (${library.mineCount})")
         menu.menu.add(0, 2, 1, "Cream of the Crop")
         menu.menu.add(0, 3, 2, "Todos")
         menu.menu.add(0, 6, 3, "★ Favoritos (${library.favoriteCount})")
@@ -252,6 +250,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
+        // Las versiones de prueba tenían tres calidades (Ahorro/Normal/Alta); ahora solo Ultra y Ahorro
+        prefs.edit().putString("quality", chosenQuality().name).apply()
         library = PresetLibrary(this)
         library.shuffle = prefs.getBoolean("shuffle", true)
         val savedMode = runCatching { PresetLibrary.Mode.valueOf(prefs.getString("collection", "MI_WINAMP")!!) }
@@ -268,8 +268,7 @@ class MainActivity : ComponentActivity() {
         }
         viz.hardCuts = prefs.getBoolean("hardCuts", false)
         viz.boost.amount = prefs.getFloat("beatBoost", 0f)
-        viz.quality = runCatching { VisualizerView.Quality.valueOf(prefs.getString("quality", "NORMAL")!!) }
-            .getOrDefault(VisualizerView.Quality.NORMAL)
+        viz.quality = chosenQuality()
         vizFrame.addView(viz, FrameLayout.LayoutParams(MATCH, MATCH))
 
         banner = TextView(this).apply {
@@ -277,11 +276,6 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(14), dp(10), dp(14), dp(10)); alpha = 0f; maxLines = 2
         }
         vizFrame.addView(banner, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
-        statsText = TextView(this).apply {
-            setTextColor(Color.WHITE); textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE
-            setBackgroundColor(Color.argb(150, 0, 0, 0)); setPadding(dp(8), dp(4), dp(8), dp(4)); visibility = View.GONE
-        }
-        vizFrame.addView(statsText, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(8), dp(8), 0) })
         overlay = buildOverlay()
         vizFrame.addView(overlay, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(12)) })
         plPanel = PlaylistPanel(this, plHost).apply { visibility = View.GONE }
@@ -324,13 +318,14 @@ class MainActivity : ComponentActivity() {
             runOnUiThread { if (!isFinishing) offerCrashReport() }
         }, "cierres").start()
 
-        if (Build.VERSION.SDK_INT >= 33 &&
+        // La primera vez, el permiso de notificaciones lo pide la guía de bienvenida (explicando para qué es)
+        if (prefs.getBoolean("welcomeDone", false) && Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
 
         if (library.size == 0) toast("No se encontraron presets en el APK")
         else if (savedMode == PresetLibrary.Mode.MI_WINAMP && library.mode != savedMode)
-            toast("Toca el botón de los libros para importar tus presets")
+            toast("Toca el botón de los libros para elegir otra colección de presets")
     }
 
     /** Si la app se cerró sola la última vez, ofrece compartir el reporte (una sola vez por cierre). */
@@ -340,7 +335,8 @@ class MainActivity : ComponentActivity() {
         prefs.edit().putString("crashSeen", f.name).apply()
         android.app.AlertDialog.Builder(this)
             .setTitle("Kosmofonic se cerró inesperadamente")
-            .setMessage("Se guardó un reporte con el error. ¿Quieres compartirlo para corregirlo? Puedes pegarlo en el chat.")
+            .setMessage("Se guardó un reporte técnico de lo que pasó. ¿Lo compartes con quien te pasó la app? " +
+                "Así se puede corregir. No incluye tu música ni datos personales.")
             .setPositiveButton("Compartir") { _, _ -> CrashLog.share(this, f.readText()) }
             .setNegativeButton("Ahora no", null)
             .show()
@@ -372,9 +368,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        fgSince = android.os.SystemClock.elapsedRealtime()
         applySettings()
         viz.onResume()
+        maybeAskFirstMusic()
+    }
+
+    /** Recién terminada la bienvenida y sin música en la lista: ofrecer elegirla (una sola vez). */
+    private fun maybeAskFirstMusic() {
+        val c = controller ?: return
+        if (!prefs.getBoolean("welcomeDone", false) || prefs.getBoolean("firstMusicAsked", false)) return
+        prefs.edit().putBoolean("firstMusicAsked", true).apply()
+        if (c.mediaItemCount > 0) return
+        android.app.AlertDialog.Builder(this)
+            .setTitle("¿Ponemos música?")
+            .setMessage("Elige tus canciones para empezar. \"Mi música\" muestra todo lo que tienes en el celular, " +
+                "ordenado por artista, álbum y carpeta.")
+            .setPositiveButton("Mi música") { _, _ -> openLibrary.launch(Intent(this, LibraryActivity::class.java)) }
+            .setNeutralButton("Otras formas") { _, _ -> showAddMenu(mainWin, append = false) }
+            .setNegativeButton("Después", null)
+            .show()
     }
 
     // ---------- Ajustes ----------
@@ -389,7 +401,6 @@ class MainActivity : ComponentActivity() {
 
     /** Lee los ajustes guardados y los aplica (al abrir y al volver de la pantalla de Ajustes). */
     private fun applySettings() {
-        applyLab()
         applyQuality(announce = false)
         ReplayGain.load(this)
         viz.presetSeconds = prefs.getFloat("presetSeconds", 25f).toDouble()
@@ -404,13 +415,10 @@ class MainActivity : ComponentActivity() {
         refreshToggles()
         updatePlayState()
     }
-    // El tiempo a la vista se suma en onPause: corre ANTES de que Ajustes se abra y lea el medidor
-    // (onStop llega después, y por eso Ajustes mostraba 0 minutos).
-    override fun onPause() { meterAddForeground(); viz.onPause(); super.onPause() }
+    override fun onPause() { viz.onPause(); super.onPause() }
 
     // ---------- Ahorro automático ----------
-    private fun chosenQuality() = runCatching { VisualizerView.Quality.valueOf(prefs.getString("quality", "NORMAL")!!) }
-        .getOrDefault(VisualizerView.Quality.NORMAL)
+    private fun chosenQuality() = VisualizerView.Quality.parse(prefs.getString("quality", null))
 
     /** El celular se está calentando de verdad: solo entonces se baja la resolución. */
     private fun overheated(): Boolean {
@@ -432,7 +440,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Ahorro automático en dos niveles, para que Alta se mantenga lo más posible:
+     * Ahorro automático en dos niveles, para que Ultra se mantenga lo más posible:
      *  - suave (ahorro del celular, batería ≤ 15 %, calor moderado): misma resolución, 30 cps
      *  - fuerte (calor severo): baja a Ahorro para proteger el celular
      */
@@ -443,8 +451,7 @@ class MainActivity : ComponentActivity() {
         val q = if (strong) VisualizerView.Quality.AHORRO else chosen
         if (q != viz.quality) viz.quality = q
         viz.fpsCap = if (reason != null) 30 else 0
-        val baseFps = if (q == VisualizerView.Quality.ALTA) viz.altaTune?.fps ?: q.fps else q.fps
-        val acting = reason != null && (strong || baseFps > 30) // ¿de verdad cambió algo?
+        val acting = reason != null && (strong || q.fps > 30) // ¿de verdad cambió algo?
         if (::qBtn.isInitialized) { qBtn.text = q.label + if (acting) " ⚡" else ""; qBtn.on = acting }
         val key = if (acting) "$reason/$strong" else null
         if (announce && key != autoReason) {
@@ -455,31 +462,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         autoReason = key
-    }
-
-    /** Medidor de consumo: suma el tiempo que Kosmofonic estuvo a la vista durante la medición. */
-    private fun meterAddForeground() {
-        val start = prefs.getLong("meterStart", 0L)
-        if (start == 0L || fgSince == 0L) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        val from = maxOf(fgSince, start)
-        if (now > from) prefs.edit().putLong("meterFgMs", prefs.getLong("meterFgMs", 0L) + (now - from)).apply()
-        fgSince = 0L
-    }
-
-    /** Laboratorio de Alta (Ajustes → Pruebas): ajuste fino y medidas sobre MilkDrop. */
-    private fun applyLab() {
-        val fps = prefs.getString("altaFps", "60")!!.toIntOrNull() ?: 60
-        val (mw, mh) = (prefs.getString("altaMesh", "64x48")!!.split("x").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: listOf(64, 48))
-        val sc = (prefs.getString("altaScale", "75")!!.toIntOrNull() ?: 75) / 100f
-        viz.altaTune = VisualizerView.Tune(fps, mw, mh, sc)
-        statsText.visibility = if (prefs.getBoolean("labStats", false)) View.VISIBLE else View.GONE
-    }
-
-    private fun refreshStats() {
-        if (statsText.visibility != View.VISIBLE) return
-        statsText.text = "%.0f cps · CPU %.1f ms · cuadro %.1f ms\npreset: último %.0f · prom %.0f · peor %.0f ms".format(
-            viz.statFps, viz.statCpuMs, viz.statFrameMs, viz.statLoadLastMs, viz.statLoadAvgMs, viz.statLoadMaxMs)
     }
 
     override fun onStop() {
@@ -522,6 +504,7 @@ class MainActivity : ComponentActivity() {
             pendingQueue?.let { pendingQueue = null; setQueue(it) }
             plPanel.refresh()
             checkMusicAccess()
+            if (!isFinishing && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) maybeAskFirstMusic()
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -569,7 +552,7 @@ class MainActivity : ComponentActivity() {
                 updatePlayState()
             }
             if (tick % 40 == 0) applyQuality(announce = true) // cada ~10 s: batería y temperatura
-            if (tick % 4 == 0) { refreshSleep(); refreshOverlay(); refreshStats() }
+            if (tick % 4 == 0) { refreshSleep(); refreshOverlay() }
             ui.postDelayed(this, 250)
         }
     }
@@ -661,7 +644,7 @@ class MainActivity : ComponentActivity() {
         override fun onPrev() { controller?.seekToPreviousMediaItem() }
         override fun onPlay() {
             val c = controller ?: return
-            if (c.mediaItemCount == 0) { pickFiles.launch(arrayOf("audio/*")); return }
+            if (c.mediaItemCount == 0) { showAddMenu(mainWin, append = false); return }
             if (stopped) c.seekTo(0)
             stopped = false
             c.play()
@@ -669,7 +652,7 @@ class MainActivity : ComponentActivity() {
         override fun onPause() { controller?.let { if (it.isPlaying) it.pause() else if (!stopped) it.play() } }
         override fun onStop() { controller?.let { it.pause(); it.seekTo(0) }; stopped = true }
         override fun onNext() { controller?.seekToNextMediaItem() }
-        override fun onEject() { pickFiles.launch(arrayOf("audio/*")) }
+        override fun onEject() { showAddMenu(mainWin, append = false) }
         override fun onSeek(fraction: Float) { controller?.let { if (it.duration > 0) it.seekTo((it.duration * fraction).toLong()) } }
         override fun onVolume(v: Float) { controller?.volume = v }
         override fun onShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
@@ -821,19 +804,7 @@ class MainActivity : ComponentActivity() {
             m.show()
         }
 
-        override fun onAdd(anchor: View) {
-            val m = PopupMenu(this@MainActivity, anchor)
-            m.menu.add(0, 9, 0, "📚 Biblioteca: artistas, álbumes, carpetas…")
-            m.menu.add(0, 1, 1, "🎵 Canciones sueltas… (se suman al final)")
-            m.menu.add(0, 2, 2, "📁 Una carpeta completa… (se suma al final)")
-            m.setOnMenuItemClickListener { item ->
-                if (item.itemId == 9) { openLibrary.launch(Intent(this@MainActivity, LibraryActivity::class.java)); return@setOnMenuItemClickListener true }
-                appendNext = true
-                if (item.itemId == 1) pickFiles.launch(arrayOf("audio/*")) else pickFolder.launch(null)
-                true
-            }
-            m.show()
-        }
+        override fun onAdd(anchor: View) = showAddMenu(anchor, append = true)
 
         override fun onRemove(anchor: View) {
             val c = controller ?: return
@@ -865,6 +836,25 @@ class MainActivity : ComponentActivity() {
             }
             m.show()
         }
+    }
+
+    /**
+     * Agregar música: la Biblioteca es lo más cómodo (toda la música del celular, sin elegir carpetas).
+     * append = true suma al final de la lista (botón + de la lista); false la reemplaza (⏏ o Play sin música).
+     */
+    private fun showAddMenu(anchor: View, append: Boolean) {
+        val m = PopupMenu(this, anchor)
+        val tail = if (append && (controller?.mediaItemCount ?: 0) > 0) " (se suman al final)" else ""
+        m.menu.add(0, 9, 0, "📚 Mi música: artistas, álbumes, carpetas…")
+        m.menu.add(0, 1, 1, "🎵 Elegir canciones sueltas…$tail")
+        m.menu.add(0, 2, 2, "📁 Una carpeta completa…$tail")
+        m.setOnMenuItemClickListener { item ->
+            if (item.itemId == 9) { openLibrary.launch(Intent(this, LibraryActivity::class.java)); return@setOnMenuItemClickListener true }
+            appendNext = append
+            if (item.itemId == 1) pickFiles.launch(arrayOf("audio/*")) else pickFolder.launch(null)
+            true
+        }
+        m.show()
     }
 
     private fun currentUris(): List<String> {
@@ -1159,15 +1149,13 @@ class MainActivity : ComponentActivity() {
         add(BarButton(this, R.drawable.ic_k_palette, "Skin").apply { setOnClickListener { showSkinMenu(it) } })
         qBtn = BarButton(this, R.drawable.ic_k_adjustments_horizontal, viz.quality.label, K.MOSTAZA)
         qBtn.setOnClickListener {
-            val all = VisualizerView.Quality.values()
-            val next = all[(chosenQuality().ordinal + 1) % all.size]
+            val next = if (chosenQuality() == VisualizerView.Quality.ALTA) VisualizerView.Quality.AHORRO else VisualizerView.Quality.ALTA
             prefs.edit().putString("quality", next.name).apply()
             applyQuality(announce = false)
-            if (qBtn.on == true) { toast("Elegiste ${next.label}; el ahorro automático sigue activo"); return@setOnClickListener }
+            if (qBtn.on == true) { toast("Elegiste ${next.label}; el celular está caliente o con poca batería, así que por ahora ahorra"); return@setOnClickListener }
             toast(when (next) {
-                VisualizerView.Quality.AHORRO -> "MilkDrop: ahorro (30 cps, baja resolución)"
-                VisualizerView.Quality.NORMAL -> "MilkDrop: normal (30 cps, media resolución)"
-                VisualizerView.Quality.ALTA -> "MilkDrop: alta (alta resolución, ${viz.targetFps} cps)"
+                VisualizerView.Quality.AHORRO -> "MilkDrop en Ahorro: más ligero, cuida batería y temperatura"
+                VisualizerView.Quality.ALTA -> "MilkDrop en Ultra: máxima calidad y fluidez"
             })
         }
         add(qBtn)
@@ -1316,7 +1304,7 @@ class MainActivity : ComponentActivity() {
 
     private fun keepPermission(uri: Uri) {
         val ok = runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
-        if (!ok) toast("Android no guardó el permiso de esta música: dejará de sonar al cerrar la app. Revisa Ajustes → Permisos.")
+        if (!ok) toast("Android no guardó el permiso de esta música: dejará de sonar al cerrar la app. Revisa Ajustes → Acceso a tu música.")
     }
 
     /**

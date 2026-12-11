@@ -17,7 +17,7 @@ import kotlin.random.Random
 class PresetLibrary(private val context: Context) {
 
     enum class Mode(val label: String) {
-        MI_WINAMP("Mis presets"), COTC("Cream of the Crop"), TODOS("Todos"), FAVORITOS("Favoritos")
+        MI_WINAMP("Selección Kosmofonic"), COTC("Cream of the Crop"), TODOS("Todos"), FAVORITOS("Favoritos")
     }
 
     private class Entry(val name: String, val category: String, val asset: String?, val file: File?) {
@@ -199,7 +199,7 @@ class PresetLibrary(private val context: Context) {
     }
 
     companion object {
-        const val MINE = "Mis presets"
+        const val MINE = "Selección"
         private val TEX_EXT = Regex("\\.(jpg|jpeg|png|tga|bmp|dds)$", RegexOption.IGNORE_CASE)
         private val NON_ALNUM = Regex("[^a-z0-9]")
         fun norm(n: String) = n.lowercase().replace(NON_ALNUM, "")
