@@ -311,7 +311,7 @@ class MainActivity : ComponentActivity() {
         refreshToggles()
         connectPlayer()
         handleViewIntent(intent)
-        if (!prefs.getBoolean("welcomeDone", false)) startActivity(Intent(this, WelcomeActivity::class.java))
+        if (!WelcomeActivity.isDone(prefs)) startActivity(Intent(this, WelcomeActivity::class.java))
         else Thread({
             // Primero se leen los cierres que registró Android (MilkDrop, congelamientos), luego se ofrece el reporte
             runCatching { CrashLog.collectSystemExits(this) }
@@ -319,7 +319,7 @@ class MainActivity : ComponentActivity() {
         }, "cierres").start()
 
         // La primera vez, el permiso de notificaciones lo pide la guía de bienvenida (explicando para qué es)
-        if (prefs.getBoolean("welcomeDone", false) && Build.VERSION.SDK_INT >= 33 &&
+        if (WelcomeActivity.isDone(prefs) && Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
 
@@ -376,7 +376,7 @@ class MainActivity : ComponentActivity() {
     /** Recién terminada la bienvenida y sin música en la lista: ofrecer elegirla (una sola vez). */
     private fun maybeAskFirstMusic() {
         val c = controller ?: return
-        if (!prefs.getBoolean("welcomeDone", false) || prefs.getBoolean("firstMusicAsked", false)) return
+        if (!WelcomeActivity.isDone(prefs) || prefs.getBoolean("firstMusicAsked", false)) return
         prefs.edit().putBoolean("firstMusicAsked", true).apply()
         if (c.mediaItemCount > 0) return
         android.app.AlertDialog.Builder(this)

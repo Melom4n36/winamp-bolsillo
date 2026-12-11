@@ -285,9 +285,21 @@ class WelcomeActivity : ComponentActivity() {
     }
 
     private fun finishGuide() {
-        getSharedPreferences("winamp", MODE_PRIVATE).edit().putBoolean("welcomeDone", true).apply()
+        getSharedPreferences("winamp", MODE_PRIVATE).edit().putInt(KEY, GUIDE_VERSION).apply()
         finish()
     }
 
     private fun dp(v: Int) = K.dp(this, v)
+
+    companion object {
+        /**
+         * Versión de la guía. Al cambiar la guía se sube este número y se vuelve a mostrar una vez,
+         * aunque ya se hubiera visto la anterior (o Android la haya marcado vista al restaurar un respaldo).
+         * 1 = guía corta original (marcada con "welcomeDone"); 2 = guía completa de 8 pasos.
+         */
+        const val GUIDE_VERSION = 2
+        private const val KEY = "welcomeVersion"
+
+        fun isDone(prefs: android.content.SharedPreferences) = prefs.getInt(KEY, 0) >= GUIDE_VERSION
+    }
 }
