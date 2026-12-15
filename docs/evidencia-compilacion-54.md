@@ -8,7 +8,7 @@ Base `aa8e12b` (compilación 54) contra la rama `linea-base-1.0`. Generado con `
 |---|---|
 | `assets/` (skins, presets, `presets_index.txt`), `cpp/` (projectM, puente JNI) y `res/` | **0 archivos modificados** respecto a 54 |
 | Código de la app (Kotlin) | Cambios casi todos **solo aditivos** (tabla abajo): una línea de medición protegida por `Diagnostics.on` |
-| Líneas eliminadas en todo el código Kotlin | **0**. (La renombrada `load()→loadImpl()` en `MusicLibrary` es la única modificación de una línea existente: ahora `load()` mide y llama a `loadImpl()`) |
+| Líneas eliminadas en todo el código Kotlin | **0**. (En `MusicLibrary` se añadió un `load()` que mide y llama al código original, ahora llamado `loadImpl()`; el cuerpo original no cambió) |
 | Manifiesto | Etiqueta de la app pasa a placeholder (`Kosmofonic` en estable) + una actividad nueva no exportada |
 | Recursos externos al compilar | Fijados por commit; el script comprueba 9,795 presets, 67 texturas y la huella SHA-256 del índice (**ejecutado aquí: coincide**) |
 | Pruebas JVM de lógica nueva | `DiagMathTest`: 7/7 pasan (compilado con kotlinc fuera de Gradle) |
