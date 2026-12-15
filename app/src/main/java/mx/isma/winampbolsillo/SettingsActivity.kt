@@ -105,6 +105,8 @@ class SettingsActivity : ComponentActivity() {
         col.addView(K.section(this, "ACERCA DE"))
         val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
         col.addView(K.card(this).apply {
+            // Acceso oculto al diagnóstico (pulsación larga)
+            setOnLongClickListener { startActivity(Intent(this@SettingsActivity, DiagnosticsActivity::class.java)); true }
             addView(K.body(this@SettingsActivity, "Kosmofonic $ver · versión de prueba").apply { textSize = 17f; setTextColor(K.MARINO) })
             addView(K.hint(this@SettingsActivity,
                 "Visualizador: projectM (LGPL 2.1), la reimplementación libre de MilkDrop de Ryan Geiss.\n" +

@@ -109,6 +109,13 @@ object MusicLibrary {
 
     /** Lee todas las canciones (sin tonos de llamada ni notas de voz). Llamar fuera del hilo de pantalla. */
     fun load(context: Context): List<Song> {
+        val t0 = System.nanoTime()
+        val songs = loadImpl(context)
+        if (Diagnostics.on) Diagnostics.libraryLoaded(songs.size, (System.nanoTime() - t0) / 1e6f)
+        return songs
+    }
+
+    private fun loadImpl(context: Context): List<Song> {
         if (!hasPermission(context)) return emptyList()
         @Suppress("DEPRECATION")
         val folderCol = if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.RELATIVE_PATH else MediaStore.Audio.Media.DATA

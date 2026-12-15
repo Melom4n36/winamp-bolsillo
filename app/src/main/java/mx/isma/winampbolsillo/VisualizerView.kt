@@ -135,6 +135,7 @@ class VisualizerView(
         if (lastDrawnChangeMs == 0L) { lastDrawnChangeMs = now; return }
         if (now - lastDrawnChangeMs > 3000) {
             Log.w(TAG, "El hilo de MilkDrop no dibujó en 3 s; se reanuda")
+            Diagnostics.event("hilo_gl_reanudado", "sin dibujar 3 s")
             lastDrawnChangeMs = now
             super.onResume()
             requestRender()
@@ -204,9 +205,11 @@ class VisualizerView(
     private fun loadOnGlThread(i: Int, smooth: Boolean) {
         val t0 = System.nanoTime()
         val data = library.read(i) ?: return
+        val tRead = System.nanoTime()
         ProjectM.nLoadPreset(handle, data, smooth)
         // Cuánto se detuvo el dibujo por cargar el preset (lectura + análisis + shaders)
         val ms = (System.nanoTime() - t0) / 1e6f
+        if (Diagnostics.on) Diagnostics.presetLoad(library.nameOf(i), (tRead - t0) / 1e6f, (System.nanoTime() - tRead) / 1e6f)
         loadCount++
         statLoadLastMs = ms
         statLoadAvgMs += (ms - statLoadAvgMs) / minOf(loadCount, 20)
@@ -225,6 +228,7 @@ class VisualizerView(
 
     private inner class Renderer : GLSurfaceView.Renderer {
         private var statFrames = 0
+        private var diagLastNs = 0L
         private var fpsWindowStart = 0L
         private var fpsWindowFrames = 0
         private var surfW = 0
@@ -266,6 +270,7 @@ class VisualizerView(
             val loud = now - lastLoudNs < 1_500_000_000L
             if (playing && loud && now - sameSinceNs > 8_000_000_000L) {
                 Log.w(TAG, "Imagen congelada 8 s con música sonando (preset ${library.current}); reiniciando projectM")
+                Diagnostics.event("watchdog_reinicio_projectm", "preset=${library.nameOf(library.current)} congelado 8 s con música")
                 ProjectM.nDestroy(handle)
                 createProjectM(surfW, surfH)
                 val again = if (locked && library.current >= 0) library.current else library.next()
@@ -326,12 +331,18 @@ class VisualizerView(
             if (++statFrames % 120 == 0) {
                 GLES30.glFinish()
                 statFrameMs = (System.nanoTime() - t0) / 1e6f
+                Diagnostics.glFrame(statFrameMs)
             }
             val now = System.nanoTime()
+            if (Diagnostics.on) {
+                Diagnostics.frame(if (diagLastNs == 0L) 0f else (now - diagLastNs) / 1e6f, cpu)
+                diagLastNs = now
+            }
             if (fpsWindowStart == 0L) fpsWindowStart = now
             fpsWindowFrames++
             if (now - fpsWindowStart >= 1_000_000_000L) {
                 statFps = fpsWindowFrames * 1e9f / (now - fpsWindowStart)
+                Diagnostics.fps(statFps)
                 fpsWindowStart = now; fpsWindowFrames = 0
             }
             drawnFrames++

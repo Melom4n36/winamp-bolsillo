@@ -178,6 +178,7 @@ class LibraryActivity : ComponentActivity() {
     }
 
     private fun refresh() {
+        val diagT0 = System.nanoTime()
         for ((t, v) in tabViews) {
             val on = t == tab
             v.setTextColor(if (on) Color.WHITE else K.MARINO)
@@ -206,6 +207,7 @@ class LibraryActivity : ComponentActivity() {
         }
         rowsAdapter.notifyDataSetChanged()
         list.setSelection(0)
+        if (Diagnostics.on) Diagnostics.libraryRefresh(query.isNotBlank(), rows.size, (System.nanoTime() - diagT0) / 1e6f)
     }
 
     private fun regroup(): List<Group> = when (tab) {

@@ -248,16 +248,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Diagnostics.onActivityCreate()
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         // Las versiones de prueba tenían tres calidades (Ahorro/Normal/Alta); ahora solo Ultra y Ahorro
         prefs.edit().putString("quality", chosenQuality().name).apply()
+        val diagT0 = System.nanoTime()
         library = PresetLibrary(this)
         library.shuffle = prefs.getBoolean("shuffle", true)
         val savedMode = runCatching { PresetLibrary.Mode.valueOf(prefs.getString("collection", "MI_WINAMP")!!) }
             .getOrDefault(PresetLibrary.Mode.MI_WINAMP)
         library.rebuild(savedMode)
+        val diagT1 = System.nanoTime()
         val textures = PresetLibrary.ensureTextures(this)
+        if (Diagnostics.on) {
+            Diagnostics.span("arranque.biblioteca_de_presets_en_onCreate", (diagT1 - diagT0) / 1e6f)
+            Diagnostics.span("arranque.texturas_en_onCreate", (System.nanoTime() - diagT1) / 1e6f)
+        }
 
         // Arriba: pantalla LCD y barra de posición. En medio: MilkDrop. Abajo: botones.
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
@@ -361,6 +368,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         CaptureService.instance?.setPaused(false)
         super.onStart()
+        Diagnostics.onActivityStart(this)
         AudioTap.enabled = true
         viz.active = plPanel.visibility != View.VISIBLE && prefs.getBoolean("showViz", true)
         ui.post(ticker)
@@ -470,6 +478,7 @@ class MainActivity : ComponentActivity() {
         AudioTap.enabled = false
         ui.removeCallbacks(ticker)
         saveQueue(force = true)
+        Diagnostics.onActivityStop()
         super.onStop()
     }
 

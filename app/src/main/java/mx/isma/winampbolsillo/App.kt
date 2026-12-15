@@ -15,6 +15,7 @@ import java.util.Locale
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        Diagnostics.init(this)
         CrashLog.install(this)
     }
 }

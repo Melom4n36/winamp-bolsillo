@@ -1,0 +1,178 @@
+# Registro maestro de hallazgos (reconciliado)
+
+**Base:** compilación 54, commit `aa8e12b` · **Rama de trabajo:** `linea-base-1.0` · **Fecha:** 15 dic 2026
+
+Reúne en una sola lista los hallazgos de mi informe de auditoría (`informe-auditoria-cruzada-1.0.md`, IDs `SEG/REN/AUD/BIB/UI/CAL/ADD`) y los 43 puntos de la revisión de ChatGPT (que llegaron sin identificador; aquí se numeran `GPT-01…GPT-43` en el orden en que aparecen). Cada problema cuenta **una sola vez**: el ID maestro es el de mi informe y los duplicados quedan fusionados. Archivo, líneas, causa, prueba y criterio de aceptación de cada ID están en el informe original, que sigue siendo la referencia.
+
+## 1. Cuenta reconciliada
+
+- Hallazgos únicos: **71** (mi informe tenía 52 + 21 = 73 filas; 4 estaban duplicadas y 2 son nuevas de este encargo).
+- Puntos de ChatGPT: **43** (no 42 como escribí antes). Se reparten en 44 hallazgos únicos; dos puntos de ChatGPT eran el mismo defecto (GPT-26 y GPT-27 → BIB-01) y otros dos son facetas del mismo (GPT-14 y GPT-30 → REN-07). GPT-24 abarca dos mediciones distintas (AUD-06 y AUD-07).
+
+| Categoría | Cantidad |
+|---|---|
+| Defecto confirmado | 24 |
+| Riesgo potencial | 22 |
+| Ya corregido (en esta rama o antes) | 5 |
+| Medición pendiente | 12 |
+| Nueva funcionalidad / mejora de arquitectura | 8 |
+| **Total** | **71** |
+
+## 2. Errata de mi informe anterior
+
+- Los puntos de ChatGPT son **43**, no 42 (8 + 10 + 7 + 7 + 6 + 5). Los porcentajes del resumen ejecutivo (22/9/3/2/6) quedan reemplazados por la cuenta de arriba.
+- §4.2 listaba 23 IDs bajo «Confirmado 22», marcaba REN-06 a la vez como confirmado y parcial, y REN-11 como confirmado y «requiere medición». Las categorías vigentes son las de este registro.
+- Filas duplicadas: BIB-04 = REN-07; ADD-02 = REN-06; ADD-18 = UI-05; ADD-13 ⊂ AUD-08. Por eso los «21 hallazgos nuevos» eran en realidad 18 distintos.
+- El resumen ejecutivo remitía a «§10» para la recomendación; está en **§11** (§10 es Riesgos y reversión).
+- «Ya corregido: 3» no tenía IDs. En realidad, antes de este encargo ya estaban resueltos: API 36, NDK r29 + 16 KB, Media3 1.11, diagnóstico de cierres nativos, política de errores de reproducción, cola atómica del servicio, permisos y gestos (Etapas 0, 1 y 3 del plan de noviembre).
+- Varios IDs de ChatGPT se solapaban con mis hallazgos en categorías distintas (p. ej. REN-04 es un riesgo propio, no un punto suyo).
+
+Todas las cifras siguen referidas al commit `aa8e12b`; los números de línea del informe original no cambian porque esta rama solo añade líneas (ver docs/evidencia-compilacion-54.md).
+
+## 3. Registro maestro
+
+Prioridad actualizada con tu contexto (instalación única, sin distribución): `P1*` = P0 antes de repartir la app. Estado en rama: lo que cambió en `linea-base-1.0`.
+
+### Defecto confirmado (24)
+
+| ID | Hallazgo | Prio | Origen | Estado en la rama |
+|---|---|---|---|---|
+| SEG-01 | Firma de release = llave de depuración (pública en el repo) | P1* | GPT-01 | Firma de producción preparada e INACTIVA (build.gradle.kts, env KOSMOFONIC_KEYSTORE). Ejecutar la migración requiere tu autorización. *P0 antes de repartir la app a otras personas. |
+| SEG-02 | README dice repo privado; el repo es público (y expone llave y recursos de terceros) | P1 | GPT-02 | Motivo del repo público aclarado (cuota de Actions). Transición a privado preparada, no ejecutada. |
+| SEG-05 | Importaciones ZIP sin límites | P2 | GPT-04 | Sin cambios (Encargo 03). |
+| SEG-06 | Restauración de respaldos no transaccional | P1 | GPT-05 | Diseño en docs/migracion-firma-y-datos.md §5. |
+| REN-06 | Analizador del skin congelado cuando MilkDrop no dibuja (ADD-02 fusionado) | P1 | GPT-13 | Sin cambios (audio: no se toca en este encargo). |
+| REN-07 | Búsqueda, orden y agrupación en el hilo principal; norm() recalculado (BIB-04 fusionado) | P2 | GPT-14, GPT-30 | Medición añadida: biblioteca.refrescar_*. Medido en JVM: 170–370 ms ordenando 10,000. |
+| REN-08 | Copia de skins incluidos en el hilo principal tras cada actualización | P2 | GPT-15 | Sin cambios. |
+| REN-12 | Consulta SAF en el hilo principal desde la lista de reproducción | P2 | Auditoría propia | Sin cambios. |
+| AUD-01 | Firma de cola débil (tamaño+primero+último) | P2 | GPT-19 | Prueba de caracterización añadida (QueueSignatureTest). |
+| AUD-02 | Listas guardadas no atómicas; nombres que colisionan o se ocultan con _ | P1 | GPT-20 | Diseño en docs/migracion-firma-y-datos.md §4. |
+| AUD-03 | Reconexión por nombre ambigua con duplicados | P1 | GPT-21 | Diseño en docs/migracion-firma-y-datos.md §6. |
+| AUD-04 | Recorte duro del EQ (preamplificador × bandas), sin limitador ni dither | P1 | GPT-22 | Sin cambios (no se optimiza audio todavía). |
+| AUD-08 | Estado no restaurado: aleatorio, repetición, volumen (ADD-13 fusionado) | P2 | GPT-25 | Permisos ya estaban resueltos (Permisos.kt). |
+| BIB-02 | Resultado negativo de portada sin caducidad | P3 | GPT-28 | Sin cambios. |
+| BIB-03 | Sin portadas en Android 8–9 | P3 | GPT-29 | Sin cambios. |
+| UI-02 | Controles de Canvas sin accesibilidad | P2 | GPT-34 | Sin cambios. |
+| CAL-02 | Cobertura de pruebas casi nula | P1 | GPT-40 | AVANCE: +9 pruebas JVM y 1 prueba Robolectric opcional; 7 de ellas ejecutadas aquí. |
+| CAL-04 | README y LEEME desactualizados | P3 | GPT-42 | Sin cambios. |
+| ADD-01 | Identidad de canción = id de MediaStore: otra canción tras restaurar o reindexar | P1 | Auditoría propia | Diseño completo en docs/migracion-firma-y-datos.md §3. |
+| ADD-04 | Carrera al cambiar de skin (gana el último en terminar) | P2 | Auditoría propia | Sin cambios. |
+| ADD-05 | Permisos.revisar en el hilo principal (Ajustes) | P3 | Auditoría propia | Sin cambios. |
+| ADD-07 | updateKbps crea un hilo por canción y usa SAF | P3 | Auditoría propia | Sin cambios. |
+| ADD-11 | Archivos .pyc versionados | P3 | Auditoría propia | Sin cambios. |
+| ADD-19 | Texto de licencias de Ajustes genérico | P3 | Auditoría propia | Sin cambios. |
+
+### Riesgo potencial (22)
+
+| ID | Hallazgo | Prio | Origen | Estado en la rama |
+|---|---|---|---|---|
+| SEG-03 | Licencias de skins, presets y texturas sin verificar | P1 | GPT-03 | Revisión inicial en docs/licencias-y-redistribucion.md. Verificación por recurso pendiente. |
+| SEG-04 | Cumplimiento LGPL 2.1 de projectM | P1 | GPT-03 | Cumple en lo técnico (biblioteca compartida); faltan texto de licencia y avisos de proyectos incluidos (ver documento de licencias). |
+| SEG-07 | Reportes de error pueden incluir nombres de archivo | P2 | GPT-06 | Sin cambios; texto de privacidad por corregir. |
+| SEG-10 | allowBackup sin reglas y servicio exportado sin lista de controladores | P2 | Auditoría propia | Sin cambios. |
+| REN-04 | Falsos positivos del watchdog (presets estáticos) | P2 | GPT-11 | Eventos del watchdog ahora se registran siempre (eventos.jsonl). |
+| AUD-09 | Candado compartido entre hilo de pantalla y de GL en AudioTap | P3 | Auditoría propia | Sin cambios. |
+| BIB-01 | Portadas: caché por albumId sin tamaño (cubre 2 puntos de ChatGPT) | P2 | GPT-26, GPT-27 | Sin cambios. |
+| BIB-05 | Recarga completa de MediaStore ante cualquier cambio | P3 | GPT-31 | Sin cambios. |
+| BIB-06 | IS_MUSIC oculta audio no clasificado como música | P3 | Auditoría propia | Sin cambios. |
+| UI-01 | MainActivity de 1,351 líneas | P2 | GPT-33 | ChatGPT decía ≈1,352; dato corregido. |
+| ADD-03 | Doble restauración de cola (servicio y pantalla) | P2 | Auditoría propia | Sin cambios. |
+| ADD-08 | Skin.base sin sincronización | P3 | Auditoría propia | Sin cambios. |
+| ADD-09 | Avisos (Toast) del servicio pueden acumularse | P3 | Auditoría propia | Sin cambios. |
+| ADD-10 | skins.yml descarga y empuja a una rama con token de escritura | P3 | Auditoría propia | Acción fijada por SHA; sin más cambios. |
+| ADD-12 | Permisos RECORD_AUDIO/MediaProjection exigirán declaración en Play | P3 | Auditoría propia | Play no es prioridad. |
+| ADD-14 | Concesión temporal en ACTION_VIEW | P3 | Auditoría propia | Sin cambios. |
+| ADD-15 | Posible doble bucle de cuadros tras onResume | P3 | Auditoría propia | Sin cambios. |
+| ADD-16 | Hilo de captura sin join y con arreglo por lectura | P3 | Auditoría propia | Sin cambios. |
+| ADD-20 | versionCode = número de corrida: choca con compilaciones locales | P2 | Auditoría propia | Mitigado en rama: KOSMOFONIC_VERSION_CODE y numeración local (ver riesgos). |
+| ADD-21 | Favoritos de presets ligados a ruta (COTC) | P3 | Auditoría propia | Mitigado: COTC fijado en un commit. |
+| ADD-22 | NUEVO: rutas largas de Windows (presets de hasta 182 caracteres) rompen la compilación local | P1 | Auditoría propia | Detectado y verificado por compilar.ps1 (no cambia el registro del sistema sin tu orden). |
+| ADD-23 | NUEVO: el historial de Git conserva llave y recursos aunque el repo pase a privado | P1 | Auditoría propia | Decisión tuya: ver docs/migracion-firma-y-datos.md §8. |
+
+### Ya corregido (en esta rama o antes) (5)
+
+| ID | Hallazgo | Prio | Origen | Estado en la rama |
+|---|---|---|---|---|
+| SEG-08 | Recursos externos sin revisión inmutable | P1 | GPT-07 | HECHO en rama: recursos.lock.json, tools/recursos.sh (verificado aquí: 9,795 presets, 67 texturas, huella del índice), acciones fijadas por SHA. |
+| SEG-09 | Sin separación experimental/estable | P1 | GPT-08 | HECHO en rama (sin compilar): variante experimental (.exp), CI manual por hitos, prerelease nunca 'latest'. |
+| CAL-01 | Lint no bloqueante y nunca ejecutado | P2 | GPT-39 | HECHO en rama (sin compilar): línea base + bloqueo de problemas nuevos. Falta generar app/lint-baseline.xml en tu equipo. |
+| CAL-03 | Métricas dispersas y sin exportar | P2 | GPT-41 | HECHO en rama (sin compilar la parte Android): Diagnostics.kt + DiagnosticsActivity.kt + JSON. |
+| CAL-05 | Solo se conservan 5 releases (incluidas las estables) | P2 | GPT-43 | HECHO en rama: las estables no se borran; solo experimentales (últimas 5). |
+
+### Medición pendiente (12)
+
+| ID | Hallazgo | Prio | Origen | Estado en la rama |
+|---|---|---|---|---|
+| REN-01 | Preparación de presets y texturas en onCreate (hilo principal) | P2 | GPT-09 | Medición añadida: arranque.* en el diagnóstico. No se optimiza. |
+| REN-02 | Lectura y carga de presets en el hilo de OpenGL | P2 | GPT-10 | Medición añadida: preset.preparacion_lectura / carga_projectm. |
+| REN-03 | 9 glReadPixels cada 30 cuadros y glFinish en producción | P2 | GPT-11 | Medición indirecta (histograma de cuadros); sin tocar el watchdog. |
+| REN-05 | Arreglo de PCM nuevo por bloque (GC) | P2 | GPT-12 | Medición de memoria Java/nativa cada 15 s; sin tocar AudioTap. |
+| REN-09 | Memoria de bitmaps HD (≈14.5 MB por skin; pico ≈2× al cambiar) | P2 | GPT-16 | Medición añadida (memoria gráfica/Java/PSS en muestras). |
+| REN-13 | Lectura de la cola en onCreate del servicio | P3 | Auditoría propia | Sin cambios. |
+| AUD-05 | Compatibilidad real de formatos, tasas, canales y salidas | P2 | GPT-23 | Matriz de pruebas en docs/instrucciones-manuales.md. |
+| AUD-06 | Gapless y frontera de ReplayGain | P2 | GPT-24 | Requiere prueba en el celular. |
+| AUD-07 | Sincronía audio/visual (Bluetooth) | P2 | GPT-24 | Requiere prueba en el celular. |
+| UI-05 | Pantallas pequeñas, grandes, plegables y orientación (ADD-18 fusionado) | P2 | GPT-37 | Requiere prueba manual. |
+| ADD-06 | Presets leídos como ISO-8859-1 y pasados como UTF-8 modificado | P3 | Auditoría propia | Sin cambios. |
+| ADD-17 | Costo del EQ muestra a muestra (10 biquads) | P3 | Auditoría propia | Sin cambios. |
+
+### Nueva funcionalidad / mejora de arquitectura (8)
+
+| ID | Hallazgo | Prio | Origen | Estado en la rama |
+|---|---|---|---|---|
+| SEG-11 | Sin R8/AAB (APK sin reducir) | P3 | Auditoría propia | Fuera de alcance (no es prioridad sin Play). |
+| REN-10 | Brecha Ultra↔Ahorro (6.3× en píxeles) | P3 | GPT-17 | Sin cambios. |
+| REN-11 | Calidad gráfica adaptativa | P3 | GPT-18 | Sin cambios (Encargo 03+). |
+| BIB-07 | Sin repositorio unificado de pistas, metadatos y portadas | P1 | GPT-32 | Modelo de identidad diseñado desde ahora (migracion §3) para una sola migración. |
+| UI-03 | Selector textual de 69 skins sin vistas previas | P3 | GPT-35 | Sin cambios. |
+| UI-04 | Dos lenguajes visuales (reproductor vs pantallas claras) | P3 | GPT-36 | Sin cambios. |
+| UI-06 | Descubrimiento de gestos y funciones | P3 | GPT-38 | Sin cambios. |
+| UI-07 | Textos incrustados, sin strings.xml | P3 | Auditoría propia | Sin cambios. |
+
+## 4. Correspondencia con los 43 puntos de ChatGPT
+
+| Punto | Texto | ID maestro |
+|---|---|---|
+| GPT-01 | Firma debug utilizada en release | SEG-01 |
+| GPT-02 | Discrepancia entre visibilidad pública y documentación | SEG-02 |
+| GPT-03 | Licencias de skins, presets, texturas y projectM | SEG-03, SEG-04 |
+| GPT-04 | Importaciones ZIP sin límites | SEG-05 |
+| GPT-05 | Restauración con modificaciones directas / aplicación parcial | SEG-06 |
+| GPT-06 | Posible información personal en reportes | SEG-07 |
+| GPT-07 | Recursos externos sin referencias inmutables | SEG-08 |
+| GPT-08 | Sin separación experimental/estable | SEG-09 |
+| GPT-09 | Preparación de texturas en onCreate | REN-01 |
+| GPT-10 | Carga y lectura de presets en el hilo GL | REN-02 |
+| GPT-11 | Nueve glReadPixels cada 30 cuadros (watchdog) | REN-03, REN-04 |
+| GPT-12 | Arreglos PCM frecuentes y copias | REN-05 |
+| GPT-13 | Analizador clásico depende del audio de MilkDrop | REN-06 |
+| GPT-14 | Búsqueda y agrupación en el hilo principal | REN-07 |
+| GPT-15 | Copia de skins al almacenamiento interno | REN-08 |
+| GPT-16 | Bitmaps HD y memoria | REN-09 |
+| GPT-17 | Ultra y Ahorro demasiado separadas | REN-10 |
+| GPT-18 | Posibilidad de calidad adaptativa | REN-11 |
+| GPT-19 | Firma de cola (tamaño, primero, último) | AUD-01 |
+| GPT-20 | Escritura directa de listas guardadas | AUD-02 |
+| GPT-21 | Reconexión por nombre con ambigüedad | AUD-03 |
+| GPT-22 | Recorte potencial EQ + preamplificador | AUD-04 |
+| GPT-23 | Compatibilidad de formatos, tasas, canales, salidas | AUD-05 |
+| GPT-24 | Gapless y sincronización audiovisual | AUD-06, AUD-07 |
+| GPT-25 | Restauración de permisos, posición y estado | AUD-08 |
+| GPT-26 | Caché de portadas por albumId | BIB-01 |
+| GPT-27 | Sin diferenciación por resolución | BIB-01 |
+| GPT-28 | Almacenamiento de resultados negativos | BIB-02 |
+| GPT-29 | Miniaturas anteriores a Android 10 | BIB-03 |
+| GPT-30 | Recálculo de búsquedas y agrupaciones | REN-07 |
+| GPT-31 | Actualización general de listas | BIB-05 |
+| GPT-32 | Repositorio unificado de metadatos y portadas | BIB-07 |
+| GPT-33 | MainActivity ≈1,352 líneas | UI-01 |
+| GPT-34 | Controles Canvas y accesibilidad | UI-02 |
+| GPT-35 | Selector textual de 69 skins | UI-03 |
+| GPT-36 | Coherencia visual entre pantallas | UI-04 |
+| GPT-37 | Pantallas pequeñas, grandes y horizontal | UI-05 |
+| GPT-38 | Descubrimiento de funciones y navegación | UI-06 |
+| GPT-39 | Lint no bloqueante | CAL-01 |
+| GPT-40 | Cobertura real de pruebas | CAL-02 |
+| GPT-41 | Métricas no consolidadas | CAL-03 |
+| GPT-42 | Documentación desactualizada | CAL-04 |
+| GPT-43 | Retención limitada de versiones | CAL-05 |

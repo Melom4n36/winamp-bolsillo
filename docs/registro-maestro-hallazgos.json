@@ -1,0 +1,660 @@
+[
+ {
+  "id": "SEG-01",
+  "titulo": "Firma de release = llave de depuración (pública en el repo)",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P1*",
+  "gpt": [
+   "GPT-01"
+  ],
+  "estado_rama": "Firma de producción preparada e INACTIVA (build.gradle.kts, env KOSMOFONIC_KEYSTORE). Ejecutar la migración requiere tu autorización. *P0 antes de repartir la app a otras personas."
+ },
+ {
+  "id": "SEG-02",
+  "titulo": "README dice repo privado; el repo es público (y expone llave y recursos de terceros)",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P1",
+  "gpt": [
+   "GPT-02"
+  ],
+  "estado_rama": "Motivo del repo público aclarado (cuota de Actions). Transición a privado preparada, no ejecutada."
+ },
+ {
+  "id": "SEG-03",
+  "titulo": "Licencias de skins, presets y texturas sin verificar",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P1",
+  "gpt": [
+   "GPT-03"
+  ],
+  "estado_rama": "Revisión inicial en docs/licencias-y-redistribucion.md. Verificación por recurso pendiente."
+ },
+ {
+  "id": "SEG-04",
+  "titulo": "Cumplimiento LGPL 2.1 de projectM",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P1",
+  "gpt": [
+   "GPT-03"
+  ],
+  "estado_rama": "Cumple en lo técnico (biblioteca compartida); faltan texto de licencia y avisos de proyectos incluidos (ver documento de licencias)."
+ },
+ {
+  "id": "SEG-05",
+  "titulo": "Importaciones ZIP sin límites",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-04"
+  ],
+  "estado_rama": "Sin cambios (Encargo 03)."
+ },
+ {
+  "id": "SEG-06",
+  "titulo": "Restauración de respaldos no transaccional",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P1",
+  "gpt": [
+   "GPT-05"
+  ],
+  "estado_rama": "Diseño en docs/migracion-firma-y-datos.md §5."
+ },
+ {
+  "id": "SEG-07",
+  "titulo": "Reportes de error pueden incluir nombres de archivo",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-06"
+  ],
+  "estado_rama": "Sin cambios; texto de privacidad por corregir."
+ },
+ {
+  "id": "SEG-08",
+  "titulo": "Recursos externos sin revisión inmutable",
+  "categoria": "Ya corregido (en esta rama o antes)",
+  "prioridad": "P1",
+  "gpt": [
+   "GPT-07"
+  ],
+  "estado_rama": "HECHO en rama: recursos.lock.json, tools/recursos.sh (verificado aquí: 9,795 presets, 67 texturas, huella del índice), acciones fijadas por SHA."
+ },
+ {
+  "id": "SEG-09",
+  "titulo": "Sin separación experimental/estable",
+  "categoria": "Ya corregido (en esta rama o antes)",
+  "prioridad": "P1",
+  "gpt": [
+   "GPT-08"
+  ],
+  "estado_rama": "HECHO en rama (sin compilar): variante experimental (.exp), CI manual por hitos, prerelease nunca 'latest'."
+ },
+ {
+  "id": "SEG-10",
+  "titulo": "allowBackup sin reglas y servicio exportado sin lista de controladores",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P2",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "SEG-11",
+  "titulo": "Sin R8/AAB (APK sin reducir)",
+  "categoria": "Nueva funcionalidad / mejora de arquitectura",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Fuera de alcance (no es prioridad sin Play)."
+ },
+ {
+  "id": "REN-01",
+  "titulo": "Preparación de presets y texturas en onCreate (hilo principal)",
+  "categoria": "Medición pendiente",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-09"
+  ],
+  "estado_rama": "Medición añadida: arranque.* en el diagnóstico. No se optimiza."
+ },
+ {
+  "id": "REN-02",
+  "titulo": "Lectura y carga de presets en el hilo de OpenGL",
+  "categoria": "Medición pendiente",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-10"
+  ],
+  "estado_rama": "Medición añadida: preset.preparacion_lectura / carga_projectm."
+ },
+ {
+  "id": "REN-03",
+  "titulo": "9 glReadPixels cada 30 cuadros y glFinish en producción",
+  "categoria": "Medición pendiente",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-11"
+  ],
+  "estado_rama": "Medición indirecta (histograma de cuadros); sin tocar el watchdog."
+ },
+ {
+  "id": "REN-04",
+  "titulo": "Falsos positivos del watchdog (presets estáticos)",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-11"
+  ],
+  "estado_rama": "Eventos del watchdog ahora se registran siempre (eventos.jsonl)."
+ },
+ {
+  "id": "REN-05",
+  "titulo": "Arreglo de PCM nuevo por bloque (GC)",
+  "categoria": "Medición pendiente",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-12"
+  ],
+  "estado_rama": "Medición de memoria Java/nativa cada 15 s; sin tocar AudioTap."
+ },
+ {
+  "id": "REN-06",
+  "titulo": "Analizador del skin congelado cuando MilkDrop no dibuja (ADD-02 fusionado)",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P1",
+  "gpt": [
+   "GPT-13"
+  ],
+  "estado_rama": "Sin cambios (audio: no se toca en este encargo)."
+ },
+ {
+  "id": "REN-07",
+  "titulo": "Búsqueda, orden y agrupación en el hilo principal; norm() recalculado (BIB-04 fusionado)",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-14",
+   "GPT-30"
+  ],
+  "estado_rama": "Medición añadida: biblioteca.refrescar_*. Medido en JVM: 170–370 ms ordenando 10,000."
+ },
+ {
+  "id": "REN-08",
+  "titulo": "Copia de skins incluidos en el hilo principal tras cada actualización",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-15"
+  ],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "REN-09",
+  "titulo": "Memoria de bitmaps HD (≈14.5 MB por skin; pico ≈2× al cambiar)",
+  "categoria": "Medición pendiente",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-16"
+  ],
+  "estado_rama": "Medición añadida (memoria gráfica/Java/PSS en muestras)."
+ },
+ {
+  "id": "REN-10",
+  "titulo": "Brecha Ultra↔Ahorro (6.3× en píxeles)",
+  "categoria": "Nueva funcionalidad / mejora de arquitectura",
+  "prioridad": "P3",
+  "gpt": [
+   "GPT-17"
+  ],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "REN-11",
+  "titulo": "Calidad gráfica adaptativa",
+  "categoria": "Nueva funcionalidad / mejora de arquitectura",
+  "prioridad": "P3",
+  "gpt": [
+   "GPT-18"
+  ],
+  "estado_rama": "Sin cambios (Encargo 03+)."
+ },
+ {
+  "id": "REN-12",
+  "titulo": "Consulta SAF en el hilo principal desde la lista de reproducción",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P2",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "REN-13",
+  "titulo": "Lectura de la cola en onCreate del servicio",
+  "categoria": "Medición pendiente",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "AUD-01",
+  "titulo": "Firma de cola débil (tamaño+primero+último)",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-19"
+  ],
+  "estado_rama": "Prueba de caracterización añadida (QueueSignatureTest)."
+ },
+ {
+  "id": "AUD-02",
+  "titulo": "Listas guardadas no atómicas; nombres que colisionan o se ocultan con _",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P1",
+  "gpt": [
+   "GPT-20"
+  ],
+  "estado_rama": "Diseño en docs/migracion-firma-y-datos.md §4."
+ },
+ {
+  "id": "AUD-03",
+  "titulo": "Reconexión por nombre ambigua con duplicados",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P1",
+  "gpt": [
+   "GPT-21"
+  ],
+  "estado_rama": "Diseño en docs/migracion-firma-y-datos.md §6."
+ },
+ {
+  "id": "AUD-04",
+  "titulo": "Recorte duro del EQ (preamplificador × bandas), sin limitador ni dither",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P1",
+  "gpt": [
+   "GPT-22"
+  ],
+  "estado_rama": "Sin cambios (no se optimiza audio todavía)."
+ },
+ {
+  "id": "AUD-05",
+  "titulo": "Compatibilidad real de formatos, tasas, canales y salidas",
+  "categoria": "Medición pendiente",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-23"
+  ],
+  "estado_rama": "Matriz de pruebas en docs/instrucciones-manuales.md."
+ },
+ {
+  "id": "AUD-06",
+  "titulo": "Gapless y frontera de ReplayGain",
+  "categoria": "Medición pendiente",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-24"
+  ],
+  "estado_rama": "Requiere prueba en el celular."
+ },
+ {
+  "id": "AUD-07",
+  "titulo": "Sincronía audio/visual (Bluetooth)",
+  "categoria": "Medición pendiente",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-24"
+  ],
+  "estado_rama": "Requiere prueba en el celular."
+ },
+ {
+  "id": "AUD-08",
+  "titulo": "Estado no restaurado: aleatorio, repetición, volumen (ADD-13 fusionado)",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-25"
+  ],
+  "estado_rama": "Permisos ya estaban resueltos (Permisos.kt)."
+ },
+ {
+  "id": "AUD-09",
+  "titulo": "Candado compartido entre hilo de pantalla y de GL en AudioTap",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "BIB-01",
+  "titulo": "Portadas: caché por albumId sin tamaño (cubre 2 puntos de ChatGPT)",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-26",
+   "GPT-27"
+  ],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "BIB-02",
+  "titulo": "Resultado negativo de portada sin caducidad",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P3",
+  "gpt": [
+   "GPT-28"
+  ],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "BIB-03",
+  "titulo": "Sin portadas en Android 8–9",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P3",
+  "gpt": [
+   "GPT-29"
+  ],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "BIB-05",
+  "titulo": "Recarga completa de MediaStore ante cualquier cambio",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P3",
+  "gpt": [
+   "GPT-31"
+  ],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "BIB-06",
+  "titulo": "IS_MUSIC oculta audio no clasificado como música",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "BIB-07",
+  "titulo": "Sin repositorio unificado de pistas, metadatos y portadas",
+  "categoria": "Nueva funcionalidad / mejora de arquitectura",
+  "prioridad": "P1",
+  "gpt": [
+   "GPT-32"
+  ],
+  "estado_rama": "Modelo de identidad diseñado desde ahora (migracion §3) para una sola migración."
+ },
+ {
+  "id": "UI-01",
+  "titulo": "MainActivity de 1,351 líneas",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-33"
+  ],
+  "estado_rama": "ChatGPT decía ≈1,352; dato corregido."
+ },
+ {
+  "id": "UI-02",
+  "titulo": "Controles de Canvas sin accesibilidad",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-34"
+  ],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "UI-03",
+  "titulo": "Selector textual de 69 skins sin vistas previas",
+  "categoria": "Nueva funcionalidad / mejora de arquitectura",
+  "prioridad": "P3",
+  "gpt": [
+   "GPT-35"
+  ],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "UI-04",
+  "titulo": "Dos lenguajes visuales (reproductor vs pantallas claras)",
+  "categoria": "Nueva funcionalidad / mejora de arquitectura",
+  "prioridad": "P3",
+  "gpt": [
+   "GPT-36"
+  ],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "UI-05",
+  "titulo": "Pantallas pequeñas, grandes, plegables y orientación (ADD-18 fusionado)",
+  "categoria": "Medición pendiente",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-37"
+  ],
+  "estado_rama": "Requiere prueba manual."
+ },
+ {
+  "id": "UI-06",
+  "titulo": "Descubrimiento de gestos y funciones",
+  "categoria": "Nueva funcionalidad / mejora de arquitectura",
+  "prioridad": "P3",
+  "gpt": [
+   "GPT-38"
+  ],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "UI-07",
+  "titulo": "Textos incrustados, sin strings.xml",
+  "categoria": "Nueva funcionalidad / mejora de arquitectura",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "CAL-01",
+  "titulo": "Lint no bloqueante y nunca ejecutado",
+  "categoria": "Ya corregido (en esta rama o antes)",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-39"
+  ],
+  "estado_rama": "HECHO en rama (sin compilar): línea base + bloqueo de problemas nuevos. Falta generar app/lint-baseline.xml en tu equipo."
+ },
+ {
+  "id": "CAL-02",
+  "titulo": "Cobertura de pruebas casi nula",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P1",
+  "gpt": [
+   "GPT-40"
+  ],
+  "estado_rama": "AVANCE: +9 pruebas JVM y 1 prueba Robolectric opcional; 7 de ellas ejecutadas aquí."
+ },
+ {
+  "id": "CAL-03",
+  "titulo": "Métricas dispersas y sin exportar",
+  "categoria": "Ya corregido (en esta rama o antes)",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-41"
+  ],
+  "estado_rama": "HECHO en rama (sin compilar la parte Android): Diagnostics.kt + DiagnosticsActivity.kt + JSON."
+ },
+ {
+  "id": "CAL-04",
+  "titulo": "README y LEEME desactualizados",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P3",
+  "gpt": [
+   "GPT-42"
+  ],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "CAL-05",
+  "titulo": "Solo se conservan 5 releases (incluidas las estables)",
+  "categoria": "Ya corregido (en esta rama o antes)",
+  "prioridad": "P2",
+  "gpt": [
+   "GPT-43"
+  ],
+  "estado_rama": "HECHO en rama: las estables no se borran; solo experimentales (últimas 5)."
+ },
+ {
+  "id": "ADD-01",
+  "titulo": "Identidad de canción = id de MediaStore: otra canción tras restaurar o reindexar",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P1",
+  "gpt": [],
+  "estado_rama": "Diseño completo en docs/migracion-firma-y-datos.md §3."
+ },
+ {
+  "id": "ADD-03",
+  "titulo": "Doble restauración de cola (servicio y pantalla)",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P2",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-04",
+  "titulo": "Carrera al cambiar de skin (gana el último en terminar)",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P2",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-05",
+  "titulo": "Permisos.revisar en el hilo principal (Ajustes)",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-06",
+  "titulo": "Presets leídos como ISO-8859-1 y pasados como UTF-8 modificado",
+  "categoria": "Medición pendiente",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-07",
+  "titulo": "updateKbps crea un hilo por canción y usa SAF",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-08",
+  "titulo": "Skin.base sin sincronización",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-09",
+  "titulo": "Avisos (Toast) del servicio pueden acumularse",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-10",
+  "titulo": "skins.yml descarga y empuja a una rama con token de escritura",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Acción fijada por SHA; sin más cambios."
+ },
+ {
+  "id": "ADD-11",
+  "titulo": "Archivos .pyc versionados",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-12",
+  "titulo": "Permisos RECORD_AUDIO/MediaProjection exigirán declaración en Play",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Play no es prioridad."
+ },
+ {
+  "id": "ADD-14",
+  "titulo": "Concesión temporal en ACTION_VIEW",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-15",
+  "titulo": "Posible doble bucle de cuadros tras onResume",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-16",
+  "titulo": "Hilo de captura sin join y con arreglo por lectura",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-17",
+  "titulo": "Costo del EQ muestra a muestra (10 biquads)",
+  "categoria": "Medición pendiente",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-19",
+  "titulo": "Texto de licencias de Ajustes genérico",
+  "categoria": "Defecto confirmado",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Sin cambios."
+ },
+ {
+  "id": "ADD-20",
+  "titulo": "versionCode = número de corrida: choca con compilaciones locales",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P2",
+  "gpt": [],
+  "estado_rama": "Mitigado en rama: KOSMOFONIC_VERSION_CODE y numeración local (ver riesgos)."
+ },
+ {
+  "id": "ADD-21",
+  "titulo": "Favoritos de presets ligados a ruta (COTC)",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P3",
+  "gpt": [],
+  "estado_rama": "Mitigado: COTC fijado en un commit."
+ },
+ {
+  "id": "ADD-22",
+  "titulo": "NUEVO: rutas largas de Windows (presets de hasta 182 caracteres) rompen la compilación local",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P1",
+  "gpt": [],
+  "estado_rama": "Detectado y verificado por compilar.ps1 (no cambia el registro del sistema sin tu orden)."
+ },
+ {
+  "id": "ADD-23",
+  "titulo": "NUEVO: el historial de Git conserva llave y recursos aunque el repo pase a privado",
+  "categoria": "Riesgo potencial",
+  "prioridad": "P1",
+  "gpt": [],
+  "estado_rama": "Decisión tuya: ver docs/migracion-firma-y-datos.md §8."
+ }
+]
