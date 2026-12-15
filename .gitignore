@@ -13,3 +13,13 @@ app/src/main/assets/presets_index.txt
 app/src/main/assets/miwinamp/
 app/src/main/assets/miwinamp_textures/
 app/src/main/assets/miwinamp_index.txt
+
+# Compilación local (tools/compilar.ps1)
+.recursos-cache/
+salidas/
+# Llaves de firma: NUNCA en Git (la de depuración app/debug.keystore se conserva hasta la migración)
+*.jks
+*.p12
+*.pfx
+keystore.properties
+firma-produccion/

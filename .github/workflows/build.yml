@@ -1,117 +1,133 @@
-name: Compilar APK
+name: Compilar hito (manual)
 
+# Ya NO se compila en cada push a main: cada compilación completa gasta minutos de Actions.
+# Para el trabajo diario se compila en tu laptop (tools/compilar.ps1). Esta compilación en la nube
+# se reserva para HITOS verificables: se lanza a mano (Actions → "Compilar hito" → Run workflow)
+# o al crear una etiqueta "hito-*".
 on:
-  push:
-    branches: [main]
-    paths-ignore: [".github/skins/**", ".github/workflows/skins.yml"]
   workflow_dispatch:
+    inputs:
+      canal:
+        description: "experimental (prerelease, id com.kosmofonic.app.exp) o estable (reemplaza la app instalada)"
+        type: choice
+        options: [experimental, estable]
+        default: experimental
+      confirmar_estable:
+        description: 'Solo para "estable": escribe ESTABLE para confirmar que sabes que se publica como última versión'
+        type: string
+        default: ""
+      numero:
+        description: "Número de compilación (versionCode). Vacío = número de corrida. Debe ser MAYOR al instalado en el celular."
+        type: string
+        default: ""
+  push:
+    tags: ["hito-*"]
 
 permissions:
   contents: write
+
+concurrency:
+  group: compilar-hito
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      CANAL: ${{ github.event_name == 'push' && 'experimental' || inputs.canal }}
+      KOSMOFONIC_VERSION_CODE: ${{ inputs.numero != '' && inputs.numero || github.run_number }}
     steps:
-      - uses: actions/checkout@v5
+      - name: Confirmar canal estable
+        if: env.CANAL == 'estable' && inputs.confirmar_estable != 'ESTABLE'
+        run: |
+          echo "Para publicar el canal estable escribe ESTABLE en confirmar_estable."
+          exit 1
 
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Descargar projectM (MilkDrop libre)
-        run: |
-          git clone --depth 1 --branch v4.1.8 --recurse-submodules --shallow-submodules \
-            https://github.com/projectM-visualizer/projectm app/src/main/cpp/projectm
+      # projectM, presets y texturas en las revisiones EXACTAS de recursos.lock.json
+      - name: Recursos externos (revisiones fijas)
+        run: tools/recursos.sh
 
-      - name: Descargar presets Cream of the Crop y texturas
-        run: |
-          git clone --depth 1 https://github.com/projectM-visualizer/presets-cream-of-the-crop /tmp/cotc
-          git clone --depth 1 https://github.com/projectM-visualizer/presets-milkdrop-texture-pack /tmp/tex
-          mkdir -p app/src/main/assets/presets app/src/main/assets/textures
-          rsync -a --exclude '.git' --include '*/' --include '*.milk' --exclude '*' /tmp/cotc/ app/src/main/assets/presets/
-          cp /tmp/tex/textures/* app/src/main/assets/textures/
-          cd app/src/main/assets && find presets -name '*.milk' | LC_ALL=C sort > presets_index.txt
-          echo "Presets: $(wc -l < presets_index.txt)"
-
-      - name: Incluir "Mi Winamp" (solo si el repo trae la carpeta mi-winamp/)
-        run: |
-          if [ -d mi-winamp ]; then
-            mkdir -p app/src/main/assets/miwinamp app/src/main/assets/miwinamp_textures
-            find mi-winamp -iname '*.milk' -exec cp {} app/src/main/assets/miwinamp/ \;
-            find mi-winamp \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.tga' -o -iname '*.bmp' -o -iname '*.dds' \) -exec cp {} app/src/main/assets/miwinamp_textures/ \;
-            cd app/src/main/assets && find miwinamp -name '*.milk' | LC_ALL=C sort > miwinamp_index.txt
-            echo "Mi Winamp: $(wc -l < miwinamp_index.txt) presets, $(ls miwinamp_textures | wc -l) texturas"
-          else
-            echo "Sin carpeta mi-winamp/: se importan desde el celular"
-          fi
-
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: "8.13"
 
-      - name: Compilar
+      - name: Pruebas, lint y APK
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ls $ANDROID_HOME/ndk || true
           set -o pipefail
-          gradle --no-daemon --stacktrace testReleaseUnitTest assembleRelease 2>&1 | tee /tmp/gradle.log
+          TAREA=assembleExperimental; SUB=experimental
+          if [ "$CANAL" = "estable" ]; then TAREA=assembleRelease; SUB=release; fi
+          echo "SUB=$SUB" >> "$GITHUB_ENV"
+          # lintRelease solo bloquea si ya existe app/lint-baseline.xml (ver app/build.gradle.kts)
+          gradle --no-daemon --stacktrace testReleaseUnitTest lintRelease "$TAREA" 2>&1 | tee /tmp/gradle.log
 
-      # Google Play exige que las bibliotecas nativas estén alineadas a 16 KB (celulares con páginas
-      # de memoria de 16 KB). Si alguna no lo está, la compilación falla aquí.
+      # Google Play exige bibliotecas nativas alineadas a 16 KB; si alguna no lo está, falla aquí.
       - name: Verificar alineación de 16 KB
         run: |
           set -o pipefail
           READELF=$(ls $ANDROID_HOME/ndk/29.*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf | head -1)
-          rm -rf /tmp/apk && mkdir /tmp/apk && cd /tmp/apk && unzip -q "$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release.apk" 'lib/*'
+          APK="app/build/outputs/apk/$SUB/app-$SUB.apk"
+          rm -rf /tmp/apk && mkdir /tmp/apk && cd /tmp/apk && unzip -q "$GITHUB_WORKSPACE/$APK" 'lib/*'
           for so in lib/*/*.so; do
             echo "$so  LOAD align: $($READELF -lW "$so" | awk '$1=="LOAD"{print $NF}' | sort -u | tr '\n' ' ')"
           done | tee /tmp/align.txt
           echo "--- 16 KB ---" >> /tmp/gradle.log; cat /tmp/align.txt >> /tmp/gradle.log
           if grep -E "align: .*0x(1000|2000)( |$)" /tmp/align.txt; then echo "Bibliotecas sin alinear a 16 KB"; exit 1; fi
 
-      - name: Renombrar APK
+      - name: Tamaño del APK por categorías
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/Kosmofonic-${{ github.run_number }}.apk"
-          ls -la out
+          cp "app/build/outputs/apk/$SUB/app-$SUB.apk" "out/Kosmofonic-${KOSMOFONIC_VERSION_CODE}-${SUB}.apk"
+          python3 tools/apk_tamano.py "out/Kosmofonic-${KOSMOFONIC_VERSION_CODE}-${SUB}.apk" out/apk-tamano.json | tee -a /tmp/gradle.log
+          sha256sum out/*.apk | tee out/SHA256.txt
+          cp app/build/reports/lint-results-release.xml out/ 2>/dev/null || true
+          cp -r app/build/test-results/testReleaseUnitTest out/pruebas 2>/dev/null || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Kosmofonic-${{ github.run_number }}
-          path: out/*.apk
+          name: Kosmofonic-${{ env.KOSMOFONIC_VERSION_CODE }}-${{ env.CANAL }}
+          path: out/
+          retention-days: 14
 
-      - name: Publicar en Releases (para descargar desde el celular)
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
+      # Experimental: prerelease, NUNCA "latest". Estable: solo con confirmación explícita.
+      - name: Publicar en Releases
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: "Kosmofonic · compilación ${{ github.run_number }}"
+          tag_name: ${{ env.CANAL == 'estable' && 'estable' || 'exp' }}-${{ env.KOSMOFONIC_VERSION_CODE }}
+          name: "Kosmofonic · ${{ env.CANAL }} ${{ env.KOSMOFONIC_VERSION_CODE }}"
+          prerelease: ${{ env.CANAL != 'estable' }}
+          make_latest: ${{ env.CANAL == 'estable' }}
           body: |
-            Descarga el APK de abajo desde el celular e instálalo.
-            Cambios: ${{ github.event.head_commit.message }}
+            Canal: ${{ env.CANAL }} · commit ${{ github.sha }}
+            ${{ env.CANAL == 'estable' && 'Misma firma y mismo id que la app instalada: se instala encima.' || 'Id com.kosmofonic.app.exp: se instala AL LADO de la app estable.' }}
           files: out/*.apk
-          make_latest: true
 
-      - name: Conservar solo las últimas 5 versiones publicadas
-        if: github.ref == 'refs/heads/main'
+      # Solo se limpian experimentales viejos; las versiones estables NUNCA se borran (son el punto de reversión).
+      - name: Conservar las últimas 5 experimentales
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '.[5:] | .[] | "\(.id) \(.tag_name)"' | while read id tag; do
+          gh api "repos/${{ github.repository }}/releases?per_page=100" \
+            --jq '[.[] | select(.tag_name | startswith("exp-"))] | .[5:] | .[] | "\(.id) \(.tag_name)"' | while read id tag; do
             gh api -X DELETE "repos/${{ github.repository }}/releases/$id" && \
             gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/$tag" || true
           done
 
-      # El repo es privado: deja el resultado en la rama ci-status para poder revisarlo con git.
+      # Deja el resultado en la rama ci-status para poder revisarlo con git (útil con repo privado).
       - name: Guardar estado de la compilación
-        if: always() && github.ref == 'refs/heads/main'
+        if: always()
         run: |
           mkdir -p /tmp/st && cd /tmp/st
-          echo "run=${{ github.run_number }} status=${{ job.status }} commit=${{ github.sha }}" > status.txt
-          { grep -E "^e: |error:|FAILED|What went wrong" -A3 /tmp/gradle.log | head -80; echo ---; tail -60 /tmp/gradle.log; } > log.txt 2>/dev/null || true
+          echo "run=${{ github.run_number }} canal=$CANAL status=${{ job.status }} commit=${{ github.sha }}" > status.txt
+          { grep -E "^e: |error:|FAILED|What went wrong" -A3 /tmp/gradle.log | head -80; echo ---; tail -80 /tmp/gradle.log; } > log.txt 2>/dev/null || true
           git init -q && git checkout -q -b ci-status
           git -c user.name=ci -c user.email=ci@local add . && git -c user.name=ci -c user.email=ci@local commit -q -m "run ${{ github.run_number }}"
           git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-status

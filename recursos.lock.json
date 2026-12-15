@@ -1,0 +1,27 @@
+{
+  "esquema": 1,
+  "nota": "Revisiones EXACTAS de lo que se descarga al compilar. Capturadas el 2026-12-15; los tres repos no tenían cambios posteriores a la compilación 54 (11-dic-2026), así que el contenido es el mismo. Para actualizar un recurso hay que cambiar el commit aquí, a propósito, y volver a medir.",
+  "projectm": {
+    "repo": "https://github.com/projectM-visualizer/projectm",
+    "etiqueta": "v4.1.8",
+    "commit": "4967dc003e5206d7df3ff447287f7609c47d2343"
+  },
+  "presets_cotc": {
+    "repo": "https://github.com/projectM-visualizer/presets-cream-of-the-crop",
+    "commit": "0180df21f5e0bd39b9060cc5de420ed2f1f9e509",
+    "presets_esperados": 9795,
+    "indice_sha256": "6151ae94f1ade18aaf2af69f6aff56351d0628a8907c99d40a8b6f8ef2f5cd98"
+  },
+  "texturas": {
+    "repo": "https://github.com/projectM-visualizer/presets-milkdrop-texture-pack",
+    "commit": "6368812f27bc747b517218fbf89d21d59afce4d9",
+    "archivos_esperados": 67
+  },
+  "herramientas": {
+    "gradle": "8.13",
+    "jdk_minimo": 17,
+    "ndk": "29.0.14206865",
+    "cmake": "3.22.1",
+    "plataforma_android": 36
+  }
+}

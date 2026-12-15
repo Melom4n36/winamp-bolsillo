@@ -1,0 +1,43 @@
+name: Verificación ligera
+
+# Comprobaciones de ~30 segundos SIN compilar Android. Corre solo al abrir un pull request hacia main
+# o a mano; no corre en cada push. Evita gastar minutos de Actions en cambios que no lo necesitan.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  estatica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Revisiones fijas, scripts y llaves
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, re, glob, sys, subprocess
+          fallos = []
+          d = json.load(open('recursos.lock.json'))
+          for k in ('projectm', 'presets_cotc', 'texturas'):
+              if not re.fullmatch(r'[0-9a-f]{40}', d[k]['commit']): fallos.append(f'recursos.lock.json: {k}.commit no es un SHA completo')
+          if not re.fullmatch(r'[0-9a-f]{64}', d['presets_cotc']['indice_sha256']): fallos.append('recursos.lock.json: falta indice_sha256')
+          for f in glob.glob('.github/workflows/*.yml'):
+              for n, l in enumerate(open(f, encoding='utf-8'), 1):
+                  m = re.match(r'\s*-?\s*uses:\s*(\S+)', l)
+                  if m and not m.group(1).startswith('./') and not re.search(r'@[0-9a-f]{40}$', m.group(1)):
+                      fallos.append(f'{f}:{n}: acción sin fijar a SHA ({m.group(1)})')
+          tracked = subprocess.run(['git', 'ls-files'], capture_output=True, text=True, check=True).stdout.split('\n')
+          permitidas = {'app/debug.keystore'}  # llave de depuración heredada; se retira en la migración de firma
+          for t in tracked:
+              if re.search(r'\.(jks|p12|pfx|keystore)$', t) and t not in permitidas: fallos.append(f'llave de firma versionada: {t}')
+              if t.endswith('keystore.properties'): fallos.append(f'credenciales de firma versionadas: {t}')
+          if fallos:
+              print('\n'.join('✗ ' + x for x in fallos)); sys.exit(1)
+          print('✓ revisiones fijas, acciones fijadas y sin llaves nuevas')
+          PY
+          bash -n tools/recursos.sh && python3 -m py_compile tools/apk_tamano.py && echo "✓ scripts válidos"
