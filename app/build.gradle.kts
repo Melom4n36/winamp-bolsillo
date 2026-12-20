@@ -7,6 +7,10 @@ plugins {
 // KOSMOFONIC_VERSION_CODE (tools/compilar.ps1). Sin ninguno, 1 (como antes).
 val runNumber = (System.getenv("KOSMOFONIC_VERSION_CODE") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
+// Firma de producción (PREPARADA, INACTIVA): solo si el entorno define KOSMOFONIC_KEYSTORE. La llave vive fuera
+// del repositorio; ver docs/migracion-firma-y-datos.md. Sin la variable, todo sigue igual que en la compilación 54.
+val prodKeystore: String? = System.getenv("KOSMOFONIC_KEYSTORE")
+
 android {
     namespace = "mx.isma.winampbolsillo"
     compileSdk = 36
@@ -33,9 +37,6 @@ android {
     }
 
     // Llave fija para que cada APK nuevo se instale encima del anterior.
-    // Firma de producción (PREPARADA, INACTIVA): solo si el entorno define KOSMOFONIC_KEYSTORE. La llave
-    // vive fuera del repositorio; ver docs/migracion-firma-y-datos.md. Sin la variable, todo sigue igual.
-    val prodKeystore = System.getenv("KOSMOFONIC_KEYSTORE")
     signingConfigs {
         if (prodKeystore != null) {
             create("produccion") {
@@ -87,6 +88,8 @@ android {
     // (primera vez), no bloquea y tools/compilar.ps1 la genera. checkReleaseBuilds=false: lint no corre
     // dentro de assembleRelease (se ejecuta aparte para no alargar la compilación del APK).
     lint {
+        xmlReport = true
+        htmlReport = true
         checkReleaseBuilds = false
         baseline = file("lint-baseline.xml")
         abortOnError = file("lint-baseline.xml").exists()
@@ -105,6 +108,25 @@ android {
     // Robolectric es opcional: solo se compila con -Probolectric (ver tools/compilar.ps1 -Robolectric)
     if (project.hasProperty("robolectric")) {
         sourceSets.getByName("test").java.srcDir("src/testRobolectric/java")
+    }
+}
+
+// Candado de firma: la variante estable (id com.kosmofonic.app) NO se empaqueta con la llave de depuración
+// (pública) salvo que se pida expresamente para una prueba local que no se va a distribuir
+// (-PfirmaDepuracionSoloPruebaLocal, que tools/compilar.ps1 solo pasa con -PermitirFirmaDepuracion).
+// La variante experimental (.exp) no pasa por aquí: se firma con la llave de depuración por diseño.
+val permitirDepuracionEnRelease = project.hasProperty("firmaDepuracionSoloPruebaLocal")
+tasks.configureEach {
+    if (name == "packageRelease" || name == "assembleRelease" || name == "bundleRelease") {
+        doFirst {
+            if (prodKeystore == null && !permitirDepuracionEnRelease) {
+                throw GradleException(
+                    "La versión estable no se compila con la llave de depuración (es pública). " +
+                        "Usa la llave de producción (KOSMOFONIC_KEYSTORE, ver docs/migracion-firma-y-datos.md) " +
+                        "o, solo para una prueba local que NO se distribuye, -PfirmaDepuracionSoloPruebaLocal."
+                )
+            }
+        }
     }
 }
 

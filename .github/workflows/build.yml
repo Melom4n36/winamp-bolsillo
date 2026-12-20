@@ -1,21 +1,15 @@
-name: Compilar hito (manual)
+name: Compilar hito experimental (manual)
 
-# Ya NO se compila en cada push a main: cada compilación completa gasta minutos de Actions.
-# Para el trabajo diario se compila en tu laptop (tools/compilar.ps1). Esta compilación en la nube
-# se reserva para HITOS verificables: se lanza a mano (Actions → "Compilar hito" → Run workflow)
-# o al crear una etiqueta "hito-*".
+# SOLO EXPERIMENTAL. Este flujo no puede publicar una versión estable: la versión estable (id com.kosmofonic.app)
+# solo se compila en tu laptop y, para distribuirla, firmada con TU llave de producción (docs/migracion-firma-y-datos.md).
+# Mientras no exista una firma de producción validada, la nube no genera ni publica nada estable, y ningún
+# archivo de este flujo usa la llave de depuración para algo que no sea la variante experimental (id .exp).
+#
+# Tampoco compila en cada push: cada compilación completa gasta minutos de Actions. Se lanza a mano
+# (Actions → "Compilar hito experimental" → Run workflow) o al crear una etiqueta "hito-*".
 on:
   workflow_dispatch:
     inputs:
-      canal:
-        description: "experimental (prerelease, id com.kosmofonic.app.exp) o estable (reemplaza la app instalada)"
-        type: choice
-        options: [experimental, estable]
-        default: experimental
-      confirmar_estable:
-        description: 'Solo para "estable": escribe ESTABLE para confirmar que sabes que se publica como última versión'
-        type: string
-        default: ""
       numero:
         description: "Número de compilación (versionCode). Vacío = número de corrida. Debe ser MAYOR al instalado en el celular."
         type: string
@@ -35,15 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      CANAL: ${{ github.event_name == 'push' && 'experimental' || inputs.canal }}
       KOSMOFONIC_VERSION_CODE: ${{ inputs.numero != '' && inputs.numero || github.run_number }}
     steps:
-      - name: Confirmar canal estable
-        if: env.CANAL == 'estable' && inputs.confirmar_estable != 'ESTABLE'
-        run: |
-          echo "Para publicar el canal estable escribe ESTABLE en confirmar_estable."
-          exit 1
-
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -59,58 +46,73 @@ jobs:
         with:
           gradle-version: "8.13"
 
-      - name: Pruebas, lint y APK
+      # Se compila SOLO la variante experimental, y se exige que la línea base de lint exista y esté verificada:
+      # sin ella lint no bloquearía nada y los problemas nuevos pasarían en silencio.
+      - name: Comprobar línea base de lint
+        run: |
+          test -f app/lint-baseline.xml && test -f app/lint-baseline.meta.json || {
+            echo "Falta app/lint-baseline.xml o su meta. Genérala en tu laptop con tools/compilar.ps1 (primera corrida) y haz commit."; exit 1; }
+
+      - name: Pruebas, lint y APK (experimental)
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           set -o pipefail
-          TAREA=assembleExperimental; SUB=experimental
-          if [ "$CANAL" = "estable" ]; then TAREA=assembleRelease; SUB=release; fi
-          echo "SUB=$SUB" >> "$GITHUB_ENV"
-          # lintRelease solo bloquea si ya existe app/lint-baseline.xml (ver app/build.gradle.kts)
-          gradle --no-daemon --stacktrace testReleaseUnitTest lintRelease "$TAREA" 2>&1 | tee /tmp/gradle.log
+          date +%s > /tmp/inicio-pruebas
+          gradle --no-daemon --stacktrace testExperimentalUnitTest --rerun lintExperimental assembleExperimental 2>&1 | tee /tmp/gradle.log
 
-      # Google Play exige bibliotecas nativas alineadas a 16 KB; si alguna no lo está, falla aquí.
+      - name: Comprobar que las pruebas previstas se ejecutaron
+        run: python3 -I tools/verificar_pruebas.py app/build/test-results/testExperimentalUnitTest --desde-epoch "$(cat /tmp/inicio-pruebas)" | tee -a /tmp/gradle.log
+
+      # Google Play exige bibliotecas nativas alineadas a 16 KB. Falla si alguna no lo está, si no hay
+      # ninguna, o si la salida de la herramienta no trae segmentos LOAD (resultado incompleto).
       - name: Verificar alineación de 16 KB
         run: |
           set -o pipefail
           READELF=$(ls $ANDROID_HOME/ndk/29.*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf | head -1)
-          APK="app/build/outputs/apk/$SUB/app-$SUB.apk"
+          test -x "$READELF" || { echo "No encuentro llvm-readelf: no se puede verificar"; exit 1; }
+          APK="app/build/outputs/apk/experimental/app-experimental.apk"
           rm -rf /tmp/apk && mkdir /tmp/apk && cd /tmp/apk && unzip -q "$GITHUB_WORKSPACE/$APK" 'lib/*'
+          n=0; mal=0
           for so in lib/*/*.so; do
-            echo "$so  LOAD align: $($READELF -lW "$so" | awk '$1=="LOAD"{print $NF}' | sort -u | tr '\n' ' ')"
+            al=$($READELF -lW "$so" | awk '$1=="LOAD"{print $NF}' | sort -u | tr '\n' ' ')
+            echo "$so  LOAD align: $al"
+            n=$((n+1))
+            [ -n "$al" ] || { echo "SIN segmentos LOAD legibles en $so"; mal=$((mal+1)); continue; }
+            for a in $al; do [ $((a)) -ge 16384 ] || { echo "NO ALINEADA a 16 KB: $so ($a)"; mal=$((mal+1)); }; done
           done | tee /tmp/align.txt
+          grep -q "LOAD align" /tmp/align.txt || { echo "No se encontró ninguna biblioteca nativa"; exit 1; }
+          if grep -E "NO ALINEADA|SIN segmentos" /tmp/align.txt; then exit 1; fi
           echo "--- 16 KB ---" >> /tmp/gradle.log; cat /tmp/align.txt >> /tmp/gradle.log
-          if grep -E "align: .*0x(1000|2000)( |$)" /tmp/align.txt; then echo "Bibliotecas sin alinear a 16 KB"; exit 1; fi
 
       - name: Tamaño del APK por categorías
         run: |
           mkdir -p out
-          cp "app/build/outputs/apk/$SUB/app-$SUB.apk" "out/Kosmofonic-${KOSMOFONIC_VERSION_CODE}-${SUB}.apk"
-          python3 tools/apk_tamano.py "out/Kosmofonic-${KOSMOFONIC_VERSION_CODE}-${SUB}.apk" out/apk-tamano.json | tee -a /tmp/gradle.log
+          cp "app/build/outputs/apk/experimental/app-experimental.apk" "out/Kosmofonic-${KOSMOFONIC_VERSION_CODE}-experimental.apk"
+          python3 -I tools/apk_tamano.py "out/Kosmofonic-${KOSMOFONIC_VERSION_CODE}-experimental.apk" out/apk-tamano.json | tee -a /tmp/gradle.log
           sha256sum out/*.apk | tee out/SHA256.txt
-          cp app/build/reports/lint-results-release.xml out/ 2>/dev/null || true
-          cp -r app/build/test-results/testReleaseUnitTest out/pruebas 2>/dev/null || true
+          cp app/build/reports/lint-results-experimental.xml out/ 2>/dev/null || true
+          cp -r app/build/test-results/testExperimentalUnitTest out/pruebas 2>/dev/null || true
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Kosmofonic-${{ env.KOSMOFONIC_VERSION_CODE }}-${{ env.CANAL }}
+          name: Kosmofonic-${{ env.KOSMOFONIC_VERSION_CODE }}-experimental
           path: out/
           retention-days: 14
 
-      # Experimental: prerelease, NUNCA "latest". Estable: solo con confirmación explícita.
-      - name: Publicar en Releases
+      # Siempre prerelease y NUNCA "latest". Etiqueta exp-N: el flujo no sabe crear otra clase de etiqueta.
+      - name: Publicar en Releases (prerelease)
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          tag_name: ${{ env.CANAL == 'estable' && 'estable' || 'exp' }}-${{ env.KOSMOFONIC_VERSION_CODE }}
-          name: "Kosmofonic · ${{ env.CANAL }} ${{ env.KOSMOFONIC_VERSION_CODE }}"
-          prerelease: ${{ env.CANAL != 'estable' }}
-          make_latest: ${{ env.CANAL == 'estable' }}
+          tag_name: exp-${{ env.KOSMOFONIC_VERSION_CODE }}
+          name: "Kosmofonic · experimental ${{ env.KOSMOFONIC_VERSION_CODE }}"
+          prerelease: true
+          make_latest: false
           body: |
-            Canal: ${{ env.CANAL }} · commit ${{ github.sha }}
-            ${{ env.CANAL == 'estable' && 'Misma firma y mismo id que la app instalada: se instala encima.' || 'Id com.kosmofonic.app.exp: se instala AL LADO de la app estable.' }}
+            Canal experimental · commit ${{ github.sha }}
+            Id com.kosmofonic.app.exp: se instala AL LADO de la app estable y no toca sus datos. Firmada con la llave de depuración (pública): solo para pruebas propias.
           files: out/*.apk
 
-      # Solo se limpian experimentales viejos; las versiones estables NUNCA se borran (son el punto de reversión).
+      # Solo se limpian experimentales viejos (exp-*). Cualquier otra versión NUNCA se borra desde aquí.
       - name: Conservar las últimas 5 experimentales
         env:
           GH_TOKEN: ${{ github.token }}
@@ -126,7 +128,7 @@ jobs:
         if: always()
         run: |
           mkdir -p /tmp/st && cd /tmp/st
-          echo "run=${{ github.run_number }} canal=$CANAL status=${{ job.status }} commit=${{ github.sha }}" > status.txt
+          echo "run=${{ github.run_number }} canal=experimental status=${{ job.status }} commit=${{ github.sha }}" > status.txt
           { grep -E "^e: |error:|FAILED|What went wrong" -A3 /tmp/gradle.log | head -80; echo ---; tail -80 /tmp/gradle.log; } > log.txt 2>/dev/null || true
           git init -q && git checkout -q -b ci-status
           git -c user.name=ci -c user.email=ci@local add . && git -c user.name=ci -c user.email=ci@local commit -q -m "run ${{ github.run_number }}"
