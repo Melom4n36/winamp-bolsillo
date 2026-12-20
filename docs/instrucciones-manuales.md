@@ -1,50 +1,84 @@
 # Instrucciones manuales (simplificadas)
 
-Solo lo que requiere tu equipo, tu celular o tu autorización. Todo lo demás lo hacen los scripts.
+Solo lo que requiere tu laptop, tu celular o tu autorización. Todo lo demás lo hacen los scripts.
 
-## A. Una sola vez en tu laptop (≈15 min)
+## En resumen: dos comandos
 
-1. Instala si faltan: **Git**, **Android Studio** (trae JDK y SDK) y, desde su *SDK Manager → SDK Tools*, **Android SDK Command-line Tools**.
-2. **Rutas largas de Windows** (obligatorio: los presets tienen nombres de ~180 caracteres). PowerShell **como administrador**, y reinicia:
-   ```powershell
-   New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force
-   git config --global core.longpaths true
-   ```
-3. Clona en una carpeta **corta**: `git clone https://github.com/Melom4n36/winamp-bolsillo C:\k\kos` y `git checkout linea-base-1.0`.
-4. Revisa tu equipo sin instalar nada: `powershell -ExecutionPolicy Bypass -File tools\compilar.ps1 -Accion Verificar`. Mándame o lee lo que marque `[FALTA]`.
-5. Si faltan NDK/CMake/plataforma: `tools\compilar.ps1 -Accion Verificar` te lo dice; instálalos con `-InstalarFaltantes` (y `-AceptarLicencias` para aceptar las licencias de Android SDK; eso es una aceptación tuya, no la hago por ti).
+Con lo que ya tienes en tu laptop Lenovo LOQ (JDK 21 y Android SDK de Quincena-MX), el flujo es este, desde la carpeta del proyecto:
 
-## B. Compilar (cada vez, ≈5–15 min la primera, menos después)
-
-```powershell
-cd C:\k\kos
-powershell -ExecutionPolicy Bypass -File tools\compilar.ps1          # experimental (se instala AL LADO)
 ```
-Hace: descarga recursos en revisiones fijas (y comprueba que sean idénticos a los de la compilación 54), pruebas, lint y APK. Al final deja en `salidas\`: el APK, `apk-tamano.json` y `resumen-compilacion.json`. La **primera vez** también crea `app\lint-baseline.xml`: haz commit de ese archivo.
+tools\comprobar.cmd        ← 1. revisa tu equipo; no cambia nada
+tools\compilar.cmd         ← 2. recursos + pruebas + lint + APK experimental
+```
+
+Eso es todo para compilar. El resto de este documento explica la **primera vez** (clonar y activar rutas largas) y las pruebas en el celular.
+
+## A. Una sola vez en tu laptop (≈10 min; reutiliza lo que ya instalaste)
+
+1. **Clona en una carpeta corta** (los presets tienen nombres de ~180 caracteres; en una carpeta larga Windows se rompe). Debe ser un clon **completo** (sin `--depth`): el control de lint compara contra la compilación 54.
+   ```
+   git clone https://github.com/Melom4n36/winamp-bolsillo C:\k\kos
+   cd C:\k\kos
+   git checkout linea-base-1.0
+   git config core.longpaths true
+   ```
+2. **Rutas largas de Windows**, una sola vez (PowerShell **como administrador**) y **reinicia**:
+   ```
+   New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force
+   ```
+   Si ya lo hiciste para otro proyecto, no hace falta repetirlo; `comprobar.cmd` te lo dice.
+3. Ejecuta `tools\comprobar.cmd`.
+   - Detecta y **reutiliza** tu JDK 21, tu Android SDK, y un Gradle 8.13/8.14 que ya esté en `~\.gradle\wrapper\dists` (el de Quincena-MX si coincide). Solo descarga Gradle si no hay ninguno compatible.
+   - Termina en **LISTO PARA COMPILAR** o con una lista de `[FALTA]`.
+   - Si falta NDK, CMake o la plataforma 36 (probable: este proyecto pide NDK 29.0.14206865), escribe `tools\comprobar.cmd -InstalarFaltantes`: te pregunta y, si escribes **SI**, los instala con `sdkmanager` **y acepta las licencias de Android SDK en tu nombre** (es decisión tuya; con `-SinPreguntas` no pregunta nunca). Pesan unos 2–3 GB.
+
+## B. Compilar (cada vez; la primera ≈10–20 min, después menos)
+
+```
+tools\compilar.cmd
+```
+
+Hace, en orden y deteniéndose si algo falla:
+
+1. Descarga projectM, presets y texturas en las revisiones fijas y comprueba que son idénticos a los de la compilación 54 (si ya están en su sitio no vuelve a copiar nada).
+2. Ejecuta las pruebas **de la variante experimental** y comprueba que se ejecutaron **todas las previstas** (no vale que Gradle diga «al día»).
+3. Ejecuta lint **de la variante experimental**. La primera vez crea `app\lint-baseline.xml` y `app\lint-baseline.meta.json` **solo si** todo lo que registra ya existía en la compilación 54; si lint encuentra algo en código posterior, se detiene y te lo dice. **Haz commit de esos dos archivos.**
+4. Compila el APK y **lo verifica**: alineación de 16 KB de cada biblioteca nativa y del APK, firma, tamaño.
+
+Al final imprime un **resumen** con tres estados: `EJECUTADA`, `PENDIENTE` (no se pudo comprobar) y `FALLO`. Códigos de salida: **0** todo verificado · **3** compiló pero hay verificaciones pendientes (**no lo des por bueno**) · **1** falló · **2** faltan requisitos. Deja en `salidas\`: el APK, `apk-tamano.json` y `resumen-compilacion.json`.
+
+Opcional, con el celular por USB (depuración USB activada, **un solo** celular físico): `tools\compilar.cmd -InstalarEnCelular` instala **Kosmofonic EXP** directamente. Sin esto, copia el APK al celular y ábrelo.
+
+Si algo sale mal, mándame el texto de la consola y `salidas\resumen-compilacion.json`.
 
 ## C. Probar en el POCO X7 Pro (≈25 min en total)
 
-1. Copia `salidas\Kosmofonic-local-*-experimental.apk` al celular e instálalo (aparece **«Kosmofonic EXP»**; tu app de siempre sigue intacta).
-2. Abre **Kosmofonic EXP** → Ajustes → baja a *Acerca de* → **mantén pulsado** «Kosmofonic … versión de prueba» → *Diagnóstico* → activa **Activar medición**.
-3. Bloque 1 (10 min): brillo al 50 %, modo avión, sin cargador, batería > 60 %. Reproduce tu música con MilkDrop en **Ultra**. Cierra la app desde recientes y ábrela de nuevo 3 veces (da arranque frío/caliente). Vuelve a *Diagnóstico* → **Guardar archivo JSON…** (`diag-ultra.json`).
-4. Bloque 2 (10 min): igual con calidad **Ahorro** (`diag-ahorro.json`).
-5. Bloque 3 (5 min): abre la **Biblioteca**, escribe 3 búsquedas, cambia de pestaña (da biblioteca y búsqueda). Cambia 5 veces de skin. Guarda `diag-biblioteca.json`.
-6. Pásame los 3 archivos y anota **batería inicial/final** y si el celular se calentó al tacto.
+Cada medición es un **bloque independiente que empieza desde cero**: no se mezclan Ultra y Ahorro.
 
-No hace falta nada más para la línea base. Todo lo marcado «estimado» en el JSON se explica en su campo `nota`.
+1. Instala el APK (aparece **«Kosmofonic EXP»**; tu app de siempre sigue intacta). Ambas aparecerán como opciones para abrir audio: elige una y no marques «siempre» mientras pruebas.
+2. **Kosmofonic EXP** → Ajustes → *Acerca de* → **mantén pulsado** «Kosmofonic … versión de prueba» → *Diagnóstico* → activa **Activar medición**.
+3. **Bloque Ultra (10 min)**: brillo al 50 %, modo avión, **sin cargador**, batería > 60 %. En el campo de etiqueta escribe `ultra` y pulsa **Iniciar bloque nuevo (desde cero)**. Reproduce tu música con MilkDrop en calidad **Ultra**. Cierra la app desde recientes y ábrela de nuevo 3 veces (da arranques fríos/tibios/calientes; el JSON los clasifica). Al terminar: **Guardar bloque actual (JSON)…** → `diag-ultra.json`.
+4. **Bloque Ahorro (10 min)**: cambia la calidad a **Ahorro** (la app cierra el bloque anterior y abre otro solo, y lo nombra con la calidad). Repite igual. Guarda `diag-ahorro.json`. Si necesitas el anterior, **Guardar bloque anterior (JSON)…**.
+5. **Bloque Biblioteca (5 min)**: etiqueta `biblioteca`. Abre la Biblioteca, haz 3 búsquedas, cambia de pestaña y de skin 5 veces. Guarda `diag-biblioteca.json`.
+6. Pásame los 3 archivos y anota **batería inicial/final** y si el celular se calentó.
+
+Cómo leer los resultados con honestidad: las pausas voluntarias (cambiar calidad, pausar, apagar el visualizador, cerrar la pantalla) **no cuentan** como bloqueos; solo los bloqueos reales aparecen en `bloqueos_reales`. Los tiempos son de pared, no de CPU/GPU, y la energía es del **teléfono completo**; el JSON lo dice en su campo `limitaciones` y marca `valido_para_comparar` solo si el bloque duró ≥ 10 min y sin cargador.
 
 ## D. Probar el respaldo sin riesgo (compuerta A de la migración, ≈10 min)
 
-1. En tu **Kosmofonic de siempre**: Ajustes → *Respaldar configuración* → guárdalo en Descargas.
+1. En tu **Kosmofonic de siempre**: Ajustes → *Respaldar configuración* → guárdalo en Descargas (no se sobrescribe ningún respaldo anterior).
 2. En **Kosmofonic EXP**: Ajustes → *Restaurar un respaldo* → ese archivo.
-3. Compara: listas guardadas, favoritos, ecualizador, skin, calidad, lista en curso. Anota cualquier diferencia (con una captura).
+3. Compara: listas, favoritos, ecualizador, skin, calidad, lista en curso. Anota cualquier diferencia con una captura. Esto **no toca** tu instalación original.
 
-## E. Lo que requiere tu autorización expresa (no se hace solo)
+## E. Lo que requiere tu autorización expresa (no se hace solo y no se hizo)
 
 - Cambiar la visibilidad del repositorio a privado.
 - Fusionar `linea-base-1.0` en `main`.
-- Crear tu llave (`tools\crear-llave.ps1`) y migrar la firma (compuertas C–F del diseño).
+- Crear tu llave (`tools\crear-llave.ps1`) y migrar la firma (compuertas C–F de `migracion-firma-y-datos.md`).
 - Reescribir el historial de Git.
+- Lanzar GitHub Actions (el flujo es manual y solo compila la variante experimental; la estable está bloqueada hasta que exista una firma de producción validada).
+
+La versión **estable** (`-Variante Release`) está bloqueada a propósito: no se compila con la llave de depuración (pública). Solo para una prueba local, `-PermitirFirmaDepuracion` la genera con el sufijo `NO-DISTRIBUIR`.
 
 ## F. Matriz mínima de formatos (opcional, para AUD-05)
 

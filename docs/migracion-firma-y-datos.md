@@ -39,7 +39,7 @@ Hay **una sola instalación** (la tuya) y nadie más tiene el APK. Eso simplific
 | `uri` | Localizador actual (MediaStore o SAF) | Volátil; se actualiza |
 | `relPath` + `nombre` | Carpeta relativa y nombre de archivo | Estable mientras no muevas el archivo |
 | `bytes`, `duracionMs` | Tamaño y duración | Estables |
-| `huellaRapida` | SHA-1 de los primeros y últimos 64 KB + tamaño, calculada en segundo plano | Sobrevive a mover/renombrar; no cambia si no cambia el audio |
+| `huellaRapida` | SHA-256 de los primeros 64 KB + los últimos 64 KB + el tamaño en bytes, calculada en segundo plano | Sobrevive a mover/renombrar. **Es una pista fuerte, no una prueba** (ver §3.1) |
 | `titulo`, `artista`, `album`, `pista` (normalizados) | Etiquetas | Estables salvo que las edites |
 
 **Regla de validación (lo que pediste):** una URI **no** se acepta porque Android la abra. Se acepta solo si lo que hay detrás coincide con la pista esperada:
@@ -50,6 +50,39 @@ Hay **una sola instalación** (la tuya) y nadie más tiene el APK. Eso simplific
 4. Un único candidato exacto/probable → se reconecta y se actualiza `uri`. Varios candidatos o solo dudosos → **ambigua**: no se reproduce sola; queda marcada para que elijas. Ninguno → **perdida** (se conserva la entrada con sus etiquetas para poder reconectarla después).
 
 Esto reemplaza el comportamiento actual de `Backup.reconnect` (primer archivo con el mismo nombre gana) y de `canRead` (basta que se abra).
+
+### 3.1 Límites de la huella parcial (lo que NO garantiza)
+
+La huella solo lee los extremos del archivo, así que tiene límites que el diseño debe asumir, no esconder:
+
+| Situación | Qué pasa con la huella | Consecuencia en el diseño |
+|---|---|---|
+| Dos archivos distintos que comparten extremos y tamaño (caso raro: mismo audio con un tramo central editado, o silencios idénticos al inicio y fin) | **Falsa coincidencia**: la huella es igual y el contenido no | La huella sola **nunca** alcanza para «exacta» si la duración difiere más de 50 ms o las etiquetas contradicen: se baja a *probable* |
+| El archivo se modificó solo en el centro (recorte, edición) con el mismo tamaño | La huella no lo detecta | Aceptado: es una pista de identidad, no un control de integridad. Si hace falta certeza, se calcula la huella completa **bajo demanda** (solo para desempatar, no en el escaneo) |
+| El mismo tema en dos codificaciones (MP3 y FLAC, o 128 y 320 kbps) | Huellas distintas, mismo tema | Se tratan como pistas **distintas** con candidata «mismo tema»; nunca se fusionan solas |
+| Se reetiquetó el archivo (cambian los bytes del encabezado ID3 al inicio) | **La huella cambia** aunque el audio sea igual | Ver §3.2: la huella inicial deja de coincidir pero tamaño+duración+ruta siguen sirviendo |
+| Archivos muy cortos (< 128 KB) | Los extremos se solapan: equivale a la huella completa | Sin problema |
+| Archivo en la nube / aún copiándose / sin permiso de lectura | No se puede calcular | La huella queda **pendiente**, no inventada; la pista conserva su `tid` |
+
+Por eso la validación es por **puntaje con varias señales** (§3) y no por un único dato.
+
+### 3.2 Cambios de metadatos que no alteran el audio
+
+Editar etiquetas (título, artista, carátula) con otra app modifica los bytes del archivo y puede cambiar su tamaño y su huella, pero no el audio. Para no perder la pista:
+
+1. Se guardan **dos** huellas: la del archivo y, cuando se pueda, una de «solo audio» (se salta el encabezado ID3/Vorbis/MP4 al calcularla). La de solo audio es la que sobrevive a un reetiquetado.
+2. Si cambió la huella del archivo pero coinciden `relPath+nombre` **y** duración (±1.5 s): es la misma pista con metadatos nuevos → se acepta como *probable*, se actualizan etiquetas y huella **solo tras confirmar** (§3.3) cuando la huella de solo audio tampoco coincide.
+3. Las etiquetas guardadas en listas y respaldos son una **copia de referencia**, no la verdad: si el archivo trae otras, se muestran las del archivo y se anota que cambiaron.
+
+### 3.3 Confirmación antes de sustituir
+
+Reglas, sin excepción, para reconectar o sustituir una pista:
+
+- **Exacta** (huella igual **y** duración compatible **y** nada contradictorio): se reconecta sola y se registra en el diario.
+- **Probable** (varias señales coinciden, la huella no): **no** sustituye sola. Se queda en una lista «por confirmar» con ambas versiones lado a lado (ruta, duración, etiquetas, tamaño) y tú aceptas o rechazas.
+- **Dudosa o ambigua** (varias candidatas): no se reproduce ni se sustituye; tú eliges.
+- **Perdida**: se conserva la entrada con sus etiquetas.
+- Ninguna acción automática **borra** una entrada ni una pista del respaldo: solo cambia su estado. Mientras no exista la pantalla de confirmación (fase posterior), todo lo que no sea *exacta* se queda **sin reconectar**; es el comportamiento seguro por omisión.
 
 ## 4. Repositorio unificado y persistencia
 
@@ -86,11 +119,41 @@ v2 sabe **leer** v1 (se convierte con la migración de §4). Límites: máx. 5,0
 5. **Diario:** un archivo `restore.journal` marca «iniciado/terminado». Si la app muere a la mitad, al arrancar se detecta un diario incompleto y se **revierte** desde la instantánea.
 6. Tras éxito se conserva `rollback/` 7 días y se avisa cuántas pistas quedaron *exactas / probables / ambiguas / perdidas*.
 
+### 5.1 Restauración interrumpida, recuperación e integridad
+
+| Momento en que se interrumpe (batería, cierre forzado, falta de espacio) | Estado en disco | Qué hace la app al volver a abrir |
+|---|---|---|
+| Durante la validación (paso 1) | Nada escrito | Nada que recuperar |
+| Durante la extracción (paso 2) | Solo `restore-staging/<id>/` incompleta | Se borra la carpeta *staging* (no hay datos vivos tocados); aviso «restauración cancelada, tus datos siguen igual» |
+| Después de la instantánea y antes de aplicar (paso 3→4) | Datos vivos intactos + `rollback/<id>.kosmo.zip` | Igual que arriba; se conserva la instantánea |
+| A mitad de los intercambios de carpetas (paso 4) | Mezcla de carpetas nuevas y `.old`; diario «iniciado» | **Revertir**: se restauran las carpetas `.old` y se aplican los ajustes de la instantánea; se verifica con el manifiesto antes de dar por buena la reversión |
+| Después de aplicar y antes de cerrar el diario | Datos nuevos completos; diario «iniciado» | Se **verifica** contra `manifest.json` (SHA-256 de cada archivo): si todo coincide se cierra el diario como terminado; si no, se revierte |
+| Falla la propia reversión | Instantánea intacta | Se detiene, no toca nada más, **conserva** `rollback/`, `.old` y *staging*, y muestra la ruta para recuperarlo a mano |
+
+Integridad:
+
+- Cada archivo del respaldo lleva su SHA-256 en el manifiesto; el manifiesto lleva el suyo. Si no coincide, **no se restaura** (se rechaza en el paso 1).
+- Se comprueba el espacio libre (≥ 2× el tamaño descomprimido) **antes** de empezar.
+- Los pasos de reemplazo son renombrados dentro del mismo volumen (atómicos); los ajustes se aplican con un único `commit()`.
+- El diario se escribe con `fsync` antes de cada fase; un diario ilegible se trata como «incompleto» (se revierte, nunca se avanza).
+- La restauración **no borra** `.old` ni `rollback/` por sí sola: caducan a los 7 días **y** solo después de un arranque exitoso posterior.
+
+### 5.2 Conservación de los datos de la instalación original
+
+Principio rector de toda la migración: **la instalación original nunca se modifica ni se borra mientras no se haya validado la nueva.**
+
+1. Las compuertas A–B usan la variante `.exp`, que es **otra app** con otro almacenamiento: no lee ni escribe los datos de la instalación estable. El respaldo se crea desde la original (solo lectura) y se restaura en la `.exp`.
+2. El respaldo nunca reemplaza al original: se escribe en un archivo nuevo con nombre con fecha; no se sobrescribe ninguno anterior.
+3. La migración de listas (§4) deja `playlists.v1.bak/` intacta y vuelve al formato v1 si algo falla.
+4. Los archivos de música **no se tocan** en ningún paso (la app solo los lee).
+5. Antes de la compuerta E (la única irreversible) deben existir **dos copias** del último respaldo fuera del celular, con su SHA-256 anotado, y haberse comprobado que la `.exp` lo restaura entero. Sin esas tres cosas, E no se ejecuta.
+6. No se migra ni se crea la llave de producción en esta fase.
+
 Todo esto se escribe como lógica pura (sin `Context`) para probarla en JVM con carpetas temporales, incluidas pruebas de zip truncado, zip bomba, ajustes con tipos incorrectos y caída a mitad.
 
 ## 6. Reconexión segura de archivos ambiguos
 
-Se usa §3. Dos `01 Intro.mp3` de álbumes distintos dejan de confundirse porque la duración, la huella y las etiquetas los distinguen; si siguen empatados, la entrada queda **ambigua** y la UI (en una fase posterior) pide elegir. Mientras no haya UI, el comportamiento seguro es no reproducirla.
+Se usa §3. Dos `01 Intro.mp3` de álbumes distintos dejan de confundirse porque la duración, la huella y las etiquetas los distinguen; si siguen empatados, la entrada queda **ambigua** y la UI (en una fase posterior) pide elegir. Mientras no haya UI, el comportamiento seguro es no reproducirla ni sustituirla (§3.3).
 
 ## 7. Plan de ejecución para tu única instalación
 
