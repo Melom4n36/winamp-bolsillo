@@ -22,6 +22,28 @@
     "jdk_minimo": 17,
     "ndk": "29.0.14206865",
     "cmake": "3.22.1",
-    "plataforma_android": 36
-  }
+    "plataforma_android": 36,
+    "gradle_maximo_8": 14
+  },
+  "referencia_compilacion_54": {
+    "commit": "aa8e12be9a2d1b866b369a2a93d3dded097cc38f",
+    "nota": "Estado de la compilación 54. La línea base de lint solo puede contener problemas que YA existían en este commit."
+  },
+  "pruebas_esperadas": {
+    "nota": "Pruebas JVM que DEBEN ejecutarse (clase → mínimo de pruebas). Si falta alguna o corre menos, la compilación no se considera verificada.",
+    "base": {
+      "mx.isma.winampbolsillo.DiagMathTest": 17,
+      "mx.isma.winampbolsillo.QueueSignatureTest": 3
+    },
+    "robolectric": {
+      "mx.isma.winampbolsillo.DiagnosticsRobolectricTest": 2
+    }
+  },
+  "bibliotecas_nativas_esperadas": [
+    "libprojectM-4.so",
+    "libpmbridge.so",
+    "libc++_shared.so"
+  ],
+  "firma_depuracion_sha256": "4ce315ea97ad38cc34294eecb6b06c9865d784f9072ef1fb7301a3cd15c4eec3",
+  "firma_depuracion_nota": "Huella del certificado de app/debug.keystore (llave de depuración, PÚBLICA). Ningún APK de producción puede tener esta huella."
 }

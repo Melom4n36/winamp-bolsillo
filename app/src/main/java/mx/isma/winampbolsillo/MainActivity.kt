@@ -478,7 +478,7 @@ class MainActivity : ComponentActivity() {
         AudioTap.enabled = false
         ui.removeCallbacks(ticker)
         saveQueue(force = true)
-        Diagnostics.onActivityStop()
+        Diagnostics.onActivityStop(this)
         super.onStop()
     }
 

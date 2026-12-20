@@ -56,11 +56,11 @@ class VisualizerView(
     private data class Tune(val fps: Int, val meshW: Int, val meshH: Int, val scale: Float)
 
     var quality = Quality.ALTA
-        set(v) { field = v; applyParams() }
+        set(v) { if (field != v) Diagnostics.markPause("cambio_de_calidad"); field = v; applyParams() }
 
     /** Tope de cuadros por segundo del ahorro automático (0 = sin tope). */
     var fpsCap = 0
-        set(v) { if (field != v) { field = v; applyParams() } }
+        set(v) { if (field != v) { Diagnostics.markPause("cambio_tope_fps"); field = v; applyParams() } }
 
     private val params: Tune
         get() = Tune(quality.fps, quality.meshW, quality.meshH, quality.scale)
@@ -95,11 +95,11 @@ class VisualizerView(
 
     /** false cuando MilkDrop está tapado (lista abierta) o la app no se ve: no se dibuja nada. */
     var active = true
-        set(v) { field = v; if (v) startLoop() }
+        set(v) { if (field != v) Diagnostics.markPause(if (v) "visual_activado" else "visual_desactivado"); field = v; if (v) startLoop() }
 
     /** Con la música en pausa, MilkDrop se mueve a pocos cuadros por segundo. */
     var playing = true
-        set(v) { if (field != v) { field = v; applyFrameRate() } }
+        set(v) { if (field != v) { Diagnostics.markPause("cambio_reproduccion"); field = v; applyFrameRate() } }
 
     private var looping = false
     private var lastFrameNs = 0L
@@ -174,8 +174,8 @@ class VisualizerView(
     }
 
     private var paused = false
-    override fun onPause() { paused = true; super.onPause() }
-    override fun onResume() { paused = false; super.onResume(); startLoop() }
+    override fun onPause() { Diagnostics.markPause("vista_en_pausa"); paused = true; super.onPause() }
+    override fun onResume() { Diagnostics.markPause("vista_reanudada"); paused = false; super.onResume(); startLoop() }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); startLoop() }
 
@@ -183,7 +183,7 @@ class VisualizerView(
         holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(h: SurfaceHolder) { applyFrameRate() }
             override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) { applyFrameRate() }
-            override fun surfaceDestroyed(h: SurfaceHolder) {}
+            override fun surfaceDestroyed(h: SurfaceHolder) { Diagnostics.markPause("superficie_destruida") }
         })
         setEGLContextClientVersion(3)
         setEGLConfigChooser(8, 8, 8, 8, 0, 0) // MilkDrop no usa profundidad: menos memoria por cuadro
@@ -228,7 +228,6 @@ class VisualizerView(
 
     private inner class Renderer : GLSurfaceView.Renderer {
         private var statFrames = 0
-        private var diagLastNs = 0L
         private var fpsWindowStart = 0L
         private var fpsWindowFrames = 0
         private var surfW = 0
@@ -335,14 +334,14 @@ class VisualizerView(
             }
             val now = System.nanoTime()
             if (Diagnostics.on) {
-                Diagnostics.frame(if (diagLastNs == 0L) 0f else (now - diagLastNs) / 1e6f, cpu)
-                diagLastNs = now
+                val isPlaying = playing
+                Diagnostics.frame(now, cpu, 1000f / (if (isPlaying) targetFps else 5), isPlaying)
             }
             if (fpsWindowStart == 0L) fpsWindowStart = now
             fpsWindowFrames++
             if (now - fpsWindowStart >= 1_000_000_000L) {
                 statFps = fpsWindowFrames * 1e9f / (now - fpsWindowStart)
-                Diagnostics.fps(statFps)
+                Diagnostics.fps(statFps, playing)
                 fpsWindowStart = now; fpsWindowFrames = 0
             }
             drawnFrames++

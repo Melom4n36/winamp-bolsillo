@@ -89,6 +89,73 @@ object DiagMath {
         name.startsWith("META-INF/") -> "firma_y_metadatos"
         else -> "otros"
     }
+
+    // ---------- Intervalos entre cuadros: pausa voluntaria vs bloqueo real ----------
+
+    /** Un intervalo se considera "largo" si pasa de este mínimo y de 3 veces lo esperado (convención nuestra). */
+    const val BLOQUEO_MIN_MS = 100f
+    const val BLOQUEO_FACTOR = 3f
+
+    enum class Intervalo {
+        /** Cuadro normal (o con una irregularidad menor al umbral): entra a los percentiles. */
+        NORMAL,
+        /** Hubo una pausa que provocó la app o el usuario (vista en pausa, cambio de calidad…): no entra a los percentiles. */
+        PAUSA_VOLUNTARIA,
+        /** La música estaba en pausa y el visual dibuja pocos cuadros por segundo: no es comparable. */
+        INACTIVO,
+        /** Intervalo largo con una carga de preset en medio: es una irregularidad real, pero con causa conocida. */
+        LARGO_POR_PRESET,
+        /** Intervalo largo sin causa conocida ni pausa marcada: bloqueo real del visual. */
+        BLOQUEO,
+    }
+
+    fun classifyInterval(intervalMs: Float, expectedMs: Float, playing: Boolean, pauseReason: String?, presetInInterval: Boolean): Intervalo {
+        if (pauseReason != null) return Intervalo.PAUSA_VOLUNTARIA
+        if (!playing) return Intervalo.INACTIVO
+        val umbral = maxOf(BLOQUEO_MIN_MS, expectedMs * BLOQUEO_FACTOR)
+        if (intervalMs <= umbral) return Intervalo.NORMAL
+        return if (presetInInterval) Intervalo.LARGO_POR_PRESET else Intervalo.BLOQUEO
+    }
+
+    // ---------- Arranques: frío, tibio y caliente ----------
+
+    /** Si la primera pantalla se crea más de 5 s después de nacer el proceso, el proceso ya existía por otro motivo (la música). */
+    const val FRIO_EDAD_MAX_MS = 5000L
+
+    const val ARR_FRIO = "frio"
+    const val ARR_TIBIO_PROCESO_PREVIO = "tibio_proceso_previo"
+    const val ARR_TIBIO = "tibio"
+    const val ARR_CALIENTE = "caliente"
+    const val ARR_RECREADA_CONFIG = "recreada_por_cambio_de_configuracion"
+    const val ARR_REGRESO_INTERNO = "regreso_desde_otra_pantalla_de_la_app"
+
+    /**
+     * Clasifica una apertura de la pantalla principal:
+     *  - frío: el proceso nació para abrir la pantalla (primera pantalla del proceso, creada de inmediato);
+     *  - tibio_proceso_previo: primera pantalla del proceso, pero el proceso llevaba tiempo vivo (servicio de música);
+     *  - tibio: el proceso vivía y la pantalla se creó de nuevo;
+     *  - caliente: la pantalla ya existía y vuelve del segundo plano;
+     *  - recreada_por_cambio_de_configuracion y regreso_desde_otra_pantalla_de_la_app no son arranques.
+     */
+    fun classifyStart(
+        created: Boolean, firstActivityInProcess: Boolean, processAgeAtCreateMs: Long,
+        previousStopWasConfigChange: Boolean, otherOwnActivityStarted: Boolean,
+    ): String = when {
+        created && firstActivityInProcess ->
+            if (processAgeAtCreateMs <= FRIO_EDAD_MAX_MS) ARR_FRIO else ARR_TIBIO_PROCESO_PREVIO
+        created -> if (previousStopWasConfigChange) ARR_RECREADA_CONFIG else ARR_TIBIO
+        otherOwnActivityStarted -> ARR_REGRESO_INTERNO
+        else -> ARR_CALIENTE
+    }
+
+    fun countsAsStart(kind: String): Boolean = kind == ARR_FRIO || kind == ARR_TIBIO_PROCESO_PREVIO || kind == ARR_TIBIO || kind == ARR_CALIENTE
+
+    /** Etiqueta de un bloque de medición apta para nombre de archivo: letras, números, guion y guion bajo, hasta 24. */
+    fun cleanLabel(raw: String?): String {
+        val t = (raw ?: "").trim().map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '-' }.joinToString("")
+            .trim('-').take(24)
+        return if (t.isEmpty()) "sin-etiqueta" else t
+    }
 }
 
 /** Escritor de JSON mínimo (el de Android, org.json, no existe en las pruebas JVM). */

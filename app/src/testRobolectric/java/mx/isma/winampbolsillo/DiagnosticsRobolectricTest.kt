@@ -21,7 +21,7 @@ class DiagnosticsRobolectricTest {
         Diagnostics.init(ctx)
         assertFalse(Diagnostics.on)
         val json = Diagnostics.exportJson(ctx)
-        for (k in listOf("\"esquema\"", "\"dispositivo\"", "\"fotogramas\"", "\"memoria\"", "\"apk\"", "\"cierres\"")) {
+        for (k in listOf("\"esquema\"", "\"dispositivo\"", "\"fotogramas\"", "\"memoria\"", "\"apk\"", "\"cierres\"", "\"bloque\"", "\"limitaciones\"")) {
             assertTrue("falta $k", json.contains(k))
         }
     }
