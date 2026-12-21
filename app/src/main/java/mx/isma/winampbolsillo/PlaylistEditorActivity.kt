@@ -39,6 +39,7 @@ class PlaylistEditorActivity : ComponentActivity() {
     private lateinit var nombre: String
     private var editor = PlaylistEditor(emptyList())
     private var cargada = false
+    private val coord = CoordinadorGuardado()
     private val ui = Handler(Looper.getMainLooper())
 
     private lateinit var list: ListView
@@ -85,8 +86,8 @@ class PlaylistEditorActivity : ComponentActivity() {
 
         val edicion = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         edicion.addView(K.button(this, "+ Añadir canciones") { elegirCanciones() }, LinearLayout.LayoutParams(0, -2, 1f))
-        btnDeshacer = textoBoton("↶ Deshacer") { if (editor.deshacer()) cambioHecho("Cambio deshecho") }
-        btnRehacer = textoBoton("↷ Rehacer") { if (editor.rehacer()) cambioHecho("Cambio rehecho") }
+        btnDeshacer = textoBoton("↶ Deshacer") { if (editable() && editor.deshacer()) cambioHecho("Cambio deshecho") }
+        btnRehacer = textoBoton("↷ Rehacer") { if (editable() && editor.rehacer()) cambioHecho("Cambio rehecho") }
         edicion.addView(btnDeshacer); edicion.addView(btnRehacer)
         root.addView(edicion, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
 
@@ -107,38 +108,63 @@ class PlaylistEditorActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_RUNNING_LOW) PlaylistCovers.vaciar() }
 
+    /** Se puede editar cuando la playlist ya cargó y no se está recuperando de un fallo de guardado. */
+    private fun editable() = cargada && coord.editable()
+
     // ------------------------------------------------------------------ disco
 
-    private fun cargarDeDisco() {
+    /** [recuperacion] = relectura tras un fallo de guardado (fija una nueva línea base); si no, es la carga al abrir. */
+    private fun cargarDeDisco(recuperacion: Boolean = false) {
         io.execute {
             val l = runCatching { PlaylistStore.load(this, nombre) }.getOrNull()
             ui.post {
-                if (isFinishing || isDestroyed) return@post
-                if (l == null) { aviso("No pude abrir esa playlist"); finish(); return@post }
-                editor = PlaylistEditor(l.uris); cargada = true; refrescar()
+                if (isDestroyed) return@post
+                if (l == null) {
+                    if (recuperacion) { coord.recuperacionFallo(); aviso("No pude releer la playlist; ciérrala y vuelve a abrirla"); refrescar() }
+                    else { aviso("No pude abrir esa playlist"); finish() }
+                    return@post
+                }
+                editor = PlaylistEditor(l.uris); cargada = true
+                if (recuperacion) coord.recuperado() else coord.reiniciar()
+                refrescar()
                 pendientesTrasCarga?.let { pendientesTrasCarga = null; alElegir(it) }
             }
         }
     }
 
-    /** Guarda lo que se ve ahora. Si no se pudo guardar, vuelve a mostrar lo que SÍ hay en disco (nunca deja una vista que no es la real). */
-    private fun guardar() {
+    /**
+     * Aplica un cambio ya hecho en memoria y lo guarda en segundo plano. El texto de éxito solo se muestra cuando la
+     * escritura de ESE cambio termina bien (y sigue siendo el más reciente). Si falla, se avisa de la causa y se
+     * recupera releyendo el disco: el cambio NO se presenta como guardado.
+     */
+    private fun cambioHecho(exito: String? = null) {
+        refrescar()
+        val gen = coord.editar()
         val foto = editor.uris
         io.execute {
-            val ok = runCatching { PlaylistStore.save(this, nombre, foto) }.getOrDefault(false)
-            if (!ok) ui.post { aviso(PlaylistStore.RESTAURANDO); if (!isDestroyed) { cargada = false; cargarDeDisco() } }
+            val res = runCatching { PlaylistStore.save(this, nombre, foto) }
+            val ok = res.getOrNull() == true
+            val causa = when {
+                res.isFailure -> res.exceptionOrNull()?.message ?: "error al escribir en el almacenamiento"
+                res.getOrNull() == false -> PlaylistStore.RESTAURANDO
+                else -> null
+            }
+            ui.post {
+                if (isDestroyed) return@post      // la escritura, si salió bien, ya quedó en disco
+                if (ok) {
+                    if (coord.guardadoOk(gen) && exito != null) aviso(exito)
+                } else {
+                    aviso(if (causa == PlaylistStore.RESTAURANDO) causa!! else "No se pudo guardar el cambio: $causa")
+                    if (coord.guardadoFallo()) { refrescar(); cargarDeDisco(recuperacion = true) }
+                }
+            }
         }
-    }
-
-    private fun cambioHecho(texto: String? = null) {
-        guardar(); refrescar()
-        if (texto != null) aviso(texto)
     }
 
     // ------------------------------------------------------------------ añadir
 
     private fun elegirCanciones() {
-        if (!cargada) return
+        if (!editable()) { if (coord.recuperando) aviso("Espera: estoy recuperando la playlist"); return }
         elegir.launch(Intent(this, LibraryActivity::class.java)
             .putExtra(LibraryActivity.EXTRA_PICK, true).putExtra(LibraryActivity.EXTRA_PICK_PLAYLIST, nombre))
     }
@@ -156,6 +182,7 @@ class PlaylistEditorActivity : ComponentActivity() {
     }
 
     private fun aplicarAnadir(uris: List<String>, rep: Repetidas) {
+        if (!editable()) return aviso("Espera: estoy recuperando la playlist")
         val r = try { editor.anadir(uris, rep) } catch (x: BackupException) { return aviso(x.message ?: "No se pudo añadir") }
         if (r.anadidas == 0) return aviso("No se añadió nada: todas estaban ya en la playlist")
         cambioHecho(buildString {
@@ -167,17 +194,37 @@ class PlaylistEditorActivity : ComponentActivity() {
 
     // ------------------------------------------------------------------ reproducir (siempre explícito)
 
-    /** El resultado sale DESPUÉS de los guardados pendientes (misma cola de un hilo), para que la pantalla principal lea la playlist ya guardada. */
+    /**
+     * Reproducir es explícito. El chequeo se hace DESPUÉS de los guardados en vuelo (misma cola de un hilo): así, si
+     * todos terminaron bien, se reproduce directo; si el último cambio no se guardó, NO se reproduce en silencio una
+     * versión distinta de la que la persona ve: se avisa y se pide una decisión explícita. La pantalla principal lee
+     * siempre la playlist del disco, así que lo que suena es exactamente lo que quedó guardado.
+     */
     private fun devolver(how: String, start: Int, only: Int) {
         if (!cargada) return
         if (editor.size == 0) return aviso("La playlist está vacía: añade canciones primero")
         io.execute {
             ui.post {
-                setResult(RESULT_OK, Intent().putExtra(PlaylistsActivity.EXTRA_PLAYLIST, nombre).putExtra(LibraryActivity.EXTRA_HOW, how)
-                    .putExtra(LibraryActivity.EXTRA_START, start).putExtra(PlaylistsActivity.EXTRA_ONLY, only))
-                finish()
+                if (isDestroyed) return@post
+                if (coord.sincronizada()) lanzarReproduccion(how, start, only)
+                else confirmarReproducirSinGuardar(how, start, only)
             }
         }
+    }
+
+    private fun lanzarReproduccion(how: String, start: Int, only: Int) {
+        setResult(RESULT_OK, Intent().putExtra(PlaylistsActivity.EXTRA_PLAYLIST, nombre).putExtra(LibraryActivity.EXTRA_HOW, how)
+            .putExtra(LibraryActivity.EXTRA_START, start).putExtra(PlaylistsActivity.EXTRA_ONLY, only))
+        finish()
+    }
+
+    private fun confirmarReproducirSinGuardar(how: String, start: Int, only: Int) {
+        AlertDialog.Builder(this)
+            .setTitle("Un cambio no se guardó")
+            .setMessage("No pude guardar tu último cambio, así que reproduciría la versión que SÍ quedó guardada (sin ese cambio). ¿Continuar?")
+            .setPositiveButton("Reproducir la guardada") { _, _ -> lanzarReproduccion(how, start, only) }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     // ------------------------------------------------------------------ quitar y reordenar
@@ -207,9 +254,9 @@ class PlaylistEditorActivity : ComponentActivity() {
         m.show()
     }
 
-    private fun mover(desde: Int, hasta: Int) { if (editor.mover(desde, hasta)) cambioHecho() }
+    private fun mover(desde: Int, hasta: Int) { if (editable() && editor.mover(desde, hasta)) cambioHecho() }
 
-    private fun quitar(i: Int) { if (editor.quitar(setOf(i)) > 0) cambioHecho("Canción quitada (puedes deshacer)") }
+    private fun quitar(i: Int) { if (editable() && editor.quitar(setOf(i)) > 0) cambioHecho("Canción quitada (puedes deshacer)") }
 
     private fun preguntarPosicion(i: Int) {
         val input = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; hint = "1 a ${editor.size}"; setSingleLine() }
@@ -225,15 +272,16 @@ class PlaylistEditorActivity : ComponentActivity() {
 
     private fun refrescar() {
         subtitulo.text = when {
+            coord.recuperando -> "Recuperando la playlist…"
             !cargada -> getString(R.string.pl_leyendo)
             editor.size == 0 -> getString(R.string.pl_vacia)
             editor.size == 1 -> getString(R.string.pl_una_cancion)
             else -> getString(R.string.pl_n_canciones, editor.size)
         }
         vacio.text = getString(R.string.pl_editor_vacio)
-        vacio.visibility = if (cargada && editor.size == 0) View.VISIBLE else View.GONE
-        btnDeshacer.alpha = if (editor.puedeDeshacer) 1f else 0.35f
-        btnRehacer.alpha = if (editor.puedeRehacer) 1f else 0.35f
+        vacio.visibility = if (cargada && !coord.recuperando && editor.size == 0) View.VISIBLE else View.GONE
+        btnDeshacer.alpha = if (editable() && editor.puedeDeshacer) 1f else 0.35f
+        btnRehacer.alpha = if (editable() && editor.puedeRehacer) 1f else 0.35f
         filas.notifyDataSetChanged()
     }
 

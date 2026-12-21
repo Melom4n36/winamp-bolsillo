@@ -312,4 +312,65 @@ class PlaylistEditorTest {
         assertEquals(1, CoverMath.muestreo(60, 60, 68))
         assertTrue(CoverMath.presupuestoBytes(Runtime.getRuntime().maxMemory()) in (2 * 1024 * 1024)..(8 * 1024 * 1024))
     }
+
+    // ------------------------------------------------------------------ coordinación de guardado (lógica pura del editor)
+    // Modela: no confirmar «guardado» hasta que la escritura termina bien, y no reproducir cambios que fallaron sin avisar.
+    // Las partes de Android (hilos, Toast, diálogo, releer disco) NO se prueban aquí; se verifican a mano en EXP.
+
+    @Test fun un_cambio_se_confirma_solo_cuando_su_guardado_termina_bien() {
+        val c = CoordinadorGuardado()
+        val g = c.editar()
+        assertFalse(c.sincronizada())                      // editado pero aún no guardado
+        assertTrue(c.guardadoOk(g))                        // su guardado es el más reciente → se confirma
+        assertTrue(c.sincronizada())
+    }
+
+    @Test fun cambios_rapidos_consecutivos_solo_confirman_el_ultimo() {
+        val c = CoordinadorGuardado()
+        val g1 = c.editar(); val g2 = c.editar()
+        assertFalse(c.guardadoOk(g1))                      // ya hay uno más nuevo: no se confirma el intermedio
+        assertFalse(c.sincronizada())                      // todavía falta el último
+        assertTrue(c.guardadoOk(g2))                       // el último sí confirma
+        assertTrue(c.sincronizada())
+    }
+
+    @Test fun un_fallo_bloquea_la_edicion_y_no_queda_sincronizada_hasta_recuperar() {
+        val c = CoordinadorGuardado()
+        c.editar()
+        assertTrue(c.guardadoFallo())                      // esta llamada inicia la recuperación
+        assertFalse(c.editable()); assertTrue(c.recuperando); assertFalse(c.sincronizada())
+        assertFalse(c.guardadoFallo())                     // un segundo fallo en vuelo no reinicia la recuperación
+        c.recuperado()
+        assertTrue(c.editable()); assertFalse(c.recuperando); assertTrue(c.sincronizada())
+    }
+
+    @Test fun reproducir_tras_un_fallo_no_esta_sincronizada_mientras_no_se_recupere() {
+        val c = CoordinadorGuardado()
+        c.editar(); c.guardadoFallo()
+        assertFalse(c.sincronizada())                      // reproducir debe avisar y pedir decisión
+        c.recuperado()
+        assertTrue(c.sincronizada())                       // ya con la versión del disco: reproducir directo
+    }
+
+    @Test fun si_la_relectura_de_recuperacion_falla_sigue_sin_sincronizar_pero_se_puede_editar() {
+        val c = CoordinadorGuardado()
+        c.editar(); c.guardadoFallo(); c.recuperacionFallo()
+        assertFalse(c.recuperando); assertTrue(c.editable()); assertFalse(c.sincronizada())
+    }
+
+    @Test fun un_guardado_que_llega_tarde_durante_la_recuperacion_no_confirma() {
+        val c = CoordinadorGuardado()
+        val g1 = c.editar(); val g2 = c.editar()           // dos guardados ya encolados
+        c.guardadoFallo()                                  // el primero falla y entra en recuperación
+        assertFalse(c.guardadoOk(g2))                      // el segundo llega bien pero NO se confirma durante la recuperación
+        assertFalse(c.sincronizada())                      // aunque los números coincidan, recuperando ⇒ NO sincronizada (reproducir avisa)
+        c.recuperado(); assertTrue(c.sincronizada())
+    }
+
+    @Test fun reiniciar_deja_una_linea_base_sincronizada() {
+        val c = CoordinadorGuardado()
+        c.editar(); c.editar()
+        c.reiniciar()
+        assertTrue(c.sincronizada()); assertTrue(c.editable()); assertEquals(0L, c.ultimaEdicion); assertEquals(0L, c.ultimoGuardado)
+    }
 }

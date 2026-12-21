@@ -182,3 +182,53 @@ object CoverMath {
     /** Presupuesto de la caché de miniaturas: 1/16 de la memoria de la app, entre 2 y 8 MB. */
     fun presupuestoBytes(memoriaMaxima: Long): Int = (memoriaMaxima / 16).coerceIn(2L * 1024 * 1024, 8L * 1024 * 1024).toInt()
 }
+
+/*
+ * Coordinación del guardado del editor (lógica pura, sin Android, para poder probarla en la JVM).
+ *
+ * El editor guarda en segundo plano. El problema que resuelve esta clase: no decir «guardado» hasta que la escritura
+ * de ESE cambio terminó bien, y no reproducir una playlist cuyos últimos cambios no se guardaron sin avisar.
+ *
+ * Modelo: cada edición en memoria lleva un número creciente ([ultimaEdicion]). Cuando el guardado de un número
+ * termina bien, ese número pasa a [ultimoGuardado]. «Sincronizada» = lo editado está en disco y no se está recuperando.
+ * Un fallo de guardado entra en modo recuperación (se bloquean ediciones) hasta releer el disco, que fija una nueva
+ * línea base (memoria == disco).
+ *
+ * Todas las llamadas ocurren en el hilo principal; no hay estado compartido entre hilos aquí.
+ */
+class CoordinadorGuardado {
+    var ultimaEdicion = 0L; private set
+    var ultimoGuardado = 0L; private set
+    var recuperando = false; private set
+
+    /** Registra una edición en memoria; devuelve su número para etiquetar el guardado que se agenda. */
+    fun editar(): Long = ++ultimaEdicion
+
+    /** El guardado de [gen] terminó bien. Devuelve true si ese cambio es el más reciente y hay que confirmarlo a la persona. */
+    fun guardadoOk(gen: Long): Boolean {
+        if (gen > ultimoGuardado) ultimoGuardado = gen
+        return !recuperando && gen == ultimaEdicion
+    }
+
+    /** El guardado falló. Devuelve true si ESTA llamada debe iniciar la recuperación (false si ya está en curso). */
+    fun guardadoFallo(): Boolean {
+        if (recuperando) return false
+        recuperando = true
+        return true
+    }
+
+    /** La relectura del disco tras un fallo terminó bien: memoria == disco, nueva línea base limpia. */
+    fun recuperado() { ultimaEdicion = 0; ultimoGuardado = 0; recuperando = false }
+
+    /** La relectura del disco falló: se deja de recuperar pero NO queda sincronizada (hay que avisar al reproducir). */
+    fun recuperacionFallo() { recuperando = false }
+
+    /** Carga normal al abrir la pantalla: línea base limpia. */
+    fun reiniciar() { ultimaEdicion = 0; ultimoGuardado = 0; recuperando = false }
+
+    /** ¿Se puede editar ahora? No mientras se recupera de un fallo. */
+    fun editable(): Boolean = !recuperando
+
+    /** ¿Todo lo editado está confirmado en disco? Si es false, reproducir debe avisar y pedir una decisión explícita. */
+    fun sincronizada(): Boolean = !recuperando && ultimaEdicion == ultimoGuardado
+}
