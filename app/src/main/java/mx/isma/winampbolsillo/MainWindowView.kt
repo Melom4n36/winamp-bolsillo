@@ -172,6 +172,7 @@ class MainWindowView(context: Context) : View(context) {
     }
 
     private fun drawPosbar(s: Skin) {
+        if (BarraProgreso.usaBarraExterna(s.name)) return
         val pb = s.src("posbar.bmp", k)
         val completo = pb != null && pb.bmp.width >= 307 * pb.f && pb.bmp.height >= 10 * pb.f
         if (BarraProgreso.necesitaGuia(s.name, completo)) {
@@ -391,7 +392,10 @@ class MainWindowView(context: Context) : View(context) {
 
     // ---------- Toque ----------
     private fun hit(x: Float, y: Float): String? {
-        for ((id, r) in HITS) if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]) return id
+        for ((id, r) in HITS) {
+            if (id == "pos" && skin?.let { BarraProgreso.usaBarraExterna(it.name) } == true) continue
+            if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]) return id
+        }
         return null
     }
 

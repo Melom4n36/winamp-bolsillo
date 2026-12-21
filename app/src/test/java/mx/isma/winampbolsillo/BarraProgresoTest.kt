@@ -5,6 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BarraProgresoTest {
+    @Test fun barra_externa_se_limita_a_expensive_hifi_en_piloto() {
+        assertTrue(BarraProgreso.usaBarraExterna("expensivehifi11"))
+        assertTrue(BarraProgreso.usaBarraExterna("Expensive Hifi11"))
+        assertFalse(BarraProgreso.usaBarraExterna("Sony CDX-MP3"))
+        assertFalse(BarraProgreso.usaBarraExterna("CarnivalNight"))
+    }
     @Test fun skin_senalada_usa_guia_aunque_tenga_recursos_completos() {
         assertTrue(BarraProgreso.necesitaGuia("Fallout Pip-Boy 3000 Green v4", true))
         assertTrue(BarraProgreso.necesitaGuia("intolerant3D & loiden - remake", true))

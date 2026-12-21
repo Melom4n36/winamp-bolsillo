@@ -15,6 +15,9 @@ internal object BarraProgreso {
 
     private fun normalizar(nombre: String) = nombre.lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
 
+    /** Piloto: solo Expensive Hi-Fi utiliza el control situado fuera de la skin. */
+    fun usaBarraExterna(nombre: String): Boolean = normalizar(nombre) == "expensivehifi11"
+
     fun necesitaGuia(nombre: String, recursoCompleto: Boolean): Boolean =
         !recursoCompleto || normalizar(nombre) in skins
 }

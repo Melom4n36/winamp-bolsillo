@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -24,6 +25,7 @@ import android.widget.PopupMenu
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -79,6 +81,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var vizFrameRef: FrameLayout
     private lateinit var eqWin: EqWindowView
     private lateinit var mainWin: MainWindowView
+    private lateinit var progresoExterno: SeekBar
+    private var arrastrandoProgreso = false
+    private var indiceAlArrastrar = -1
+    private var mediaAlArrastrar: String? = null
     private var stopped = true
     private var kbpsFor: String? = null
     private lateinit var favBtn: BarButton
@@ -304,6 +310,8 @@ class MainActivity : ComponentActivity() {
         mainWin = MainWindowView(this).apply { listener = mainListener }
         topPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         topPanel.addView(mainWin, LinearLayout.LayoutParams(MATCH, WRAP))
+        progresoExterno = crearProgresoExterno()
+        topPanel.addView(progresoExterno, LinearLayout.LayoutParams(MATCH, dp(36)))
         EqSettings.load(this)
         eqWin = EqWindowView(this).apply { listener = eqListener; visibility = View.GONE }
         topPanel.addView(eqWin, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -561,6 +569,7 @@ class MainActivity : ComponentActivity() {
                 val dur = c.duration
                 mainWin.positionMs = pos
                 mainWin.durationMs = dur.coerceAtLeast(0)
+                actualizarProgresoExterno()
                 if (c.isPlaying) stopped = false
                 mainWin.playState = if (c.isPlaying) 1 else if (stopped || c.mediaItemCount == 0) 0 else 2
                 viz.playing = c.isPlaying || CaptureService.active
@@ -1064,12 +1073,70 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    /** Prototipo independiente de la skin: conserva sus proporciones y su zona de botones. */
+    private fun crearProgresoExterno() = SeekBar(this).apply {
+        max = 10_000
+        visibility = View.GONE
+        isEnabled = false
+        contentDescription = "Posición de la canción"
+        setBackgroundColor(Color.rgb(15, 22, 31))
+        progressTintList = ColorStateList.valueOf(Color.rgb(177, 190, 199))
+        progressBackgroundTintList = ColorStateList.valueOf(Color.rgb(73, 84, 94))
+        thumbTintList = ColorStateList.valueOf(Color.rgb(221, 229, 232))
+        splitTrack = false
+        minimumHeight = 0
+        setPadding(dp(12), 0, dp(12), 0)
+        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(bar: SeekBar) {
+                arrastrandoProgreso = true
+                indiceAlArrastrar = controller?.currentMediaItemIndex ?: -1
+                mediaAlArrastrar = controller?.currentMediaItem?.mediaId
+            }
+            override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                // Un lector de pantalla puede cambiar el valor sin iniciar un arrastre.
+                if (fromUser && !arrastrandoProgreso) buscarConProgresoExterno(value)
+            }
+            override fun onStopTrackingTouch(bar: SeekBar) {
+                val c = controller
+                val mismaCancion = c != null && c.currentMediaItemIndex == indiceAlArrastrar &&
+                    c.currentMediaItem?.mediaId == mediaAlArrastrar
+                arrastrandoProgreso = false
+                if (mismaCancion) buscarConProgresoExterno(bar.progress)
+                actualizarProgresoExterno()
+            }
+        })
+    }
+
+    private fun buscarConProgresoExterno(valor: Int) {
+        val c = controller ?: return
+        if (progresoExterno.visibility != View.VISIBLE || CaptureService.active || c.mediaItemCount == 0 ||
+            c.duration <= 0 || !c.isCurrentMediaItemSeekable ||
+            !c.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) return
+        c.seekTo((c.duration.toDouble() * valor.coerceIn(0, 10_000) / 10_000).toLong())
+    }
+
+    private fun actualizarProgresoExterno() {
+        if (!::progresoExterno.isInitialized) return
+        val c = controller
+        val disponible = c != null && !CaptureService.active && c.mediaItemCount > 0 && c.duration > 0 &&
+            c.isCurrentMediaItemSeekable && c.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        progresoExterno.isEnabled = disponible
+        if (!arrastrandoProgreso) {
+            progresoExterno.progress = if (disponible && c != null)
+                (c.currentPosition.coerceAtLeast(0).toDouble() / c.duration * progresoExterno.max).toInt()
+                    .coerceIn(0, progresoExterno.max) else 0
+        }
+    }
+
     private fun applySkin(f: java.io.File?) {
         Thread {
             val s = if (f == null) Skin.base(this) else Skin.fromFile(this, f)
             runOnUiThread {
                 if (s == null) { toast("Ese skin no se pudo cargar"); return@runOnUiThread }
                 mainWin.skin = s
+                progresoExterno.visibility = if (BarraProgreso.usaBarraExterna(s.name)) View.VISIBLE else View.GONE
+                arrastrandoProgreso = false
+                actualizarProgresoExterno()
                 eqWin.skin = s
                 plPanel.setSkin(s)
                 prefs.edit().putString("skin", f?.name ?: "").apply()
