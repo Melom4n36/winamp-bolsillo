@@ -51,7 +51,23 @@ internal object BarraProgreso {
         "soundlairv121"                 // posbar 307×5 (sin perilla) + arte biomecánico
     )
 
+    // Skins conservadas (perilla propia usable) cuyo INDICADOR flota sobre un campo abierto sin riel visible, de modo
+    // que el recorrido no es evidente. Solo estas reciben una marca discreta del recorrido, interrumpida bajo la
+    // perilla. Las demás conservadas ya muestran su pista (relleno, canal, marco o banda) y no reciben nada.
+    //   kirbyamp  → pez sobre campo blanco decorado (Isma lo señaló)
+    //   v2technics… → cartucho sobre cromo texturizado (Isma lo señaló, "Technics")
+    //   marioampdx → bola de fuego sobre cielo abierto, sin riel a su altura
+    // SFCommand (marco/canal azul) y XBOX2 (banda) NO entran: su recorrido ya es claro.
+    private val marcaRecorrido = setOf(
+        "kirbyamp",
+        "v2technicswhiterestingbyjohnnyg0",
+        "marioampdx"
+    )
+
     private fun normalizar(nombre: String) = nombre.lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
+
+    /** Esta skin conserva su perilla pero su recorrido no es evidente → marca fina interrumpida bajo la perilla. */
+    fun marcaRecorrido(nombre: String): Boolean = normalizar(nombre) in marcaRecorrido
 
     /** Qué control de progreso usar para esta skin. [recursoCompleto] = su posbar.bmp trae fondo y perilla. */
     fun modo(nombre: String, recursoCompleto: Boolean): ModoBarra {
@@ -74,9 +90,10 @@ internal object BarraProgreso {
      * Qué dibujar exactamente, ya conocido el recurso:
      *  - FRANJA_EXTERNA: nada en la skin; barra abajo.
      *  - NORMAL: fondo + perilla propios.
-     *  - CONSERVAR_INDICADOR: la skin TRAE posbar completo (fondo + perilla usables) → se conserva su perilla tal cual,
-     *    SIN añadir línea (ya presenta su recorrido; una línea sobre la perilla la atravesaría). Un solo indicador, una
-     *    sola zona táctil.
+     *  - CONSERVAR_INDICADOR: la skin TRAE posbar completo (fondo + perilla usables) → se conserva su perilla tal cual.
+     *    Por defecto NO se añade línea (ya presenta su recorrido). Solo las skins de marcaRecorrido() —cuyo indicador
+     *    flota sin riel visible— reciben una marca fina INTERRUMPIDA bajo la perilla, que nunca la atraviesa. Siempre
+     *    un solo indicador y una sola zona táctil.
      *  - GUIA_MINIMA: el recurso está incompleto (sin fondo/perilla usables) → guía fina con punto (intervención mínima).
      */
     fun intervencion(nombre: String, recursoCompleto: Boolean): Intervencion = when {

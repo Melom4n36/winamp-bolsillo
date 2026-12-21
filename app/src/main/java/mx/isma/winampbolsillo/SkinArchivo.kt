@@ -4,11 +4,19 @@ import java.io.InputStream
 import java.util.zip.ZipInputStream
 
 /**
- * Validación real de un archivo .wsz (lógica pura, probable en JVM con `java.util.zip`, sin Android).
+ * Validación de un archivo .wsz.
  *
- * Un .wsz usable es un ZIP que contiene `main.bmp` (la ventana) con contenido. Esto rechaza archivos vacíos, los que
- * no son ZIP (basura) y los ZIP que no son una skin (sin main). `Skin.read` por sí solo NO rechaza nada (devuelve una
- * skin vacía con respaldo), así que la validación de la importación se apoya aquí.
+ * Un .wsz usable es un ZIP con la ventana principal (`main.bmp`, o su respaldo `main.png` / `main.webp`) y que ese
+ * recurso principal sea una imagen DECODIFICABLE, no solo bytes presentes. `Skin.read` por sí solo NO rechaza nada
+ * (devuelve una skin vacía con respaldo), así que la importación se apoya aquí.
+ *
+ * La decisión de validez es pura y probable en JVM: la decodificación real se inyecta como [decodifica]. En Android se
+ * pasa un decodificador con `BitmapFactory` (ver MainActivity); en las pruebas se pasa un decodificador de prueba que
+ * reconoce imágenes reales por su cabecera. Así una prueba puede demostrar que un `main.bmp` con bytes que NO son una
+ * imagen se rechaza, cosa que la sola comprobación de "tiene bytes" no demuestra.
+ *
+ * "Respaldo": si hay varios `main.*` (p. ej. `main.png` y `main.bmp`), basta con que UNO decodifique; no se exige que
+ * decodifiquen todos ni que estén los demás recursos (el skin base los cubre).
  */
 object SkinArchivo {
     private fun claveBmp(nombre: String): String {
@@ -17,8 +25,11 @@ object SkinArchivo {
             base.substringBeforeLast('.') + ".bmp" else base
     }
 
-    /** Válido si el ZIP trae un `main.bmp` (o .png/.webp) con contenido. Cualquier error de lectura → inválido. */
-    fun esValido(input: InputStream): Boolean {
+    /**
+     * Válido si el ZIP trae un `main.*` cuyo contenido [decodifica] acepta como imagen. Recorre todas las variantes de
+     * la ventana principal (respaldo de formatos) y basta con que una decodifique. Cualquier error de lectura → inválido.
+     */
+    fun validar(input: InputStream, decodifica: (ByteArray) -> Boolean): Boolean {
         return try {
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
@@ -26,7 +37,8 @@ object SkinArchivo {
                     if (e.isDirectory) continue
                     if (claveBmp(e.name) == "main.bmp") {
                         val bytes = runCatching { zip.readBytes() }.getOrDefault(ByteArray(0))
-                        if (bytes.isNotEmpty()) return true
+                        if (bytes.isNotEmpty() && runCatching { decodifica(bytes) }.getOrDefault(false)) return true
+                        // main presente pero no decodificable: seguimos por si otra variante (respaldo) sí decodifica.
                     }
                 }
             }
@@ -35,6 +47,12 @@ object SkinArchivo {
             false
         }
     }
+
+    fun validar(bytes: ByteArray, decodifica: (ByteArray) -> Boolean): Boolean =
+        validar(bytes.inputStream(), decodifica)
+
+    /** Comprobación SOLO estructural: existe un `main.*` con contenido. No garantiza que sea una imagen decodificable. */
+    fun esValido(input: InputStream): Boolean = validar(input) { it.isNotEmpty() }
 
     fun esValido(bytes: ByteArray): Boolean = esValido(bytes.inputStream())
 }

@@ -178,15 +178,49 @@ class MainWindowView(context: Context) : View(context) {
             Intervencion.FRANJA_EXTERNA -> return                  // la barra va en la franja externa (MainActivity)
             Intervencion.GUIA_MINIMA -> { drawSeekGuide(s); return } // recurso incompleto: intervención mínima
             Intervencion.NORMAL, Intervencion.CONSERVAR_INDICADOR -> {
-                // Se CONSERVA el indicador propio (fondo + perilla), tal cual lo diseñó la skin. NO se añade línea por
-                // defecto: estas skins ya presentan su propio recorrido, y una línea sobre la perilla la atravesaría.
+                // Se CONSERVA el indicador propio (fondo + perilla), tal cual lo diseñó la skin.
                 blit(pb, 0, 0, 248, 10, 16, 72)
-                if (durationMs > 0) {
-                    val f = if (dragPos >= 0) dragPos else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+                val hayPos = durationMs > 0
+                val f = if (dragPos >= 0) dragPos
+                        else if (hayPos) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+                // Solo unas pocas skins conservadas cuyo indicador flota sobre un campo abierto sin riel visible
+                // reciben una marca discreta del recorrido. Se dibuja ANTES de la perilla y se INTERRUMPE a su
+                // alrededor, de modo que nunca la atraviesa ni le añade un segundo indicador. Las skins cuyo
+                // recorrido ya es claro no reciben nada (BarraProgreso.marcaRecorrido == false).
+                if (BarraProgreso.marcaRecorrido(s.name)) drawRecorridoConHueco(s, hayPos, f)
+                if (hayPos) {
                     blit(pb, if (pressed == "pos") 278 else 248, 0, 29, 10, 16 + (f * (248 - 29)).roundToInt(), 72)
                 }
             }
         }
+    }
+
+    /**
+     * Marca fina del recorrido, integrada al diseño: una línea de acento con el color del skin que recorre la
+     * pista pero deja un hueco alrededor de la perilla (no se dibuja bajo ella), y se actualiza al mover. Si no
+     * hay posición conocida (duración desconocida) se dibuja completa, ya que entonces no hay perilla que tapar.
+     */
+    private fun drawRecorridoConHueco(s: Skin, hayPos: Boolean, f: Float) {
+        val color = colorGuia(s)
+        val left = 30.5f * k
+        val right = 249.5f * k
+        val y = 77f * k
+        val hueco = 17f * k // medio ancho de la perilla (29/2) + margen, para que la línea no toque su figura
+        fun seg(x0: Float, x1: Float) {
+            if (x1 <= x0) return
+            seekGuide.color = Color.BLACK; seekGuide.alpha = 70; seekGuide.strokeWidth = 2f * k
+            oc.drawLine(x0, y, x1, y, seekGuide)
+            seekGuide.color = color; seekGuide.alpha = 140; seekGuide.strokeWidth = 0.9f * k
+            oc.drawLine(x0, y, x1, y, seekGuide)
+        }
+        if (!hayPos) {
+            seg(left, right)
+        } else {
+            val cx = left + f * (right - left)
+            seg(left, cx - hueco)
+            seg(cx + hueco, right)
+        }
+        seekGuide.alpha = 255
     }
 
     /** Color de acento para la guía, tomado del estilo del skin. */

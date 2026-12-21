@@ -39,13 +39,23 @@ object SkinImport {
      * Decisión completa de importar un archivo (lógica pura, probable con bytes reales). El ORDEN importa:
      * 1) se fija la identidad por el nombre de ORIGEN y, si es retirada, se descarta ANTES de resolver colisiones
      *    (así una Diablo/Doom no reaparece por quedar renombrada "… (2)");
-     * 2) se valida el contenido real con [SkinArchivo];
-     * 3) solo entonces se elige un nombre sin colisión.
+     * 2) se valida el contenido real con [SkinArchivo], exigiendo que el recurso principal DECODIFIQUE —el
+     *    decodificador [decodifica] se inyecta: en Android es BitmapFactory, en pruebas uno que reconoce imágenes
+     *    reales por su cabecera;
+     * 3) solo entonces se elige un nombre sin colisión (que no sobrescribe ninguna copia existente).
+     *
+     * Límite conocido: la identidad de retirada es por nombre de origen. Un archivo que el usuario haya RENOMBRADO
+     * antes (p. ej. una Doom guardada como "mi_skin.wsz") no se reconoce por aquí; la retirada no bloquea por contenido.
      */
-    fun decidir(nombreMostrado: String, bytes: ByteArray, existe: (String) -> Boolean): Resultado {
+    fun decidir(
+        nombreMostrado: String,
+        bytes: ByteArray,
+        decodifica: (ByteArray) -> Boolean,
+        existe: (String) -> Boolean
+    ): Resultado {
         val name = nombreArchivo(nombreMostrado)
         if (SkinRetiro.retirada(name)) return Resultado.SaltarRetirada
-        if (!SkinArchivo.esValido(bytes)) return Resultado.Rechazar
+        if (!SkinArchivo.validar(bytes, decodifica)) return Resultado.Rechazar
         return Resultado.Importar(destinoSinColision(name) { existe(it) })
     }
 }

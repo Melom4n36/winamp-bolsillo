@@ -1,7 +1,6 @@
 package mx.isma.winampbolsillo
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,43 +8,54 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** Importación de skins: nombres y colisiones sin sobrescribir ni borrar copias existentes (lógica pura). */
+/** Importación de skins: identidad, validez por decodificación y colisiones sin sobrescribir copias (lógica pura). */
 class SkinImportTest {
 
-    private fun skinValida(): ByteArray {
+    // Decodificador de prueba que reconoce una imagen real por su cabecera ("BM" = BMP), como lo haría BitmapFactory.
+    private val decodifica: (ByteArray) -> Boolean =
+        { it.size >= 2 && it[0] == 'B'.code.toByte() && it[1] == 'M'.code.toByte() }
+
+    private fun zip(main: ByteArray): ByteArray {
         val b = ByteArrayOutputStream()
-        ZipOutputStream(b).use { z -> z.putNextEntry(ZipEntry("main.bmp")); z.write(ByteArray(64)); z.closeEntry() }
+        ZipOutputStream(b).use { z -> z.putNextEntry(ZipEntry("main.bmp")); z.write(main); z.closeEntry() }
         return b.toByteArray()
     }
+    private fun skinValida(): ByteArray = zip(ByteArray(64) { if (it == 0) 'B'.code.toByte() else if (it == 1) 'M'.code.toByte() else it.toByte() })
+    private fun skinNoDecodable(): ByteArray = zip(ByteArray(64) { 0x7f })   // main.bmp con bytes que NO son imagen
 
-    // --- decidir(): el flujo real con bytes (válido, inválido/vacío, colisión, retirada con colisión)
+    // --- decidir(): el flujo real con bytes (válido, inválido/vacío, no decodificable, colisión, retirada) ---
 
     @Test fun decidir_un_archivo_valido_sin_colision_lo_importa() {
-        val r = SkinImport.decidir("Mi Skin.wsz", skinValida()) { false }
+        val r = SkinImport.decidir("Mi Skin.wsz", skinValida(), decodifica) { false }
         assertEquals(SkinImport.Resultado.Importar("Mi Skin.wsz"), r)
     }
 
     @Test fun decidir_un_archivo_invalido_o_vacio_lo_rechaza() {
-        assertEquals(SkinImport.Resultado.Rechazar, SkinImport.decidir("x.wsz", ByteArray(0)) { false })
-        assertEquals(SkinImport.Resultado.Rechazar, SkinImport.decidir("x.wsz", "basura".toByteArray()) { false })
+        assertEquals(SkinImport.Resultado.Rechazar, SkinImport.decidir("x.wsz", ByteArray(0), decodifica) { false })
+        assertEquals(SkinImport.Resultado.Rechazar, SkinImport.decidir("x.wsz", "basura".toByteArray(), decodifica) { false })
+    }
+
+    @Test fun decidir_rechaza_un_main_que_no_decodifica_aunque_tenga_bytes() {
+        // El main existe y tiene bytes, pero no es una imagen: la validez por decodificación lo rechaza.
+        assertEquals(SkinImport.Resultado.Rechazar, SkinImport.decidir("rota.wsz", skinNoDecodable(), decodifica) { false })
     }
 
     @Test fun decidir_con_colision_elige_nombre_nuevo_y_conserva_la_copia() {
         val existen = setOf("Rock.wsz")
-        val r = SkinImport.decidir("Rock.wsz", skinValida()) { it in existen }
+        val r = SkinImport.decidir("Rock.wsz", skinValida(), decodifica) { it in existen }
         assertEquals(SkinImport.Resultado.Importar("Rock (2).wsz"), r)
     }
 
     @Test fun decidir_una_retirada_se_salta_aunque_el_nombre_colisione() {
         // CLAVE: Diablo/Doom se descartan por la identidad del ORIGEN, ANTES de resolver la colisión.
         // No debe volverse "diablo_ii (2).wsz" ni aplicarse ni aparecer.
-        assertEquals(SkinImport.Resultado.SaltarRetirada, SkinImport.decidir("diablo_ii.wsz", skinValida()) { it == "diablo_ii.wsz" })
-        assertEquals(SkinImport.Resultado.SaltarRetirada, SkinImport.decidir("DOOM_II_AMP_update.wsz", skinValida()) { false })
+        assertEquals(SkinImport.Resultado.SaltarRetirada, SkinImport.decidir("diablo_ii.wsz", skinValida(), decodifica) { it == "diablo_ii.wsz" })
+        assertEquals(SkinImport.Resultado.SaltarRetirada, SkinImport.decidir("DOOM_II_AMP_update.wsz", skinValida(), decodifica) { false })
     }
 
     @Test fun decidir_una_retirada_se_salta_aun_si_el_contenido_fuera_invalido() {
         // La identidad se evalúa antes que el contenido: una retirada nunca llega a validarse ni a renombrarse.
-        assertEquals(SkinImport.Resultado.SaltarRetirada, SkinImport.decidir("diablo_ii.wsz", ByteArray(0)) { false })
+        assertEquals(SkinImport.Resultado.SaltarRetirada, SkinImport.decidir("diablo_ii.wsz", ByteArray(0), decodifica) { false })
     }
 
     @Test fun el_nombre_de_destino_asegura_extension_wsz() {
@@ -83,6 +93,6 @@ class SkinImportTest {
 
     @Test fun una_skin_normal_importada_si_se_aplica() {
         assertTrue(SkinRetiro.aplicableTrasImportar(SkinImport.nombreArchivo("AmpTech4.wsz")))
-        assertEquals(SkinImport.Resultado.Importar("AmpTech4.wsz"), SkinImport.decidir("AmpTech4.wsz", skinValida()) { false })
+        assertEquals(SkinImport.Resultado.Importar("AmpTech4.wsz"), SkinImport.decidir("AmpTech4.wsz", skinValida(), decodifica) { false })
     }
 }

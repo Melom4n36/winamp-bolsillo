@@ -1059,18 +1059,25 @@ class MainActivity : ComponentActivity() {
             var retiradas = 0
             var last: java.io.File? = null
             val dir = Skin.dir(this)
+            var invalidas = 0
             for (u in uris) {
                 // Se lee el contenido (acotado) y se decide todo con la identidad del ORIGEN antes de resolver colisiones.
+                // La validez exige que el recurso principal DECODIFIQUE con BitmapFactory (decodificaImagen), no solo
+                // que tenga bytes, para rechazar una skin visualmente inválida.
                 val bytes = runCatching {
                     contentResolver.openInputStream(u)?.use { it.readBytesLimit(MAX_SKIN_BYTES) }
                 }.getOrNull() ?: continue
-                when (val r = SkinImport.decidir(displayName(u), bytes) { java.io.File(dir, it).exists() }) {
+                val nombreBase = SkinImport.nombreArchivo(displayName(u))
+                when (SkinImport.decidir(displayName(u), bytes, ::decodificaImagen) { java.io.File(dir, it).exists() }) {
                     is SkinImport.Resultado.SaltarRetirada -> retiradas++       // no se importa, no aparece, no se aplica
-                    is SkinImport.Resultado.Rechazar -> { /* inválida/vacía: nada del usuario se toca */ }
+                    is SkinImport.Resultado.Rechazar -> invalidas++             // inválida/vacía: nada del usuario se toca
                     is SkinImport.Resultado.Importar -> {
-                        // nombreFinal viene sin colisión: writeBytes crea un archivo nuevo, no sobrescribe ninguno.
-                        val out = java.io.File(dir, r.nombreFinal)
-                        if (runCatching { out.writeBytes(bytes); true }.getOrDefault(false)) { n++; last = out }
+                        // Se escribe el contenido en un temporal .part (que el selector NO lista) y solo cuando está
+                        // completo se COLOCA con un movimiento atómico a un nombre libre. Así una escritura fallida no
+                        // deja un archivo parcial en el selector, y nunca se sobrescribe ni borra una copia existente,
+                        // incluso ante una colisión aparecida entre la comprobación y la escritura (Files.move sin REPLACE).
+                        val out = colocarSinColision(bytes, dir, nombreBase)
+                        if (out != null) { n++; last = out } else invalidas++
                     }
                 }
             }
@@ -1085,6 +1092,42 @@ class MainActivity : ComponentActivity() {
                 last?.let { applySkin(it) }
             }
         }.start()
+    }
+
+    /** ¿Los bytes son una imagen decodificable? Decodificador real de Android (solo mide, no asigna el bitmap). */
+    private fun decodificaImagen(bytes: ByteArray): Boolean {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        return runCatching {
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+            o.outWidth > 0 && o.outHeight > 0
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Escribe [bytes] en un temporal `.part` (no visible en el selector) y, ya completo, lo COLOCA con un nombre libre
+     * mediante `Files.move` SIN REPLACE_EXISTING: si el destino ya existe (incluso por una carrera entre la comprobación
+     * y la escritura), el movimiento falla y se prueba el siguiente nombre; nunca se sobrescribe. Si falla la escritura
+     * o la colocación, el temporal se borra y no queda archivo parcial. Devuelve el archivo colocado, o null si no pudo.
+     */
+    private fun colocarSinColision(bytes: ByteArray, dir: java.io.File, nombreBase: String): java.io.File? {
+        val tmp = java.io.File(dir, "importando-${System.nanoTime()}.part")
+        if (!runCatching { tmp.writeBytes(bytes); true }.getOrDefault(false)) {
+            tmp.delete(); return null
+        }
+        val base = nombreBase.removeSuffix(".wsz")
+        var cand = java.io.File(dir, nombreBase)
+        var i = 2
+        while (i <= 9999) {
+            try {
+                java.nio.file.Files.move(tmp.toPath(), cand.toPath())   // sin REPLACE: lanza si ya existe
+                return cand
+            } catch (_: java.nio.file.FileAlreadyExistsException) {
+                cand = java.io.File(dir, "$base ($i).wsz"); i++
+            } catch (_: Exception) {
+                tmp.delete(); return null
+            }
+        }
+        tmp.delete(); return null
     }
 
     /** Prototipo independiente de la skin: conserva sus proporciones y su zona de botones. */

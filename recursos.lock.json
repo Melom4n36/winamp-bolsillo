@@ -41,10 +41,10 @@
       "mx.isma.winampbolsillo.BackupCoreTest": 85,
       "mx.isma.winampbolsillo.PlaylistEditorTest": 40,
       "mx.isma.winampbolsillo.ControlAnteriorTest": 6,
-      "mx.isma.winampbolsillo.BarraProgresoTest": 12,
+      "mx.isma.winampbolsillo.BarraProgresoTest": 13,
       "mx.isma.winampbolsillo.SkinRetiroTest": 6,
-      "mx.isma.winampbolsillo.SkinImportTest": 11,
-      "mx.isma.winampbolsillo.SkinArchivoTest": 6,
+      "mx.isma.winampbolsillo.SkinImportTest": 12,
+      "mx.isma.winampbolsillo.SkinArchivoTest": 10,
       "mx.isma.winampbolsillo.ContrasteListaTest": 3
     },
     "robolectric": {

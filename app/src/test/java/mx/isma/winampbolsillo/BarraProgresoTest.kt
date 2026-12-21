@@ -106,4 +106,17 @@ class BarraProgresoTest {
     @Test fun una_skin_desconocida_con_posbar_incompleto_cae_a_guia_minima() {
         assertEquals(Intervencion.GUIA_MINIMA, BarraProgreso.intervencion("importada rara", false))
     }
+
+    @Test fun solo_las_skins_sin_riel_visible_marcan_el_recorrido() {
+        // Kirby, Technics y Mario: su indicador flota sobre campo abierto → marca fina interrumpida bajo la perilla.
+        assertTrue(BarraProgreso.marcaRecorrido("Kirby_Amp"))
+        assertTrue(BarraProgreso.marcaRecorrido("v2_technics_white_resting_by_johnnyg0"))
+        assertTrue(BarraProgreso.marcaRecorrido("MarioAmp_DX"))
+        // SFCommand (marco/canal) y XBOX2 (banda) ya muestran su recorrido → no reciben marca.
+        assertFalse(BarraProgreso.marcaRecorrido("SFCommandSkin"))
+        assertFalse(BarraProgreso.marcaRecorrido("XBOX2"))
+        // Las conservadas con pista evidente (relleno/canal) tampoco; ni las normales.
+        assertFalse(BarraProgreso.marcaRecorrido("Doritos_NachoAmp"))
+        assertFalse(BarraProgreso.marcaRecorrido("Purple Glow"))
+    }
 }

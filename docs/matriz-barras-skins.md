@@ -9,13 +9,17 @@
 `BarraProgreso.intervencion(nombre, recursoCompleto)`:
 
 - **NORMAL** — posbar completo (307×10) y no señalada: se dibuja tal cual.
-- **CONSERVAR_INDICADOR** — señalada pero con posbar completo: **se conserva su fondo + perilla tal cual, SIN añadir línea** (ya presenta su recorrido; una línea sobre la perilla la atravesaría). Un indicador, una zona táctil.
+- **CONSERVAR_INDICADOR** — señalada pero con posbar completo: **se conserva su fondo + perilla tal cual**. Por defecto **sin línea**. Solo las skins de `BarraProgreso.marcaRecorrido()` —cuyo indicador flota sobre un campo abierto **sin riel visible**— reciben una **marca fina del recorrido interrumpida bajo la perilla** (nunca la atraviesa). Un indicador, una zona táctil.
 - **GUIA_MINIMA** — señalada con posbar demasiado bajo/estrecho (la perilla no se puede dibujar): guía fina con punto (intervención mínima).
 - **FRANJA_EXTERNA** — la barra interna no es usable (posbar incompleto) **y** la banda está ocupada, así que ni la perilla ni una guía sirven dentro: `SeekBar` debajo de la skin, sin cambiar su tamaño ni proporciones.
 
-## Punto 1 — Indicador original, sin línea encima
+## Punto 1 — Indicador original y recorrido sin atravesar la perilla
 
-`drawPosbar` ya no reemplaza la barra por un punto, y **ya no dibuja ninguna línea de recorrido por defecto**: cuando se conserva el indicador, se dibuja solo el fondo + perilla de la skin. Comprobado en inicio, mitad, final y **pulsado** con zoom sobre la perilla: `docs/barras_perilla_estados.png` (Doritos, Pip-Boy 3000, Internet Archive, Kirby, music-forever, Technics). Antes/después (punto vs perilla propia): `docs/barras_integrada_indicador.png`. No se añade un segundo indicador y la zona táctil `pos` sigue siendo una sola.
+`drawPosbar` conserva el fondo + perilla de la skin y **no dibuja ninguna línea por defecto**. Comprobado en inicio, mitad, final y **pulsado** con zoom sobre la perilla: `docs/barras_perilla_estados.png`. Antes/después (punto vs perilla propia): `docs/barras_integrada_indicador.png`.
+
+**Marca de recorrido (solo donde no es evidente).** Cuando el indicador propio es diferenciable pero su recorrido no está claro, se añade una **marca fina integrada**: una línea con el color de acento de la skin que **se interrumpe alrededor de la perilla** (hueco de ±17 px ≈ medio ancho de la perilla + margen), de modo que **no la atraviesa** ni añade un segundo indicador, y **se actualiza al mover**. Si no hay posición conocida (duración desconocida) se dibuja completa, ya que entonces no hay perilla que tapar.
+
+Reciben la marca solo 3 skins conservadas cuyo indicador flota sin riel visible: **Kirby** (pez), **Technics** (cartucho) y **MarioAmp DX** (bola de fuego sobre cielo). **SFCommand** (marco/canal azul) y **XBOX2** (banda) **no** la reciben: su recorrido ya es claro. Muestras en inicio/mitad/final/pulsado, **sin zoom** (ventana completa, como la escala de la app) y sin tocar el resto de la skin: `docs/recorrido_marcado.png` (incluye SFCommand y XBOX2 sin línea, para contraste). La zona táctil `pos` sigue siendo una sola. (C)
 
 ## Punto 2 — Franja solo cuando la solución interna no sirve
 
@@ -71,7 +75,9 @@ Posbar incompleto (sin perilla, medido) **y** banda ocupada (reconstrucción): n
 ## Punto 3 — Importación
 
 - **Identidad del origen antes de colisiones:** `SkinImport.decidir(nombreMostrado, bytes, existe)` evalúa primero si el nombre de ORIGEN es retirada (Doom/Diablo) y la descarta **antes** de resolver colisiones. Así una Diablo/Doom **no** reaparece renombrada "… (2)" ni se aplica ni se muestra. (J)
-- **Lector real rechaza inválidos:** `SkinArchivo.esValido` abre el ZIP y exige `main.bmp` con contenido → rechaza vacíos, no-ZIP y ZIP sin main. (`Skin.read` por sí solo no rechazaba nada.) (J)
+- **Validez por decodificación (no solo bytes):** `SkinArchivo.validar(bytes, decodifica)` exige que el recurso principal (`main.bmp`, o su respaldo `main.png`/`.webp`) **decodifique como imagen**, no solo que tenga bytes. El decodificador se inyecta: en Android es **`BitmapFactory`** (`decodificaImagen`, con `inJustDecodeBounds`), y en las pruebas uno que reconoce la cabecera BMP. Así una prueba demuestra que un `main.bmp` con bytes que **no** son imagen se rechaza, cosa que "tiene bytes" no demostraba. Respaldo: si hay varias variantes de `main`, basta con que una decodifique; no se exigen los demás recursos (el skin base los cubre). (J pura + BitmapFactory pendiente de Android)
+- **Identidad antes de colisiones:** `SkinImport.decidir(nombreMostrado, bytes, decodifica, existe)` descarta primero la retirada por nombre de ORIGEN, luego valida con decodificación, y solo entonces elige nombre sin colisión. (J)
+- **Colocación atómica sin sobrescritura ni archivo parcial:** el flujo real escribe el contenido en un temporal `.part` (que el selector **no** lista) y, ya completo, lo coloca con **`Files.move` SIN `REPLACE_EXISTING`**: si el destino ya existe —incluso por una **carrera** entre la comprobación y la escritura— el movimiento falla y se prueba el siguiente nombre; nunca sobrescribe. Una escritura fallida borra el temporal y **no deja un `.wsz` parcial** en el selector. (lógica de nombres en J; `Files.move` pendiente de Android)
 - **Sin sobrescritura:** `destinoSinColision` elige un nombre nuevo; `writeBytes` crea un archivo que no existía → nunca sobrescribe ni borra una copia del usuario. (J)
 - **Límite de identificación:** una skin que el usuario haya **renombrado** (p. ej. una Doom guardada como "mi_favorito.wsz") **no se puede identificar por el nombre** y por tanto no se bloquea. Es una limitación conocida: la retirada es por nombre exacto, no por contenido.
 
@@ -97,11 +103,13 @@ Medí el `posbar.bmp` de las 67 skins. La **base** tiene posbar completo (307×1
 
 ## Pruebas JVM (J)
 
-`BarraProgresoTest` (12), `SkinRetiroTest` (6), `SkinImportTest` (11), `SkinArchivoTest` (6), `ContrasteListaTest` (3). Total del proyecto: 131 (runbc) + 38 = **169 pruebas JVM, todas OK**. Type-check de los archivos Android modificados limpio; `MainActivity.kt` no compila aquí (Media3): balance de llaves/paréntesis correcto (ignorando cadenas/comentarios) y símbolos nuevos presentes.
+`BarraProgresoTest` (13), `SkinRetiroTest` (6), `SkinImportTest` (12), `SkinArchivoTest` (10), `ContrasteListaTest` (3) = 44 puras. Total del proyecto: 131 (runbc) + 44 = **175 pruebas JVM, todas OK**. `MainWindowView.kt` type-checkea limpio contra `android.jar`; `MainActivity.kt` no compila aquí (Media3): sintaxis verificada con el parser de Kotlin (sin errores de paréntesis) y la zona nueva balancea 47/47.
+
+**Separación reconstruido vs Android:** la clasificación de barras y la marca de recorrido son **(C)** reconstrucciones de render; la lógica de import, nombres e identidad es **(J)**. Lo que corre con las API de Android —`BitmapFactory` (decodificación), `Files.move` (colocación atómica) y el dibujo real en pantalla— **no se ha probado en el teléfono**; el type-check no es prueba de ejecución.
 
 ## Pendiente en el teléfono (nada declarado probado en Android)
 
-- Ver cada perilla conservada en inicio/mitad/final/pulsado y que sea usable; que ninguna línea estorbe (ya no se dibuja ninguna).
+- Ver cada perilla conservada en inicio/mitad/final/pulsado y que sea usable; que la marca de recorrido de Kirby/Technics/Mario quede discreta y con hueco real bajo la perilla (sin atravesarla), y que las demás no lleven línea.
 - La franja en las 10 skins, incluida **orientación horizontal**: búsqueda al inicio/medio/fin, pausa, duración desconocida, cambio de canción durante el arrastre, lector de pantalla.
 - joc_nightfly: confirmar si la perilla es legible; si no, pasa a franja (un dato en `BarraProgreso` + prueba).
 - Importación real: válido, inválido/vacío, colisión, retirada con colisión; que no se borre ninguna copia personal.
