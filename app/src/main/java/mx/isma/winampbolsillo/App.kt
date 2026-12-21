@@ -17,6 +17,13 @@ class App : Application() {
         super.onCreate()
         Diagnostics.init(this)
         CrashLog.install(this)
+        // Antes de que nadie lea listas o ajustes: si una restauración se interrumpió, se revierte (nada se borra a ciegas)
+        avisoRecuperacion = runCatching { Backup.recuperar(this) }.getOrNull()
+    }
+
+    companion object {
+        /** Texto para mostrar al abrir la pantalla principal si se revirtió una restauración interrumpida. */
+        @Volatile var avisoRecuperacion: String? = null
     }
 }
 

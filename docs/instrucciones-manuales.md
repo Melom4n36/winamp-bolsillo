@@ -70,6 +70,19 @@ Cómo leer los resultados con honestidad: las pausas voluntarias (cambiar calida
 2. En **Kosmofonic EXP**: Ajustes → *Restaurar un respaldo* → ese archivo.
 3. Compara: listas, favoritos, ecualizador, skin, calidad, lista en curso. Anota cualquier diferencia con una captura. Esto **no toca** tu instalación original.
 
+### D.2 Probar la integridad en Kosmofonic EXP (Encargo 03, ≈20 min)
+
+Antes: `tools\comprobar.cmd` (debe correr también `BackupCoreTest`, 48 pruebas) y `tools\compilar.cmd`; instala EXP encima de EXP. No toques tu app original.
+
+1. **Respaldo nuevo.** En EXP: *Respaldar configuración* → guarda `prueba-v2.zip` en Descargas. (Los respaldos hechos con la app original son v1.)
+2. **Restaurar un v1 real.** En EXP: *Restaurar un respaldo* con tu respaldo antiguo. Debe decir «Respaldo anterior… no trae sumas». Elige la carpeta de música: lo normal es que salga «N canciones por confirmar». Prueba **Aceptar** y revisa que las canciones suenen y sean las que esperas. Si hay mismo nombre en dos carpetas, esas deben quedar como estaban (no se cambian).
+3. **Restaurar el v2** (`prueba-v2.zip`): debe decir «Las sumas de verificación coinciden».
+4. **Zip dañado.** Con el administrador de archivos, copia `prueba-v2.zip` y recórtalo o edítalo (por ejemplo, con una app de zip cambia un archivo dentro). Restáuralo: debe salir «No se restauró el respaldo… Tus datos actuales siguen como estaban» y no cambiar nada.
+5. **Interrupción.** Empieza a restaurar un respaldo grande y fuerza el cierre (deslizar la app) mientras trabaja. Al volver a abrir debe aparecer «Se deshizo una restauración a medias» (si el cierre ocurrió antes de aplicar, dirá que no se alcanzó a cambiar nada) y tus listas y ajustes deben estar como antes.
+6. **Lo anterior queda guardado** 7 días en una carpeta interna de la app; no se muestra en pantalla todavía.
+
+Anota cualquier diferencia con captura y pégame el texto de los cuadros.
+
 ## E. Lo que requiere tu autorización expresa (no se hace solo y no se hizo)
 
 - Cambiar la visibilidad del repositorio a privado.

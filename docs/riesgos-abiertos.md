@@ -6,8 +6,9 @@
 | R2 | La llave de depuración es pública y firma la app instalada | Alto si se reparte el APK; bajo si solo tú la usas | Migración de firma (compuertas C–F), con tu autorización |
 | R3 | Historial de Git conserva la llave y los skins de terceros aunque el repo pase a privado; pueden existir forks | Medio | Decisión tuya sobre historial (`docs/migracion-firma-y-datos.md` §8) |
 | R4 | Skins con marcas comerciales y obras de terceros sin licencia; presets y texturas sin licencia expresa | Alto si se distribuye | Variante `distribuible` e inventario de licencias (siguiente fase) |
-| R5 | Identidad de pista = id de MediaStore (ADD-01): al reindexar o cambiar de celular, listas pueden apuntar a otra canción | Medio-alto | Modelo `tid` + validación (diseñado, sin implementar) |
-| R6 | Restauración v1 no es transaccional ni valida el zip (zip bomba, claves de ajustes arbitrarias) | Medio | Respaldo v2 transaccional (diseñado, sin implementar) |
+| R5 | Identidad de pista = id de MediaStore (ADD-01): al reindexar o cambiar de celular, listas pueden apuntar a otra canción | Medio | **Mitigado en el Encargo 03:** la reconexión ya no sustituye por nombre; solo con evidencia fuerte y única, el resto queda por confirmar. Sigue abierto el modelo `tid` (diseñado) y la pantalla de ambiguas una por una |
+| R6 | Restauración v1 no era transaccional ni validaba el zip | Medio→Bajo | **Implementado en el Encargo 03** (validación, diario, reversión; 48 pruebas JVM). Falta confirmarlo con Gradle y en el teléfono (`instrucciones-manuales.md` §D) |
+| R11 | Código del Encargo 03 sin compilar con Gradle/lint ni probado en el teléfono; `MainActivity.kt` no se pudo compilar aquí; lint podría reportar incidencias nuevas | Medio | `tools\comprobar.cmd` y la prueba D de las instrucciones |
 | R7 | Rutas largas de Windows (presets de hasta 182 caracteres) rompen la copia/compilación si no están activadas | Medio | Paso A.2 de las instrucciones; el script lo detecta |
 | R8 | Colisión de `versionCode` local vs. CI (instalada = 54) | Bajo | El script usa 55+ por omisión; no mezclar numeración sin avisar |
 | R9 | Cuota de Actions en repo privado: cifras de GitHub no reconciliadas | Bajo | Revisar *Settings → Billing*; el flujo ya es manual |

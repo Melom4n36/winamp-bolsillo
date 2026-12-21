@@ -325,6 +325,13 @@ class MainActivity : ComponentActivity() {
             runOnUiThread { if (!isFinishing) offerCrashReport() }
         }, "cierres").start()
 
+        // Si una restauración se interrumpió la última vez, App ya la revirtió al abrir: se le cuenta a la persona
+        App.avisoRecuperacion?.let { aviso ->
+            App.avisoRecuperacion = null
+            android.app.AlertDialog.Builder(this).setTitle("Se deshizo una restauración a medias")
+                .setMessage(aviso).setPositiveButton("Entendido", null).show()
+        }
+
         // La primera vez, el permiso de notificaciones lo pide la guía de bienvenida (explicando para qué es)
         if (WelcomeActivity.isDone(prefs) && Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -715,14 +722,20 @@ class MainActivity : ComponentActivity() {
                     EqSettings.load(this)
                     android.app.AlertDialog.Builder(this)
                         .setTitle("Respaldo restaurado")
-                        .setMessage("Se recuperaron ${it.prefs} ajustes y ${it.files} archivos.\n\n" +
+                        .setMessage(BackupUi.resumen(it) + "\n" +
                             "Para que tus listas vuelvan a sonar, elige la carpeta donde está tu música " +
-                            "(por ejemplo \"Download\" o \"Music\"). Kosmofonic buscará cada canción por su nombre.")
+                            "(por ejemplo \"Download\" o \"Music\"). Kosmofonic buscará cada canción por su nombre " +
+                            "y te pedirá confirmar las que no pueda identificar con seguridad.")
                         .setPositiveButton("Elegir carpeta") { _, _ -> reconnectMusic.launch(null) }
                         .setNegativeButton("Ahora no") { _, _ -> controller?.let { restoreQueue(it) }; recreate() }
                         .setCancelable(false)
                         .show()
-                }.onFailure { toast("No pude leer ese respaldo: ${it.message}") }
+                }.onFailure {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("No se restauró el respaldo")
+                        .setMessage("Tus datos actuales siguen como estaban (si algo se alcanzó a cambiar, se revirtió).\n\nMotivo: ${it.message}")
+                        .setPositiveButton("Entendido", null).show()
+                }
             }
         }.start()
     }
@@ -735,13 +748,16 @@ class MainActivity : ComponentActivity() {
             val r = runCatching { Backup.reconnect(this, tree) }.getOrNull()
             runOnUiThread {
                 if (r == null) toast("No pude revisar esa carpeta")
-                else toast("Reconectadas ${r.fixed} canciones" + if (r.missing > 0) "; ${r.missing} no se encontraron" else "")
+                else toast("Reconectadas ${r.fixed} con seguridad" + (if (r.pending > 0) "; ${r.pending} por confirmar" else "") +
+                    (if (r.missing > 0) "; ${r.missing} no se encontraron" else "") + (if (r.suspicious > 0) "; ${r.suspicious} dudosas" else ""))
                 prefs.edit().putBoolean("needReconnect", false).apply()
                 FailedTracks.clear(this)
                 TrackInfo.forgetUnreadable()
                 // La lista reparada se carga directo en el reproductor; el servicio la guarda solo.
                 controller?.let { restoreQueue(it) }
                 plPanel.refresh()
+                // Lo que no se pudo identificar con seguridad NO se cambió: se ofrece confirmarlo
+                BackupUi.confirmarPendientes(this) { controller?.let { restoreQueue(it) }; plPanel.refresh() }
             }
         }.start()
     }

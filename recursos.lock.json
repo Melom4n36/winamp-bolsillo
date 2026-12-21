@@ -30,14 +30,15 @@
     "nota": "Estado de la compilación 54. La línea base de lint solo puede contener problemas que YA existían en este commit."
   },
   "pruebas_esperadas": {
-    "nota": "Mínimos medidos en la primera corrida local (20-dic-2026): 45 pruebas en 6 clases.",
+    "nota": "Mínimos medidos en la primera corrida local (20-dic-2026): 45 pruebas en 6 clases. BackupCoreTest (48) se añadió en el Encargo 03 y se midió aquí con kotlinc+JUnit, no con Gradle: confirmar en la primera corrida local.",
     "base": {
       "mx.isma.winampbolsillo.DiagMathTest": 17,
       "mx.isma.winampbolsillo.QueueSignatureTest": 3,
       "mx.isma.winampbolsillo.BeatBoostTest": 4,
       "mx.isma.winampbolsillo.LibraryIndexTest": 7,
       "mx.isma.winampbolsillo.ReplayGainTest": 7,
-      "mx.isma.winampbolsillo.TombstoneTest": 7
+      "mx.isma.winampbolsillo.TombstoneTest": 7,
+      "mx.isma.winampbolsillo.BackupCoreTest": 48
     },
     "robolectric": {
       "mx.isma.winampbolsillo.DiagnosticsRobolectricTest": 2

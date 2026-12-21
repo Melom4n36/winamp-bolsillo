@@ -9,12 +9,13 @@ import android.provider.DocumentsContract
  * de cada hijo: una consulta por carpeta, en vez de varias por archivo como DocumentFile.
  */
 object FolderScanner {
-    class Entry(val uri: Uri, val name: String, val mime: String)
+    class Entry(val uri: Uri, val name: String, val mime: String, val size: Long? = null)
 
     private val PROJ = arrayOf(
         DocumentsContract.Document.COLUMN_DOCUMENT_ID,
         DocumentsContract.Document.COLUMN_DISPLAY_NAME,
         DocumentsContract.Document.COLUMN_MIME_TYPE,
+        DocumentsContract.Document.COLUMN_SIZE,
     )
 
     /** Todos los archivos (no carpetas) bajo el árbol, hasta [maxDepth] niveles. */
@@ -37,8 +38,9 @@ object FolderScanner {
                     val id = c.getString(0) ?: continue
                     val name = c.getString(1) ?: continue
                     val mime = c.getString(2) ?: ""
+                    val size = if (c.isNull(3)) null else c.getLong(3).takeIf { it >= 0 }
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) dirs.add(id)
-                    else out.add(Entry(DocumentsContract.buildDocumentUriUsingTree(tree, id), name, mime))
+                    else out.add(Entry(DocumentsContract.buildDocumentUriUsingTree(tree, id), name, mime, size))
                 }
                 false
             } ?: false

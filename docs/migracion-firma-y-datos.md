@@ -96,6 +96,8 @@ Reglas, sin excepción, para reconectar o sustituir una pista:
 
 ## 5. Respaldo versionado y restauración transaccional
 
+> **Estado tras el Encargo 03 (dic-2026):** la restauración transaccional con diario, la validación completa del zip, el manifiesto con SHA-256 y la reconexión que no sustituye en silencio están **implementados** en una variante más sencilla que este diseño (ver `informe-encargo-03-respaldos.md`): sin `rollback.kosmo.zip` completo (la reversión usa `restauracion/previo/<id>` con las carpetas y la foto de ajustes), sin `biblioteca.json` ni `tid` (siguen **solo diseñados**). El formato real es v1 + `manifest.json` + `pistas` dentro de cada lista.
+
 **Qué guarda hoy el respaldo v1** (leído de `Backup.kt`): todos los ajustes (`ajustes.json`, incluye favoritos, ecualizador, skin, calidad), `playlists/` (listas y la cola en curso con su posición), `skins/` (incluye las copias de los 69 incluidos), `miwinamp/` y `textures/`. No guarda `errores/`. El campo `version` se escribe pero nunca se lee.
 
 **Formato v2** (`.kosmo.zip`):

@@ -1,0 +1,889 @@
+package mx.isma.winampbolsillo
+
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.zip.ZipException
+import java.util.zip.ZipFile
+
+/*
+ * Núcleo PURO (sin Context ni org.json) de respaldos, listas y restauración. Todo lo de aquí se prueba en JVM
+ * (BackupCoreTest). Backup.kt y Playlists.kt solo lo conectan con Android.
+ *
+ * Lo que este archivo garantiza:
+ *  - Un respaldo se VALIDA completo (estructura, límites, sumas SHA-256, tipos de ajustes) antes de tocar nada.
+ *  - La restauración es por pasos con un diario; si se interrumpe, recover() devuelve todo al estado anterior.
+ *  - Una canción nunca se sustituye por otra en silencio: TrackMatcher solo autoriza sustituir sola con evidencia
+ *    fuerte y única; lo demás queda por confirmar. La huella parcial es una PISTA, no una identidad.
+ */
+
+class BackupException(val codigo: String, mensaje: String) : Exception(mensaje)
+
+// ---------------------------------------------------------------------------------------------- JSON mínimo
+
+/** JSON estricto y pequeño: sin dependencias de Android, con límite de profundidad. Números → Long o Double. */
+object MiniJson {
+    private const val MAX_DEPTH = 32
+
+    fun parse(text: String): Any? {
+        val p = Parser(text)
+        p.ws()
+        val v = p.value(0)
+        p.ws()
+        if (p.i != text.length) throw BackupException("json", "Texto sobrante después del JSON (posición ${p.i})")
+        return v
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun obj(text: String): Map<String, Any?> =
+        parse(text) as? Map<String, Any?> ?: throw BackupException("json", "Se esperaba un objeto JSON")
+
+    private class Parser(val s: String) {
+        var i = 0
+        fun fail(m: String): Nothing = throw BackupException("json", "JSON inválido: $m (posición $i)")
+        fun ws() { while (i < s.length && s[i] in " \t\r\n") i++ }
+        fun value(d: Int): Any? {
+            if (d > MAX_DEPTH) fail("demasiado anidado")
+            if (i >= s.length) fail("terminó antes de tiempo")
+            return when (val c = s[i]) {
+                '{' -> {
+                    i++; val m = LinkedHashMap<String, Any?>(); ws()
+                    if (i < s.length && s[i] == '}') { i++; return m }
+                    while (true) {
+                        ws(); if (i >= s.length || s[i] != '"') fail("se esperaba una clave")
+                        val k = str(); ws()
+                        if (i >= s.length || s[i] != ':') fail("se esperaba ':'"); i++
+                        ws(); m[k] = value(d + 1); ws()
+                        if (i >= s.length) fail("terminó antes de tiempo")
+                        if (s[i] == ',') { i++; continue }
+                        if (s[i] == '}') { i++; return m }
+                        fail("se esperaba ',' o '}'")
+                    }
+                    @Suppress("UNREACHABLE_CODE") m
+                }
+                '[' -> {
+                    i++; val l = ArrayList<Any?>(); ws()
+                    if (i < s.length && s[i] == ']') { i++; return l }
+                    while (true) {
+                        ws(); l.add(value(d + 1)); ws()
+                        if (i >= s.length) fail("terminó antes de tiempo")
+                        if (s[i] == ',') { i++; continue }
+                        if (s[i] == ']') { i++; return l }
+                        fail("se esperaba ',' o ']'")
+                    }
+                    @Suppress("UNREACHABLE_CODE") l
+                }
+                '"' -> str()
+                't' -> lit("true", true)
+                'f' -> lit("false", false)
+                'n' -> lit("null", null)
+                else -> if (c == '-' || c in '0'..'9') num() else fail("carácter inesperado '$c'")
+            }
+        }
+        fun lit(w: String, v: Any?): Any? { if (!s.startsWith(w, i)) fail("se esperaba $w"); i += w.length; return v }
+        fun num(): Any {
+            val st = i
+            if (s[i] == '-') i++
+            while (i < s.length && (s[i] in '0'..'9' || s[i] in ".eE+-")) i++
+            val t = s.substring(st, i)
+            return t.toLongOrNull() ?: t.toDoubleOrNull() ?: fail("número inválido '$t'")
+        }
+        fun str(): String {
+            i++ // comilla de apertura
+            val sb = StringBuilder()
+            while (true) {
+                if (i >= s.length) fail("cadena sin cerrar")
+                val c = s[i++]
+                when {
+                    c == '"' -> return sb.toString()
+                    c == '\\' -> {
+                        if (i >= s.length) fail("escape incompleto")
+                        when (val e = s[i++]) {
+                            '"' -> sb.append('"'); '\\' -> sb.append('\\'); '/' -> sb.append('/')
+                            'b' -> sb.append('\b'); 'f' -> sb.append('\u000c'); 'n' -> sb.append('\n')
+                            'r' -> sb.append('\r'); 't' -> sb.append('\t')
+                            'u' -> {
+                                if (i + 4 > s.length) fail("\\u incompleto")
+                                sb.append(s.substring(i, i + 4).toIntOrNull(16)?.toChar() ?: fail("\\u inválido")); i += 4
+                            }
+                            else -> fail("escape desconocido \\$e")
+                        }
+                    }
+                    c < ' ' -> fail("carácter de control en una cadena")
+                    else -> sb.append(c)
+                }
+            }
+        }
+    }
+
+    fun write(v: Any?, indent: Boolean = false): String = StringBuilder().also { put(it, v, if (indent) 0 else -1) }.toString()
+
+    private fun nl(sb: StringBuilder, lvl: Int) { if (lvl >= 0) { sb.append('\n'); repeat(lvl) { sb.append("  ") } } }
+
+    private fun put(sb: StringBuilder, v: Any?, lvl: Int) {
+        when (v) {
+            null -> sb.append("null")
+            is Boolean, is Int, is Long -> sb.append(v.toString())
+            is Float -> sb.append(if (v.isNaN() || v.isInfinite()) "0" else v.toString())
+            is Double -> sb.append(if (v.isNaN() || v.isInfinite()) "0" else v.toString())
+            is String -> quote(sb, v)
+            is Map<*, *> -> {
+                sb.append('{')
+                var first = true
+                for ((k, x) in v) {
+                    if (!first) sb.append(','); first = false
+                    if (lvl >= 0) nl(sb, lvl + 1)
+                    quote(sb, k.toString()); sb.append(':'); if (lvl >= 0) sb.append(' ')
+                    put(sb, x, if (lvl >= 0) lvl + 1 else -1)
+                }
+                if (!first && lvl >= 0) nl(sb, lvl)
+                sb.append('}')
+            }
+            is Iterable<*> -> {
+                sb.append('[')
+                var first = true
+                for (x in v) {
+                    if (!first) sb.append(','); first = false
+                    if (lvl >= 0) nl(sb, lvl + 1)
+                    put(sb, x, if (lvl >= 0) lvl + 1 else -1)
+                }
+                if (!first && lvl >= 0) nl(sb, lvl)
+                sb.append(']')
+            }
+            else -> quote(sb, v.toString())
+        }
+    }
+
+    private fun quote(sb: StringBuilder, s: String) {
+        sb.append('"')
+        for (c in s) when {
+            c == '"' -> sb.append("\\\""); c == '\\' -> sb.append("\\\\")
+            c == '\n' -> sb.append("\\n"); c == '\r' -> sb.append("\\r"); c == '\t' -> sb.append("\\t")
+            c < ' ' -> sb.append(String.format("\\u%04x", c.code))
+            else -> sb.append(c)
+        }
+        sb.append('"')
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- Archivos atómicos
+
+object AtomicFiles {
+    fun sha256(bytes: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
+    fun hex(b: ByteArray): String = b.joinToString("") { "%02x".format(it) }
+
+    /** Escribe en un temporal, fuerza el disco y renombra. Si [conCopia], deja la versión anterior en `.bak`. */
+    fun write(f: File, text: String, conCopia: Boolean = false) {
+        f.parentFile?.mkdirs()
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        FileOutputStream(tmp).use { o -> o.write(text.toByteArray(Charsets.UTF_8)); o.flush(); o.fd.sync() }
+        if (conCopia && f.exists()) runCatching { f.copyTo(File(f.parentFile, f.name + ".bak"), overwrite = true) }
+        if (!tmp.renameTo(f)) {
+            // Algunos sistemas de archivos no reemplazan al renombrar: se hace en dos pasos, sin perder el original.
+            val old = File(f.parentFile, f.name + ".old")
+            if (f.exists()) { old.delete(); if (!f.renameTo(old)) throw BackupException("io", "No pude reemplazar ${f.name}") }
+            if (!tmp.renameTo(f)) { if (old.exists()) old.renameTo(f); throw BackupException("io", "No pude escribir ${f.name}") }
+            old.delete()
+        }
+    }
+
+    class Leido<T>(val valor: T, val origen: String)   // origen: "principal" | "copia"
+
+    /** Lee y valida [f]; si está dañado intenta `.bak`; si ambos fallan aparta el dañado (no lo borra) y devuelve null. */
+    fun <T> read(f: File, parse: (String) -> T): Leido<T>? {
+        if (!f.exists()) return null
+        runCatching { return Leido(parse(f.readText(Charsets.UTF_8)), "principal") }
+        val bak = File(f.parentFile, f.name + ".bak")
+        if (bak.exists()) runCatching { return Leido(parse(bak.readText(Charsets.UTF_8)), "copia") }
+        runCatching { f.renameTo(File(f.parentFile, f.name + ".danada-" + System.currentTimeMillis())) }
+        return null
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- Ajustes
+
+sealed class Pref {
+    data class B(val v: Boolean) : Pref()
+    data class I(val v: Int) : Pref()
+    data class L(val v: Long) : Pref()
+    data class F(val v: Float) : Pref()
+    data class S(val v: String) : Pref()
+    data class SET(val v: Set<String>) : Pref()
+}
+
+object SettingsCodec {
+    /** Claves que describen ESTE proceso o esta instalación y no se llevan de un respaldo a otro. */
+    fun excluida(k: String) = k.startsWith("diag") || k in setOf("bundledSkinsVersion", "failedTracks", "crashSeen", "exitSeen")
+
+    /** Tipos de las claves que la app lee con getX(): un tipo equivocado haría fallar la app (ClassCastException). */
+    val TIPOS: Map<String, String> = mapOf(
+        "autoSaver" to "b", "beatBoost" to "f", "collection" to "s", "firstMusicAsked" to "b", "hardCuts" to "b",
+        "keepScreen" to "b", "needReconnect" to "b", "presetSeconds" to "f", "quality" to "s", "remaining" to "b",
+        "showViz" to "b", "shuffle" to "b", "skin" to "s", "stopOnSwipe" to "b", "favorites" to "set",
+    )
+
+    private val CLAVE = Regex("[A-Za-z0-9_.\\-]{1,100}")
+    const val MAX_CLAVES = 2000
+    const val MAX_TEXTO = 1_000_000
+    const val MAX_CONJUNTO = 50_000
+
+    class Parsed(val valores: Map<String, Pref>, val omitidas: List<String>, val rechazadas: List<String>)
+
+    fun encode(all: Map<String, Pref>): Map<String, Any?> {
+        val o = LinkedHashMap<String, Any?>()
+        for ((k, v) in all.toSortedMap()) {
+            if (excluida(k)) continue
+            o[k] = when (v) {
+                is Pref.B -> mapOf("t" to "b", "v" to v.v)
+                is Pref.I -> mapOf("t" to "i", "v" to v.v)
+                is Pref.L -> mapOf("t" to "l", "v" to v.v)
+                is Pref.F -> mapOf("t" to "f", "v" to v.v.toDouble())
+                is Pref.S -> mapOf("t" to "s", "v" to v.v)
+                is Pref.SET -> mapOf("t" to "set", "v" to v.v.sorted())
+            }
+        }
+        return o
+    }
+
+    /** `ajustes.json` completo (mismo formato que v1: `{app, version, prefs}`), legible por versiones anteriores. */
+    fun file(all: Map<String, Pref>, version: Int): String =
+        MiniJson.write(mapOf("app" to "Kosmofonic", "version" to version, "prefs" to encode(all)), indent = true)
+
+    @Suppress("UNCHECKED_CAST")
+    fun parse(text: String): Parsed {
+        val root = MiniJson.obj(text)
+        val pj = root["prefs"] as? Map<String, Any?> ?: throw BackupException("ajustes", "ajustes.json no tiene la sección «prefs»")
+        if (pj.size > MAX_CLAVES) throw BackupException("ajustes", "Demasiados ajustes (${pj.size})")
+        val ok = LinkedHashMap<String, Pref>(); val om = ArrayList<String>(); val rech = ArrayList<String>()
+        for ((k, raw) in pj) {
+            if (!CLAVE.matches(k)) { rech.add("$k: nombre no válido"); continue }
+            if (excluida(k)) { om.add(k); continue }
+            val o = raw as? Map<String, Any?>
+            val t = o?.get("t") as? String; val v = o?.get("v")
+            val p: Pref? = when (t) {
+                "b" -> (v as? Boolean)?.let { Pref.B(it) }
+                "i" -> (v as? Long)?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.let { Pref.I(it.toInt()) }
+                "l" -> (v as? Long)?.let { Pref.L(it) }
+                "f" -> (v as? Number)?.toDouble()?.takeIf { it.isFinite() && Math.abs(it) < 3.0e38 }?.let { Pref.F(it.toFloat()) }
+                "s" -> (v as? String)?.takeIf { it.length <= MAX_TEXTO }?.let { Pref.S(it) }
+                "set" -> (v as? List<*>)?.takeIf { it.size <= MAX_CONJUNTO && it.all { x -> x is String && x.length <= 4096 } }
+                    ?.let { l -> Pref.SET(l.map { it as String }.toSet()) }
+                else -> null
+            }
+            if (p == null) { rech.add("$k: valor o tipo no válido"); continue }
+            val esperado = TIPOS[k]
+            val real = when (p) { is Pref.B -> "b"; is Pref.I -> "i"; is Pref.L -> "l"; is Pref.F -> "f"; is Pref.S -> "s"; is Pref.SET -> "set" }
+            // Un número entero puede venir donde se espera decimal (p. ej. 8 en lugar de 8.0): se acepta y se convierte.
+            val conv = if (esperado == "f" && p is Pref.I) Pref.F(p.v.toFloat()) else p
+            if (esperado != null && esperado != real && !(esperado == "f" && p is Pref.I)) { rech.add("$k: se esperaba «$esperado» y llegó «$real»"); continue }
+            ok[k] = conv
+        }
+        return Parsed(ok, om, rech)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- Listas
+
+data class TrackMeta(
+    val uri: String,
+    val nombre: String? = null,      // nombre de archivo con extensión
+    val bytes: Long? = null,
+    val duracionMs: Long? = null,
+    val titulo: String? = null,
+    val artista: String? = null,
+    val huella: String? = null,      // huella PARCIAL (ver Fingerprint): una pista, no una identidad
+)
+
+class PlaylistDoc(
+    val nombre: String?, val uris: List<String>, val index: Int, val positionMs: Long,
+    val pistas: List<TrackMeta>?, val extra: Map<String, Any?>,
+)
+
+object PlaylistCodec {
+    const val MAX_PISTAS = 100_000
+    private val CONOCIDAS = setOf("version", "nombre", "uris", "index", "position", "pistas")
+
+    @Suppress("UNCHECKED_CAST")
+    fun parse(text: String): PlaylistDoc {
+        val o = MiniJson.obj(text)
+        val a = o["uris"] as? List<*> ?: throw BackupException("lista", "La lista no tiene «uris»")
+        if (a.size > MAX_PISTAS) throw BackupException("lista", "Lista demasiado grande (${a.size})")
+        val uris = a.map { (it as? String)?.takeIf { s -> s.isNotEmpty() && s.length <= 4096 } ?: throw BackupException("lista", "Entrada de lista no válida") }
+        val index = ((o["index"] as? Number)?.toInt() ?: 0).let { if (uris.isEmpty()) 0 else it.coerceIn(0, uris.size - 1) }
+        val pos = ((o["position"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L)
+        var pistas: List<TrackMeta>? = null
+        val pj = o["pistas"] as? List<*>
+        if (pj != null && pj.size == uris.size) {
+            pistas = pj.mapIndexed { i, x ->
+                val m = x as? Map<String, Any?>
+                // La URI de «uris» manda; si «pistas» trae otra, esa metadata no corresponde y se ignora (solo queda la URI).
+                if (m == null || m["uri"] != uris[i]) TrackMeta(uris[i]) else TrackMeta(
+                    uris[i], m["nombre"] as? String, (m["bytes"] as? Number)?.toLong(), (m["duracionMs"] as? Number)?.toLong(),
+                    m["titulo"] as? String, m["artista"] as? String, m["huella"] as? String,
+                )
+            }
+        }
+        val extra = o.filterKeys { it !in CONOCIDAS }
+        return PlaylistDoc((o["nombre"] as? String)?.take(200), uris, index, pos, pistas, extra)
+    }
+
+    /** Siempre incluye «uris» (formato v1) para que versiones anteriores sigan leyendo la lista. */
+    fun write(d: PlaylistDoc): String {
+        val o = LinkedHashMap<String, Any?>()
+        o["version"] = 2
+        d.nombre?.let { o["nombre"] = it }
+        o["uris"] = d.uris
+        o["index"] = d.index
+        o["position"] = d.positionMs
+        d.pistas?.let { p ->
+            o["pistas"] = p.map { t ->
+                LinkedHashMap<String, Any?>().apply {
+                    put("uri", t.uri); t.nombre?.let { put("nombre", it) }; t.bytes?.let { put("bytes", it) }
+                    t.duracionMs?.let { put("duracionMs", it) }; t.titulo?.let { put("titulo", it) }
+                    t.artista?.let { put("artista", it) }; t.huella?.let { put("huella", it) }
+                }
+            }
+        }
+        o.putAll(d.extra)
+        return MiniJson.write(o)
+    }
+
+    fun metaAt(d: PlaylistDoc, i: Int): TrackMeta = d.pistas?.getOrNull(i) ?: TrackMeta(d.uris[i])
+}
+
+/** Nombres de archivo de listas: «a/b» y «a:b» no deben pisarse, y «_x» no debe quedar oculta. */
+object PlaylistNames {
+    private val PROHIBIDOS = Regex("[\\\\/:*?\"<>|]")
+    fun safe(name: String): String = name.trim().replace(PROHIBIDOS, "_").take(60).let { if (it.startsWith("_")) "-" + it.drop(1) else it }
+
+    /** [existentes]: nombre de archivo → nombre original guardado dentro (null si la lista es antigua y no lo guarda). */
+    fun fileFor(wanted: String, existentes: Map<String, String?>): String {
+        val base = safe(wanted)
+        var n = 1
+        while (true) {
+            val f = (if (n == 1) base else "$base ($n)") + ".json"
+            if (!existentes.containsKey(f)) return f
+            val dueño = existentes[f]
+            if (dueño == null || dueño == wanted) return f   // misma lista (o lista antigua con ese nombre): se actualiza
+            n++
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- Huella parcial
+
+/**
+ * Huella PARCIAL: SHA-256 de los primeros 64 KB, los últimos 64 KB y el tamaño. Es barata, pero NO es identidad:
+ * dos archivos distintos con los mismos extremos y tamaño dan la misma huella (p. ej. una edición en el centro),
+ * y reetiquetar un MP3 (ID3 al inicio) cambia la huella aunque el audio sea igual. Solo sirve como evidencia.
+ */
+object Fingerprint {
+    const val BLOQUE = 64 * 1024
+
+    fun compute(size: Long, readAt: (offset: Long, len: Int) -> ByteArray?): String? {
+        if (size <= 0) return null
+        val md = MessageDigest.getInstance("SHA-256")
+        val head = readAt(0, minOf(size, BLOQUE.toLong()).toInt()) ?: return null
+        md.update(head)
+        if (size > BLOQUE) {
+            val tailLen = minOf(size - BLOQUE, BLOQUE.toLong()).toInt()
+            md.update(readAt(size - tailLen, tailLen) ?: return null)
+        }
+        md.update(size.toString().toByteArray())
+        return AtomicFiles.hex(md.digest())
+    }
+
+    fun ofBytes(b: ByteArray): String? = compute(b.size.toLong()) { off, len -> if (off + len > b.size) null else b.copyOfRange(off.toInt(), off.toInt() + len) }
+}
+
+// ---------------------------------------------------------------------------------------------- Reconocer canciones
+
+data class Candidate(val uri: String, val nombre: String, val bytes: Long? = null, val duracionMs: Long? = null, val huella: String? = null)
+
+enum class Nivel { FUERTE, PROBABLE, DUDOSA, DESCARTADA }
+enum class Veredicto { AUTO, CONFIRMAR, AMBIGUA, PERDIDA }
+
+class Resultado(val veredicto: Veredicto, val elegida: Candidate?, val candidatas: List<Candidate>, val motivo: String)
+
+object TrackMatcher {
+    const val TOLERANCIA_DURACION_MS = 1500L
+
+    fun norm(s: String?) = s?.trim()?.lowercase()
+
+    /** ¿Hay un dato que CONTRADICE que [c] sea la pista esperada? (tamaño, huella o duración distintos) */
+    fun contradice(e: TrackMeta, c: Candidate): Boolean =
+        (e.bytes != null && c.bytes != null && e.bytes != c.bytes) ||
+            (e.huella != null && c.huella != null && e.huella != c.huella) ||
+            (e.duracionMs != null && c.duracionMs != null && Math.abs(e.duracionMs - c.duracionMs) > TOLERANCIA_DURACION_MS)
+
+    fun nivel(e: TrackMeta, c: Candidate): Nivel {
+        if (contradice(e, c)) return Nivel.DESCARTADA
+        val nombre = e.nombre != null && norm(e.nombre) == norm(c.nombre)
+        val tam = e.bytes != null && c.bytes != null && e.bytes == c.bytes
+        val hue = e.huella != null && c.huella != null && e.huella == c.huella
+        val dur = e.duracionMs != null && c.duracionMs != null
+        return when {
+            nombre && tam && hue -> Nivel.FUERTE      // «fuerte» no es «exacta»: la huella es parcial
+            (nombre && (tam || hue || dur)) || (!nombre && tam && hue) -> Nivel.PROBABLE
+            else -> Nivel.DUDOSA                      // p. ej. solo coincide el nombre
+        }
+    }
+
+    fun evaluar(e: TrackMeta, candidatas: List<Candidate>): Resultado {
+        val niveles = candidatas.map { it to nivel(e, it) }
+        val vivas = niveles.filter { it.second != Nivel.DESCARTADA }.sortedBy { it.second.ordinal }
+        if (vivas.isEmpty()) {
+            val m = if (candidatas.isEmpty()) "no hay archivos con ese nombre" else "hay archivos con ese nombre pero su tamaño, duración o huella no coinciden"
+            return Resultado(Veredicto.PERDIDA, null, emptyList(), m)
+        }
+        if (vivas.size > 1) return Resultado(Veredicto.AMBIGUA, null, vivas.map { it.first }, "${vivas.size} archivos podrían ser esta canción")
+        val (c, n) = vivas[0]
+        return if (n == Nivel.FUERTE) Resultado(Veredicto.AUTO, c, listOf(c), "nombre, tamaño y huella parcial coinciden (no es una prueba absoluta)")
+        else Resultado(Veredicto.CONFIRMAR, c, listOf(c), if (n == Nivel.PROBABLE) "coincide en parte; falta evidencia" else "solo coincide el nombre")
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- Validar el .zip
+
+object BackupLimits {
+    const val MAX_ENTRADAS = 5000
+    const val MAX_TOTAL = 512L * 1024 * 1024
+    const val MAX_ENTRADA = 256L * 1024 * 1024
+    const val MAX_JSON = 16 * 1024 * 1024
+    const val MAX_RAZON = 100            // descomprimido : comprimido
+    const val RAZON_LIBRE_HASTA = 1024L * 1024   // por debajo de 1 MB no se exige razón (JSON pequeños comprimen mucho)
+    val DIRS = listOf("playlists", "skins", "miwinamp", "textures")
+    const val FORMATO = "kosmofonic-respaldo"
+}
+
+class EntryInfo(val bytes: Long, val sha256: String)
+
+class ValidatedBackup(
+    val version: Int,                          // 1 = sin manifiesto (respaldo anterior), 2 = con manifiesto
+    val verificado: Boolean,                   // true solo si todas las sumas SHA-256 coincidieron con el manifiesto
+    val entradas: Map<String, EntryInfo>,      // rutas normalizadas «dir/archivo» de datos
+    val ajustes: SettingsCodec.Parsed,
+    val ignoradas: List<String>,
+    val totalBytes: Long,
+    val advertencias: List<String>,
+)
+
+object BackupValidator {
+    /** Nombre normalizado: «ajustes.json», «manifest.json» o «dir/archivo» (dir permitido). null = entrada que se ignora. */
+    fun limpiarNombre(raw: String): String? {
+        val n = raw.replace('\\', '/')
+        if (n.isEmpty() || n.contains('\u0000') || n.startsWith("/") || n.contains(":") || n.split('/').any { it == ".." || it == "." })
+            throw BackupException("ruta", "Ruta peligrosa dentro del respaldo: «$raw»")
+        if (n.endsWith("/")) return null
+        if (n == "ajustes.json" || n == "manifest.json") return n
+        val partes = n.split('/')
+        if (partes.size != 2 || partes[0] !in BackupLimits.DIRS) return null   // otras carpetas: se ignoran, como antes
+        val f = partes[1]
+        if (f.isEmpty() || f.startsWith(".") || f.length > 200 || f.endsWith(".tmp")) throw BackupException("ruta", "Nombre de archivo no válido dentro del respaldo: «$raw»")
+        return n
+    }
+
+    /** Abre el .zip; un archivo truncado o que no es zip da un error claro en vez de una excepción técnica. */
+    fun abrir(f: File): ZipFile = try { ZipFile(f) } catch (x: java.io.IOException) {
+        throw BackupException("dañado", "No es un respaldo válido: el archivo está incompleto o dañado (${x.message})")
+    }
+
+    fun validar(zip: ZipFile): ValidatedBackup {
+        val lista = zip.entries().toList()
+        if (lista.size > BackupLimits.MAX_ENTRADAS) throw BackupException("limite", "El respaldo tiene demasiadas entradas (${lista.size})")
+        val datos = LinkedHashMap<String, EntryInfo>(); val ignoradas = ArrayList<String>()
+        val vistos = HashSet<String>(); var total = 0L
+        var ajustesTxt: String? = null; var manifestTxt: String? = null
+        for (e in lista) {
+            val nombre = limpiarNombre(e.name)
+            if (nombre == null) { if (!e.isDirectory) ignoradas.add(e.name); continue }
+            if (!vistos.add(nombre.lowercase())) throw BackupException("duplicado", "El respaldo repite la entrada «$nombre»")
+            val esJson = nombre == "ajustes.json" || nombre == "manifest.json"
+            val buf = if (esJson) java.io.ByteArrayOutputStream() else null
+            val md = MessageDigest.getInstance("SHA-256")
+            val crc = java.util.zip.CRC32()
+            var n = 0L
+            try {
+                zip.getInputStream(e).use { ins ->
+                    val b = ByteArray(64 * 1024)
+                    while (true) {
+                        val r = ins.read(b); if (r < 0) break
+                        n += r
+                        if (n > BackupLimits.MAX_ENTRADA || (esJson && n > BackupLimits.MAX_JSON)) throw BackupException("limite", "«$nombre» es demasiado grande")
+                        if (total + n > BackupLimits.MAX_TOTAL) throw BackupException("limite", "El respaldo descomprimido supera el límite")
+                        md.update(b, 0, r); crc.update(b, 0, r); buf?.write(b, 0, r)
+                    }
+                }
+            } catch (x: ZipException) { throw BackupException("dañado", "El archivo está dañado o incompleto («$nombre»: ${x.message})") }
+            catch (x: java.io.EOFException) { throw BackupException("dañado", "El archivo está incompleto («$nombre»)") }
+            // ZipFile no comprueba el CRC de las entradas «stored»: se comprueba aquí, para que un byte alterado no pase.
+            if (e.crc != -1L && crc.value != e.crc) throw BackupException("dañado", "«$nombre» está dañado (su suma CRC no coincide)")
+            val comp = e.compressedSize
+            if (n > BackupLimits.RAZON_LIBRE_HASTA && comp > 0 && n / comp > BackupLimits.MAX_RAZON)
+                throw BackupException("limite", "«$nombre» tiene una razón de compresión sospechosa (posible zip bomba)")
+            total += n
+            when (nombre) {
+                "ajustes.json" -> ajustesTxt = buf!!.toString("UTF-8")
+                "manifest.json" -> manifestTxt = buf!!.toString("UTF-8")
+                else -> datos[nombre] = EntryInfo(n, AtomicFiles.hex(md.digest()))
+            }
+        }
+        val aj = ajustesTxt ?: throw BackupException("estructura", "No es un respaldo de Kosmofonic: falta ajustes.json")
+        val ajustes = SettingsCodec.parse(aj)
+        val adv = ArrayList<String>()
+        for (r in ajustes.rechazadas) adv.add("Ajuste no restaurado — $r")
+        // Las listas del respaldo deben ser legibles ANTES de tocar nada.
+        return if (manifestTxt != null) {
+            verificarManifiesto(manifestTxt, datos)
+            ValidatedBackup(2, true, datos, ajustes, ignoradas, total, adv)
+        } else {
+            adv.add("Respaldo anterior sin manifiesto: no se pueden comprobar sumas de verificación (solo estructura y límites).")
+            ValidatedBackup(1, false, datos, ajustes, ignoradas, total, adv)
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun verificarManifiesto(txt: String, datos: Map<String, EntryInfo>) {
+        val m = MiniJson.obj(txt)
+        if (m["formato"] != BackupLimits.FORMATO) throw BackupException("manifiesto", "El manifiesto no es de Kosmofonic")
+        val v = (m["version"] as? Number)?.toInt() ?: throw BackupException("manifiesto", "El manifiesto no indica versión")
+        if (v > 2) throw BackupException("version", "Este respaldo es de una versión más nueva de Kosmofonic (v$v); actualiza la app para restaurarlo")
+        val arch = m["archivos"] as? List<*> ?: throw BackupException("manifiesto", "El manifiesto no lista archivos")
+        val declarados = HashMap<String, EntryInfo>()
+        for (x in arch) {
+            val o = x as? Map<String, Any?> ?: throw BackupException("manifiesto", "Entrada de manifiesto no válida")
+            val ruta = o["ruta"] as? String; val b = (o["bytes"] as? Number)?.toLong(); val s = o["sha256"] as? String
+            if (ruta == null || b == null || s == null) throw BackupException("manifiesto", "Entrada de manifiesto incompleta")
+            if (declarados.put(ruta, EntryInfo(b, s)) != null) throw BackupException("duplicado", "El manifiesto repite «$ruta»")
+        }
+        for ((ruta, d) in declarados) {
+            val real = datos[ruta] ?: throw BackupException("faltante", "Falta en el respaldo: «$ruta»")
+            if (real.bytes != d.bytes || real.sha256 != d.sha256) throw BackupException("suma", "El archivo «$ruta» no coincide con su suma de verificación (dañado o modificado)")
+        }
+        for (ruta in datos.keys) if (ruta !in declarados) throw BackupException("sobrante", "El respaldo contiene «$ruta», que el manifiesto no declara")
+        val esperado = huellaManifiesto(declarados)
+        val dado = m["sha256_manifiesto"] as? String
+        if (dado != null && dado != esperado) throw BackupException("suma", "La suma global del manifiesto no coincide")
+    }
+
+    fun huellaManifiesto(d: Map<String, EntryInfo>): String =
+        AtomicFiles.sha256(d.toSortedMap().entries.joinToString("\n") { "${it.key}|${it.value.bytes}|${it.value.sha256}" }.toByteArray())
+
+    fun manifiesto(datos: Map<String, EntryInfo>, appVersion: String, conteos: Map<String, Any?>): String = MiniJson.write(
+        linkedMapOf(
+            "formato" to BackupLimits.FORMATO, "version" to 2, "creado" to System.currentTimeMillis(), "app" to appVersion,
+            "conteos" to conteos,
+            "archivos" to datos.toSortedMap().map { linkedMapOf("ruta" to it.key, "bytes" to it.value.bytes, "sha256" to it.value.sha256) },
+            "sha256_manifiesto" to huellaManifiesto(datos),
+        ), indent = true,
+    )
+}
+
+// ---------------------------------------------------------------------------------------------- Restauración con diario
+
+interface PrefsPort {
+    fun snapshot(): Map<String, Pref>
+    /** Aplica TODO en una sola operación atómica (commit). Devuelve false si no se pudo. */
+    fun reemplazar(valores: Map<String, Pref>, quitar: Set<String>): Boolean
+}
+
+/** Solo para pruebas: simula que el proceso muere en un punto (no la atrapa ningún rollback propio). */
+class SimulatedCrash(m: String) : Error(m)
+
+class RestoreEngine(
+    private val base: File,
+    private val prefs: PrefsPort,
+    private val espacioLibre: () -> Long = { base.usableSpace },
+    private val punto: (String) -> Unit = {},      // gancho de pasos (pruebas de interrupción)
+    private val ahora: () -> Long = { System.currentTimeMillis() },
+) {
+    companion object { const val RETENCION_MS = 7L * 24 * 3600 * 1000 }
+
+    private val raiz get() = File(base, "restauracion")
+    private val diarioF get() = File(raiz, "diario.json")
+    private fun staging(id: String) = File(File(raiz, "staging"), id)
+    private fun merge(id: String) = File(File(raiz, "merge"), id)
+    private fun previo(id: String) = File(File(raiz, "previo"), id)
+
+    class Resumen(val id: String, val archivos: Int, val ajustes: Int, val previo: File)
+    class Recuperacion(val huboInterrupcion: Boolean, val revertida: Boolean, val detalle: String)
+
+    private fun leerDiario(): MutableMap<String, Any?>? =
+        if (!diarioF.exists()) null else runCatching { MiniJson.obj(diarioF.readText()).toMutableMap() }.getOrNull()
+    private fun guardarDiario(d: Map<String, Any?>) = AtomicFiles.write(diarioF, MiniJson.write(d, indent = true))
+
+    // ----- Fase 1: extraer a una carpeta aparte (no toca nada vivo)
+    fun preparar(zipFile: File, v: ValidatedBackup, ajustesTxt: String): String {
+        val necesario = v.totalBytes * 2 + 16L * 1024 * 1024
+        if (espacioLibre() < necesario) throw BackupException("espacio", "No hay espacio suficiente para restaurar con seguridad (hacen falta ${necesario / 1048576} MB libres)")
+        var id = ahora().toString(); var n = 1
+        while (staging(id).exists() || previo(id).exists()) id = "${ahora()}-${n++}"   // nunca se reutiliza una carpeta anterior
+        val st = staging(id)
+        try {
+            st.mkdirs()
+            ZipFile(zipFile).use { z ->
+                for (e in z.entries()) {
+                    val n = BackupValidator.limpiarNombre(e.name) ?: continue
+                    if (n == "ajustes.json" || n == "manifest.json") continue
+                    val dest = File(File(st, n.substringBefore('/')).apply { mkdirs() }, n.substringAfter('/'))
+                    val md = MessageDigest.getInstance("SHA-256"); var cnt = 0L
+                    FileOutputStream(dest).use { o ->
+                        z.getInputStream(e).use { ins -> val b = ByteArray(64 * 1024); while (true) { val r = ins.read(b); if (r < 0) break; o.write(b, 0, r); md.update(b, 0, r); cnt += r } }
+                        o.flush(); o.fd.sync()
+                    }
+                    val esperado = v.entradas[n]
+                    if (esperado == null || esperado.bytes != cnt || esperado.sha256 != AtomicFiles.hex(md.digest()))
+                        throw BackupException("suma", "«$n» cambió mientras se extraía (¿se modificó el archivo?)")
+                }
+            }
+            File(st, "ajustes.json").writeText(ajustesTxt)
+            punto("extraido")
+            guardarDiario(linkedMapOf("id" to id, "estado" to "preparado", "creado" to ahora(), "dirs" to emptyList<String>(), "hecho" to emptyList<String>()))
+        } catch (x: Exception) { runCatching { st.deleteRecursively() }; throw x }
+        return id
+    }
+
+    // ----- Fase 2: aplicar con diario; si algo falla (excepción) se revierte solo
+    fun aplicar(id: String, v: ValidatedBackup): Resumen {
+        val st = staging(id)
+        try { return aplicarInterno(id, v, st) }
+        catch (x: Exception) { runCatching { revertir(id) }; throw if (x is BackupException) x else BackupException("aplicar", "La restauración falló y se revirtió: ${x.message}") }
+    }
+
+    private fun aplicarInterno(id: String, v: ValidatedBackup, st: File): Resumen {
+        val pv = previo(id).apply { mkdirs() }
+        // 1) foto de los ajustes actuales (para poder volver)
+        val previos = prefs.snapshot()
+        // Foto completa (incluidas las claves locales): es lo que se usa para volver atrás.
+        AtomicFiles.write(File(pv, "ajustes-previos-completo.json"), MiniJson.write(rawEncode(previos)))
+        punto("foto_ajustes")
+        val dirs = BackupLimits.DIRS.filter { File(st, it).isDirectory }
+        val existia = dirs.filter { File(base, it).isDirectory }
+        val d = leerDiario() ?: linkedMapOf<String, Any?>("id" to id)
+        d["estado"] = "aplicando"; d["dirs"] = dirs; d["existia"] = existia; d["hecho"] = emptyList<String>(); d["en_curso"] = null
+        guardarDiario(d)
+        punto("diario_aplicando")
+        // 2) por carpeta: mezcla (copia de lo vivo + lo del respaldo) y dos renombrados
+        val hecho = ArrayList<String>()
+        for (dir in dirs) {
+            val vivo = File(base, dir); val mz = File(merge(id), dir)
+            mz.deleteRecursively(); mz.mkdirs()
+            if (vivo.isDirectory) vivo.copyRecursively(mz, overwrite = true)
+            File(st, dir).copyRecursively(mz, overwrite = true)
+            punto("mezcla:$dir")
+            d["en_curso"] = dir; guardarDiario(d)
+            punto("en_curso:$dir")
+            if (vivo.exists() && !vivo.renameTo(File(pv, dir))) throw BackupException("io", "No pude apartar «$dir» antes de reemplazarla")
+            punto("apartada:$dir")
+            if (!mz.renameTo(vivo)) throw BackupException("io", "No pude colocar «$dir» restaurada")
+            punto("colocada:$dir")
+            hecho.add(dir); d["hecho"] = hecho.toList(); d["en_curso"] = null; guardarDiario(d)
+        }
+        // 3) ajustes (una sola operación)
+        val nuevos = v.ajustes.valores
+        // Como en v1, solo se sobrescribe: no se borran ajustes que el respaldo no menciona ni las claves locales.
+        if (!prefs.reemplazar(nuevos, emptySet())) throw BackupException("ajustes", "No pude guardar los ajustes")
+        punto("ajustes_aplicados")
+        // 4) verificar lo colocado contra lo validado
+        for ((ruta, info) in v.entradas) {
+            val f = File(base, ruta)
+            if (!f.isFile || f.length() != info.bytes) throw BackupException("verificacion", "Después de restaurar, «$ruta» no coincide")
+            if (v.verificado) {
+                val md = MessageDigest.getInstance("SHA-256")
+                f.inputStream().use { ins: InputStream -> val b = ByteArray(64 * 1024); while (true) { val r = ins.read(b); if (r < 0) break; md.update(b, 0, r) } }
+                if (AtomicFiles.hex(md.digest()) != info.sha256) throw BackupException("verificacion", "Después de restaurar, la suma de «$ruta» no coincide")
+            }
+        }
+        punto("verificado")
+        d["estado"] = "terminado"; d["terminado"] = ahora(); guardarDiario(d)
+        punto("terminado")
+        runCatching { st.deleteRecursively() }; runCatching { merge(id).deleteRecursively() }
+        return Resumen(id, v.entradas.size, nuevos.size, pv)
+    }
+
+    private fun rawEncode(m: Map<String, Pref>): Map<String, Any?> = m.toSortedMap().mapValues { (_, v) ->
+        when (v) {
+            is Pref.B -> mapOf("t" to "b", "v" to v.v); is Pref.I -> mapOf("t" to "i", "v" to v.v); is Pref.L -> mapOf("t" to "l", "v" to v.v)
+            is Pref.F -> mapOf("t" to "f", "v" to v.v.toDouble()); is Pref.S -> mapOf("t" to "s", "v" to v.v); is Pref.SET -> mapOf("t" to "set", "v" to v.v.sorted())
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun leerRaw(f: File): Map<String, Pref> {
+        val o = MiniJson.obj(f.readText())
+        val out = LinkedHashMap<String, Pref>()
+        for ((k, raw) in o) {
+            val m = raw as Map<String, Any?>; val v = m["v"]
+            out[k] = when (m["t"]) {
+                "b" -> Pref.B(v as Boolean); "i" -> Pref.I((v as Number).toInt()); "l" -> Pref.L((v as Number).toLong())
+                "f" -> Pref.F((v as Number).toFloat()); "s" -> Pref.S(v as String)
+                else -> Pref.SET((v as List<*>).map { it as String }.toSet())
+            }
+        }
+        return out
+    }
+
+    /** Devuelve todo al estado anterior. Idempotente: se puede repetir tras una caída durante la reversión. */
+    private fun revertir(id: String) {
+        val d = leerDiario() ?: linkedMapOf<String, Any?>("id" to id)
+        val dirs = (d["dirs"] as? List<*>)?.map { it.toString() } ?: emptyList()
+        val existia = (d["existia"] as? List<*>)?.map { it.toString() }?.toSet() ?: emptySet()
+        val hecho = (d["hecho"] as? List<*>)?.map { it.toString() }?.toSet() ?: emptySet()
+        val enCurso = d["en_curso"] as? String
+        val pv = previo(id)
+        for (dir in dirs.reversed()) {
+            if (dir !in hecho && dir != enCurso) continue
+            val vivo = File(base, dir); val apartada = File(pv, dir)
+            if (apartada.exists()) { vivo.deleteRecursively(); if (!apartada.renameTo(vivo)) throw BackupException("io", "No pude devolver «$dir» a su lugar") }
+            else if (dir !in existia) vivo.deleteRecursively()    // no existía antes: lo que haya es lo restaurado
+            // si existía y no está apartada: el renombrado nunca ocurrió, lo vivo es lo original
+            punto("revertida:$dir")
+        }
+        val fotoCompleta = File(pv, "ajustes-previos-completo.json")
+        if (fotoCompleta.exists()) {
+            val foto = leerRaw(fotoCompleta)
+            val actuales = prefs.snapshot().keys
+            if (!prefs.reemplazar(foto, actuales.filter { it !in foto && !SettingsCodec.excluida(it) }.toSet())) throw BackupException("ajustes", "No pude devolver los ajustes")
+        }
+        d["estado"] = "revertido"; d["revertido"] = ahora(); guardarDiario(d)
+        runCatching { staging(id).deleteRecursively() }; runCatching { merge(id).deleteRecursively() }
+    }
+
+    /** Al arrancar la app: si una restauración quedó a medias, se revierte; limpia lo antiguo. */
+    fun recuperar(): Recuperacion {
+        val d = leerDiario()
+        if (d == null) { runCatching { File(raiz, "staging").deleteRecursively(); File(raiz, "merge").deleteRecursively() }; return Recuperacion(false, false, "sin restauraciones pendientes") }
+        val id = d["id"]?.toString() ?: return Recuperacion(false, false, "diario sin id")
+        return when (d["estado"]) {
+            "preparado" -> { runCatching { staging(id).deleteRecursively() }; guardarDiario(d.apply { put("estado", "cancelado") }); Recuperacion(true, false, "se canceló una restauración que no había empezado a aplicarse; tus datos no cambiaron") }
+            "aplicando" -> { revertir(id); Recuperacion(true, true, "una restauración se interrumpió y se revirtió; tus datos anteriores están como antes") }
+            "terminado" -> {
+                val t = (d["terminado"] as? Number)?.toLong() ?: 0L
+                if (ahora() - t > RETENCION_MS) runCatching { previo(id).deleteRecursively() }
+                Recuperacion(false, false, "última restauración completa")
+            }
+            else -> Recuperacion(false, false, "estado ${d["estado"]}")
+        }
+    }
+
+    /** Carpeta con los datos anteriores de la última restauración (para rescatarlos a mano si hace falta). */
+    fun ultimoPrevio(): File? = leerDiario()?.get("id")?.toString()?.let { previo(it) }?.takeIf { it.exists() }
+}
+
+// ---------------------------------------------------------------------------------------------- Reconexión de listas
+
+/** Una canción que NO se sustituyó sola y espera decisión de la persona. */
+class Pendiente(
+    val lista: String,                 // nombre de archivo de la lista («Rock.json»)
+    val indice: Int,
+    val uriOriginal: String,
+    val nombre: String?,
+    val veredicto: Veredicto,          // CONFIRMAR (una candidata) o AMBIGUA (varias)
+    val candidatas: List<Candidate>,
+    val motivo: String,
+)
+
+class PlanReconexion(
+    val doc: PlaylistDoc, val cambiado: Boolean,
+    val auto: Int, val perdidas: Int, val sospechosas: Int, val pendientes: List<Pendiente>,
+)
+
+object Reconectar {
+    /**
+     * Decide qué hacer con cada canción de [doc]. NUNCA elimina entradas y NUNCA cambia una por otra salvo evidencia
+     * fuerte y única (TrackMatcher → AUTO). Lo demás conserva su URI anterior y se anota como pendiente o perdida.
+     *
+     * [porNombre]: archivos de la carpeta elegida, por nombre en minúsculas. [legible]: ¿la URI se abre hoy?
+     * [contradice]: ¿la URI legible apunta hoy a algo distinto de lo que el respaldo recuerda? [huella]: huella parcial
+     * de un candidato (solo se pide cuando la canción esperada tiene huella). [nombreDe]: nombre deducido de una URI antigua.
+     */
+    fun planificar(
+        lista: String, doc: PlaylistDoc, porNombre: Map<String, List<Candidate>>,
+        legible: (String) -> Boolean, contradice: (TrackMeta, String) -> Boolean,
+        huella: (Candidate) -> String?, nombreDe: (String) -> String?,
+    ): PlanReconexion {
+        val uris = doc.uris.toMutableList()
+        val pistas = (doc.pistas ?: doc.uris.map { TrackMeta(it) }).toMutableList()
+        var auto = 0; var perdidas = 0; var sospechosas = 0; var cambiado = false
+        val pend = ArrayList<Pendiente>()
+        for (i in uris.indices) {
+            val uri = uris[i]
+            val meta0 = pistas[i]
+            val ok = legible(uri)
+            val choca = ok && contradice(meta0, uri)
+            if (ok && !choca) continue
+            val meta = if (meta0.nombre != null) meta0 else meta0.copy(nombre = nombreDe(uri))
+            val nom = TrackMatcher.norm(meta.nombre)
+            val cands = (if (nom == null) emptyList() else porNombre[nom].orEmpty()).map { c ->
+                if (meta.huella != null && c.huella == null && (meta.bytes == null || c.bytes == null || meta.bytes == c.bytes)) c.copy(huella = huella(c)) else c
+            }
+            val r = TrackMatcher.evaluar(meta, cands)
+            when (r.veredicto) {
+                Veredicto.AUTO -> {
+                    val c = r.elegida!!
+                    uris[i] = c.uri
+                    pistas[i] = meta.copy(uri = c.uri, bytes = meta.bytes ?: c.bytes, huella = meta.huella ?: c.huella)
+                    auto++; cambiado = true
+                }
+                Veredicto.CONFIRMAR, Veredicto.AMBIGUA ->
+                    pend.add(Pendiente(lista, i, uri, meta.nombre, r.veredicto, r.candidatas, r.motivo))
+                Veredicto.PERDIDA -> if (choca) sospechosas++ else perdidas++
+            }
+        }
+        val nuevo = PlaylistDoc(doc.nombre, uris, doc.index, doc.positionMs, if (doc.pistas != null || cambiado) pistas else null, doc.extra)
+        return PlanReconexion(nuevo, cambiado, auto, perdidas, sospechosas, pend)
+    }
+
+    /** Aplica UNA decisión de la persona. Si la lista cambió desde entonces (otra URI en ese lugar) no hace nada: devuelve null. */
+    fun aplicar(doc: PlaylistDoc, p: Pendiente, elegida: Candidate): PlaylistDoc? {
+        if (p.indice !in doc.uris.indices || doc.uris[p.indice] != p.uriOriginal) return null
+        if (p.candidatas.none { it.uri == elegida.uri }) return null     // solo se puede elegir entre lo que se propuso
+        val uris = doc.uris.toMutableList(); uris[p.indice] = elegida.uri
+        val pistas = (doc.pistas ?: doc.uris.map { TrackMeta(it) }).toMutableList()
+        val m = pistas[p.indice]
+        pistas[p.indice] = m.copy(uri = elegida.uri, nombre = m.nombre ?: p.nombre, bytes = m.bytes ?: elegida.bytes)
+        return PlaylistDoc(doc.nombre, uris, doc.index, doc.positionMs, pistas, doc.extra)
+    }
+}
+
+/** Pendientes guardados en `restauracion/pendientes.json`; sobreviven al cierre de la app. */
+object PendientesStore {
+    private fun f(base: File) = File(File(base, "restauracion"), "pendientes.json")
+    private fun clave(p: Pendiente) = "${p.lista}|${p.indice}|${p.uriOriginal}"
+
+    fun cargar(base: File): List<Pendiente> {
+        val l = AtomicFiles.read(f(base)) { t -> MiniJson.obj(t)["pendientes"] as? List<*> ?: throw BackupException("pendientes", "formato") }?.valor ?: return emptyList()
+        return l.mapNotNull { x ->
+            @Suppress("UNCHECKED_CAST") val o = x as? Map<String, Any?> ?: return@mapNotNull null
+            val cands = (o["candidatas"] as? List<*>).orEmpty().mapNotNull { y ->
+                @Suppress("UNCHECKED_CAST") val c = y as? Map<String, Any?> ?: return@mapNotNull null
+                Candidate(c["uri"] as? String ?: return@mapNotNull null, c["nombre"] as? String ?: "", (c["bytes"] as? Number)?.toLong(), (c["duracionMs"] as? Number)?.toLong(), c["huella"] as? String)
+            }
+            val v = runCatching { Veredicto.valueOf(o["veredicto"] as String) }.getOrNull() ?: return@mapNotNull null
+            Pendiente(o["lista"] as? String ?: return@mapNotNull null, (o["indice"] as? Number)?.toInt() ?: return@mapNotNull null,
+                o["uriOriginal"] as? String ?: return@mapNotNull null, o["nombre"] as? String, v, cands, o["motivo"] as? String ?: "")
+        }
+    }
+
+    fun guardar(base: File, l: List<Pendiente>) {
+        if (l.isEmpty()) { f(base).delete(); File(f(base).path + ".bak").delete(); return }
+        val arr = l.map { p ->
+            linkedMapOf<String, Any?>("lista" to p.lista, "indice" to p.indice, "uriOriginal" to p.uriOriginal, "nombre" to p.nombre,
+                "veredicto" to p.veredicto.name, "motivo" to p.motivo,
+                "candidatas" to p.candidatas.map { c -> linkedMapOf<String, Any?>("uri" to c.uri, "nombre" to c.nombre, "bytes" to c.bytes, "duracionMs" to c.duracionMs, "huella" to c.huella) })
+        }
+        AtomicFiles.write(f(base), MiniJson.write(mapOf("version" to 1, "pendientes" to arr), indent = true), conCopia = true)
+    }
+
+    /** Une lo nuevo con lo guardado: la misma canción (lista, lugar, URI original) se reemplaza, las demás se conservan. */
+    fun mezclar(base: File, nuevos: List<Pendiente>, listasRevisadas: Set<String>) {
+        val viejos = cargar(base).filter { it.lista !in listasRevisadas }
+        guardar(base, viejos + nuevos)
+    }
+
+    fun quitar(base: File, resueltos: Collection<Pendiente>) {
+        val k = resueltos.map { clave(it) }.toSet()
+        guardar(base, cargar(base).filter { clave(it) !in k })
+    }
+}

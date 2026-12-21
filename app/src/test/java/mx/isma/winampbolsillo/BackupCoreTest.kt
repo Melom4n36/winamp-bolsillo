@@ -1,0 +1,487 @@
+package mx.isma.winampbolsillo
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/** Pruebas de fallos, duplicados e interrupciones del respaldo y las listas (JVM puro, carpetas temporales). */
+class BackupCoreTest {
+    private val tmps = ArrayList<File>()
+    private fun tmp(): File = Files.createTempDirectory("kos").toFile().also { tmps.add(it) }
+    @After fun limpiar() { tmps.forEach { it.deleteRecursively() } }
+
+    // ---------------- ayudas
+    private fun ajustesJson(prefs: Map<String, Pref>) = SettingsCodec.file(prefs, 2)
+
+    /** Construye un .zip de respaldo. [manifiesto]: true = v2 con sumas correctas. [tocar] permite estropear algo. */
+    private fun zip(
+        archivos: Map<String, ByteArray>, prefs: Map<String, Pref> = mapOf("quality" to Pref.S("AHORRO")),
+        manifiesto: Boolean = true, stored: Boolean = false, ajustesTxt: String? = null,
+        extra: List<Pair<String, ByteArray>> = emptyList(), manifiestoTxt: String? = null,
+    ): File {
+        val f = File(tmp(), "r.zip")
+        ZipOutputStream(f.outputStream()).use { z ->
+            fun put(n: String, b: ByteArray) {
+                val e = ZipEntry(n)
+                if (stored) { e.method = ZipEntry.STORED; e.size = b.size.toLong(); e.compressedSize = b.size.toLong(); e.crc = java.util.zip.CRC32().also { it.update(b) }.value }
+                z.putNextEntry(e); z.write(b); z.closeEntry()
+            }
+            put("ajustes.json", (ajustesTxt ?: ajustesJson(prefs)).toByteArray())
+            if (manifiesto) {
+                val datos = archivos.mapValues { EntryInfo(it.value.size.toLong(), AtomicFiles.sha256(it.value)) }
+                put("manifest.json", (manifiestoTxt ?: BackupValidator.manifiesto(datos, "test", mapOf("archivos" to datos.size))).toByteArray())
+            }
+            for ((n, b) in archivos) put(n, b)
+            for ((n, b) in extra) put(n, b)
+        }
+        return f
+    }
+
+    private fun listaV1(vararg u: String) = """{"uris":[${u.joinToString(",") { "\"$it\"" }}],"index":0,"position":0}""".toByteArray()
+    private fun validar(f: File) = BackupValidator.abrir(f).use { BackupValidator.validar(it) }
+    private fun codigo(bloque: () -> Unit): String = try { bloque(); "NINGUNO" } catch (e: BackupException) { e.codigo }
+
+    // ---------------- JSON
+    @Test fun json_ida_y_vuelta_y_errores() {
+        val v = MiniJson.obj("""{"a":[1,2.5,"x\n\u00e9",true,null],"b":{"c":-3}}""")
+        assertEquals(listOf(1L, 2.5, "x\né", true, null), v["a"])
+        assertEquals(v, MiniJson.obj(MiniJson.write(v)))
+        for (malo in listOf("""{"a":""", """{"a":1} basura""", "[1,2", """{"a" 1}""", "", "\"sin cerrar", "{\"a\":\"\u0001\"}"))
+            assertEquals("json:" + malo, "json", codigo { MiniJson.parse(malo) })
+        assertEquals("json", codigo { MiniJson.parse("[".repeat(100) + "]".repeat(100)) })
+    }
+
+    // ---------------- Validación del zip
+    @Test fun respaldo_v2_valido_se_verifica() {
+        val v = validar(zip(mapOf("playlists/a.json" to listaV1("u1"), "skins/s.wsz" to ByteArray(500) { it.toByte() })))
+        assertEquals(2, v.version); assertTrue(v.verificado); assertEquals(2, v.entradas.size)
+    }
+
+    @Test fun respaldo_v1_sin_manifiesto_sigue_aceptandose_pero_no_se_marca_verificado() {
+        val v = validar(zip(mapOf("playlists/a.json" to listaV1("u1")), manifiesto = false))
+        assertEquals(1, v.version); assertFalse(v.verificado)
+        assertTrue(v.advertencias.any { it.contains("sin manifiesto") })
+    }
+
+    @Test fun zip_truncado_se_rechaza_con_mensaje_claro() {
+        val f = zip(mapOf("playlists/a.json" to ByteArray(20_000) { (it * 7).toByte() }))
+        val corto = File(f.parentFile, "corto.zip"); corto.writeBytes(f.readBytes().copyOf((f.length() * 0.6).toInt()))
+        assertEquals("dañado", codigo { validar(corto) })
+    }
+
+    @Test fun archivo_que_no_es_zip_se_rechaza() {
+        val f = File(tmp(), "x.zip"); f.writeText("esto no es un zip")
+        assertEquals("dañado", codigo { validar(f) })
+    }
+
+    @Test fun byte_alterado_dentro_del_zip_se_detecta() {
+        val payload = ByteArray(5000) { 7 }
+        val f = zip(mapOf("playlists/a.json" to payload), stored = true)
+        val b = f.readBytes()
+        val pos = String(b, Charsets.ISO_8859_1).indexOf(String(ByteArray(50) { 7 }, Charsets.ISO_8859_1))
+        b[pos + 10] = 9; f.writeBytes(b)
+        assertEquals("dañado", codigo { validar(f) })
+    }
+
+    @Test fun suma_distinta_en_manifiesto_se_rechaza() {
+        val original = mapOf("playlists/a.json" to listaV1("u1"))
+        val mani = BackupValidator.manifiesto(mapOf("playlists/a.json" to EntryInfo(original["playlists/a.json"]!!.size.toLong(), "0".repeat(64))), "t", emptyMap())
+        assertEquals("suma", codigo { validar(zip(original, manifiestoTxt = mani)) })
+    }
+
+    @Test fun entrada_sobrante_o_faltante_respecto_al_manifiesto() {
+        assertEquals("sobrante", codigo { validar(zip(mapOf("playlists/a.json" to listaV1("u")), extra = listOf("skins/oculto.wsz" to ByteArray(10)))) })
+        val a = listaV1("u")
+        val m = BackupValidator.manifiesto(mapOf("playlists/a.json" to EntryInfo(a.size.toLong(), AtomicFiles.sha256(a)), "playlists/b.json" to EntryInfo(5, "b".repeat(64))), "t", emptyMap())
+        assertEquals("faltante", codigo { validar(zip(mapOf("playlists/a.json" to listaV1("u")), manifiestoTxt = m)) })
+    }
+
+    @Test fun rutas_peligrosas_se_rechazan() {
+        for (n in listOf("playlists/../../x", "../x", "/etc/x", "C:evil.txt", "playlists/./a.json", "playlists\\..\\a"))
+            assertEquals("ruta:" + n, "ruta", codigo { validar(zip(emptyMap(), manifiesto = false, extra = listOf(n to ByteArray(1)))) })
+    }
+
+    @Test fun carpetas_anidadas_o_desconocidas_se_ignoran_sin_romper() {
+        val v = validar(zip(mapOf("playlists/a.json" to listaV1("u")), manifiesto = false, extra = listOf("otra/x.bin" to ByteArray(3), "skins/sub/y.wsz" to ByteArray(3))))
+        assertEquals(1, v.entradas.size); assertEquals(2, v.ignoradas.size)
+    }
+
+    @Test fun entradas_duplicadas_por_mayusculas_se_rechazan() {
+        assertEquals("duplicado", codigo { validar(zip(mapOf("playlists/A.json" to listaV1("u"), "playlists/a.json" to listaV1("v")), manifiesto = false)) })
+    }
+
+    @Test fun manifiesto_con_archivo_repetido_se_rechaza() {
+        val e = """{"ruta":"playlists/a.json","bytes":5,"sha256":"${"a".repeat(64)}"}"""
+        val m = """{"formato":"kosmofonic-respaldo","version":2,"archivos":[$e,$e]}"""
+        assertEquals("duplicado", codigo { BackupValidator.verificarManifiesto(m, mapOf("playlists/a.json" to EntryInfo(5, "a".repeat(64)))) })
+    }
+
+    @Test fun respaldo_de_version_futura_se_rechaza_sin_adivinar() {
+        val m = """{"formato":"kosmofonic-respaldo","version":3,"archivos":[]}"""
+        assertEquals("version", codigo { BackupValidator.verificarManifiesto(m, emptyMap()) })
+    }
+
+    @Test fun bomba_de_compresion_se_rechaza() {
+        val f = zip(mapOf("textures/grande.bin" to ByteArray(8 * 1024 * 1024)), manifiesto = false)   // ceros: razón > 1000:1
+        assertEquals("limite", codigo { validar(f) })
+    }
+
+    @Test fun demasiadas_entradas_se_rechazan() {
+        val m = (0..BackupLimits.MAX_ENTRADAS).associate { "playlists/l$it.json" to ByteArray(1) }
+        assertEquals("limite", codigo { validar(zip(m, manifiesto = false)) })
+    }
+
+    @Test fun ajustes_con_tipos_incorrectos_no_se_aplican() {
+        val txt = """{"app":"Kosmofonic","version":1,"prefs":{
+            "quality":{"t":"b","v":true},"shuffle":{"t":"b","v":true},"beatBoost":{"t":"i","v":8},
+            "mala clave":{"t":"s","v":"x"},"diagEnabled":{"t":"b","v":true},"favorites":{"t":"set","v":["a","b"]},
+            "raro":{"t":"zzz","v":1}}}"""
+        val p = SettingsCodec.parse(txt)
+        assertEquals(setOf("shuffle", "beatBoost", "favorites"), p.valores.keys)
+        assertEquals(Pref.F(8f), p.valores["beatBoost"])                       // entero donde se espera decimal: se convierte
+        assertEquals(listOf("diagEnabled"), p.omitidas)                           // ajuste local del diagnóstico: no se lleva
+        assertEquals(3, p.rechazadas.size)                                        // quality mal tipado, clave no válida, tipo desconocido
+    }
+
+    @Test fun ajustes_sin_seccion_prefs_es_fatal() {
+        assertEquals("ajustes", codigo { SettingsCodec.parse("""{"app":"Kosmofonic"}""") })
+        assertEquals("json", codigo { SettingsCodec.parse("{roto") })
+    }
+
+    @Test fun falta_ajustes_json_no_es_un_respaldo() {
+        val f = File(tmp(), "n.zip"); ZipOutputStream(f.outputStream()).use { it.putNextEntry(ZipEntry("playlists/a.json")); it.write(listaV1("u")); it.closeEntry() }
+        assertEquals("estructura", codigo { validar(f) })
+    }
+
+    // ---------------- Listas
+    @Test fun lista_v1_se_lee_y_v2_conserva_uris_y_campos_desconocidos() {
+        val v1 = PlaylistCodec.parse("""{"uris":["a","b"],"index":1,"position":1234,"futuro":{"x":1}}""")
+        assertNull(v1.pistas); assertEquals(1, v1.index); assertEquals(1234L, v1.positionMs)
+        val v2 = PlaylistDoc("Mi lista", v1.uris, 1, 1234, listOf(TrackMeta("a", "a.mp3", 10), TrackMeta("b")), v1.extra)
+        val txt = PlaylistCodec.write(v2)
+        val otra = PlaylistCodec.parse(txt)
+        assertEquals(listOf("a", "b"), otra.uris); assertEquals("a.mp3", otra.pistas!![0].nombre); assertEquals(mapOf("x" to 1L), otra.extra["futuro"])
+        // lo que haría una versión anterior: leer solo «uris»
+        assertEquals(listOf("a", "b"), (MiniJson.obj(txt)["uris"] as List<*>))
+    }
+
+    @Test fun metadatos_desalineados_se_ignoran_en_vez_de_aplicarse_a_otra_cancion() {
+        val d = PlaylistCodec.parse("""{"uris":["a","b"],"pistas":[{"uri":"b","nombre":"b.mp3"},{"uri":"a","nombre":"a.mp3"}]}""")
+        assertNull(d.pistas!![0].nombre); assertNull(d.pistas!![1].nombre)
+        assertNull(PlaylistCodec.parse("""{"uris":["a","b"],"pistas":[{"uri":"a"}]}""").pistas)
+    }
+
+    @Test fun listas_danadas_se_rechazan() {
+        for (m in listOf("""{"uris":"x"}""", """{"uris":[1]}""", """{"uris":[""]}""", "{", """{"index":1}"""))
+            assertTrue(m, runCatching { PlaylistCodec.parse(m) }.isFailure)
+    }
+
+    @Test fun nombres_de_lista_que_colisionan_no_se_pisan() {
+        val ex = mutableMapOf<String, String?>()
+        val a = PlaylistNames.fileFor("rock/pop", ex); ex[a] = "rock/pop"
+        val b = PlaylistNames.fileFor("rock:pop", ex); ex[b] = "rock:pop"
+        assertEquals("rock_pop.json", a); assertEquals("rock_pop (2).json", b)
+        assertEquals(a, PlaylistNames.fileFor("rock/pop", ex))             // la misma lista se actualiza
+        assertEquals("-oculta.json", PlaylistNames.fileFor("_oculta", emptyMap()))
+        assertEquals("vieja.json", PlaylistNames.fileFor("vieja", mapOf("vieja.json" to null)))   // lista antigua sin nombre guardado
+    }
+
+    @Test fun escritura_atomica_conserva_copia_y_recupera_de_archivo_danado() {
+        val f = File(tmp(), "lista.json")
+        AtomicFiles.write(f, """{"uris":["a"]}""", conCopia = true)
+        AtomicFiles.write(f, """{"uris":["a","b"]}""", conCopia = true)
+        assertEquals(2, AtomicFiles.read(f) { PlaylistCodec.parse(it) }!!.valor.uris.size)
+        f.writeText("""{"uris":["a","b""")                                 // corrupción (corte a medias)
+        val l = AtomicFiles.read(f) { PlaylistCodec.parse(it) }!!
+        assertEquals("copia", l.origen); assertEquals(1, l.valor.uris.size)   // vuelve a la versión anterior buena
+        File(f.parentFile, "lista.json.bak").writeText("basura")
+        assertNull(AtomicFiles.read(f) { PlaylistCodec.parse(it) })
+        assertTrue(f.parentFile.listFiles()!!.any { it.name.contains(".danada-") })   // el dañado se aparta, no se borra
+    }
+
+    // ---------------- Huella parcial y reconocimiento
+    private fun blob(n: Int, sem: Int = 1) = ByteArray(n) { ((it * 31 + sem) % 251).toByte() }
+
+    @Test fun huella_parcial_distingue_extremos_pero_NO_el_centro() {
+        val a = blob(400_000); val b = a.copyOf(); b[200_000] = (b[200_000] + 1).toByte()
+        val c = a.copyOf(); c[10] = (c[10] + 1).toByte()                  // «reetiquetado»: cambia el inicio
+        assertEquals(Fingerprint.ofBytes(a), Fingerprint.ofBytes(a.copyOf()))
+        assertEquals("limitación documentada: un cambio solo en el centro no se ve", Fingerprint.ofBytes(a), Fingerprint.ofBytes(b))
+        assertNotEquals(Fingerprint.ofBytes(a), Fingerprint.ofBytes(c))
+        assertNotEquals(Fingerprint.ofBytes(a), Fingerprint.ofBytes(a.copyOf(399_999)))   // el tamaño cuenta
+        assertNotNull(Fingerprint.ofBytes(ByteArray(10))); assertNull(Fingerprint.ofBytes(ByteArray(0)))
+    }
+
+    private val esperada = TrackMeta("old", "01 Intro.mp3", 1000, 180_000, huella = "H1")
+    private fun cand(u: String, n: String = "01 Intro.mp3", b: Long? = 1000, d: Long? = 180_000, h: String? = "H1") = Candidate(u, n, b, d, h)
+
+    @Test fun solo_evidencia_fuerte_y_unica_sustituye_sola() {
+        val r = TrackMatcher.evaluar(esperada, listOf(cand("n1")))
+        assertEquals(Veredicto.AUTO, r.veredicto); assertEquals("n1", r.elegida!!.uri)
+    }
+
+    @Test fun mismo_nombre_pero_otro_tamano_o_huella_o_duracion_no_es_la_cancion() {
+        for (c in listOf(cand("x", b = 999), cand("x", h = "H2"), cand("x", d = 200_000))) {
+            val r = TrackMatcher.evaluar(esperada, listOf(c))
+            assertEquals(Veredicto.PERDIDA, r.veredicto); assertNull(r.elegida)
+        }
+    }
+
+    @Test fun dos_copias_con_la_misma_evidencia_son_ambiguas_no_se_elige_una() {
+        val r = TrackMatcher.evaluar(esperada, listOf(cand("n1"), cand("n2")))
+        assertEquals(Veredicto.AMBIGUA, r.veredicto); assertNull(r.elegida); assertEquals(2, r.candidatas.size)
+    }
+
+    @Test fun solo_el_nombre_requiere_confirmacion_nunca_sustitucion_automatica() {
+        val soloNombre = TrackMeta("old", "01 Intro.mp3")                      // respaldo antiguo: solo se conoce el nombre
+        val r = TrackMatcher.evaluar(soloNombre, listOf(cand("n1", b = null, d = null, h = null)))
+        assertEquals(Veredicto.CONFIRMAR, r.veredicto)
+        assertEquals(Veredicto.AMBIGUA, TrackMatcher.evaluar(soloNombre, listOf(cand("n1", b = null, d = null, h = null), cand("n2", b = null, d = null, h = null))).veredicto)
+    }
+
+    @Test fun huella_igual_sin_coincidir_nombre_ni_ser_unica_prueba_no_basta() {
+        val renombrado = cand("n1", n = "intro.mp3")
+        assertEquals(Veredicto.CONFIRMAR, TrackMatcher.evaluar(esperada, listOf(renombrado)).veredicto)   // probable, pero lo confirma la persona
+        val sinTamano = esperada.copy(bytes = null)
+        assertEquals(Veredicto.CONFIRMAR, TrackMatcher.evaluar(sinTamano, listOf(cand("n1"))).veredicto)   // sin tamaño no llega a «fuerte»
+    }
+
+    @Test fun un_candidato_contradictorio_no_estorba_a_uno_fuerte_pero_dos_vivos_si() {
+        val r = TrackMatcher.evaluar(esperada, listOf(cand("bueno"), cand("otra", b = 5)))
+        assertEquals(Veredicto.AUTO, r.veredicto); assertEquals("bueno", r.elegida!!.uri)
+        assertEquals(Veredicto.AMBIGUA, TrackMatcher.evaluar(esperada, listOf(cand("bueno"), cand("parecido", h = null))).veredicto)
+    }
+
+    @Test fun sin_candidatos_es_perdida_y_no_se_toca_la_entrada() {
+        assertEquals(Veredicto.PERDIDA, TrackMatcher.evaluar(esperada, emptyList()).veredicto)
+    }
+
+    // ---------------- Restauración con diario
+    private class FakePrefs(var datos: MutableMap<String, Pref>, var fallar: Boolean = false) : PrefsPort {
+        override fun snapshot(): Map<String, Pref> = datos.toMap()
+        override fun reemplazar(valores: Map<String, Pref>, quitar: Set<String>): Boolean {
+            if (fallar) return false
+            val n = datos.toMutableMap(); quitar.forEach { n.remove(it) }; n.putAll(valores); datos = n; return true
+        }
+    }
+
+    private fun arbol(base: File): Map<String, String> {
+        val m = TreeMap<String, String>()
+        for (d in BackupLimits.DIRS) File(base, d).walkTopDown().filter { it.isFile }.forEach { m[it.relativeTo(base).path] = AtomicFiles.sha256(it.readBytes()) }
+        return m
+    }
+    private class TreeMap<K : Comparable<K>, V> : java.util.TreeMap<K, V>()
+
+    private fun montarInstalacion(): File {
+        val base = tmp()
+        File(base, "playlists").mkdirs(); File(base, "skins").mkdirs(); File(base, "textures").mkdirs()
+        File(base, "playlists/propia.json").writeBytes(listaV1("mia1", "mia2"))
+        File(base, "playlists/comun.json").writeBytes(listaV1("original"))
+        File(base, "skins/mi.wsz").writeBytes(blob(3000, 5))
+        File(base, "textures/t.png").writeBytes(blob(100, 9))
+        return base
+    }
+    private val prefsOriginales get() = mutableMapOf<String, Pref>("quality" to Pref.S("ULTRA"), "shuffle" to Pref.B(false), "diagEnabled" to Pref.B(true), "solo_local" to Pref.I(3))
+
+    private fun respaldoNuevo(): File = zip(mapOf(
+        "playlists/comun.json" to listaV1("del-respaldo"), "playlists/nueva.json" to listaV1("n1", "n2"),
+        "skins/otro.wsz" to blob(2000, 3),
+    ), prefs = mapOf("quality" to Pref.S("AHORRO"), "shuffle" to Pref.B(true), "favorites" to Pref.SET(setOf("p1"))))
+
+    private class Corrida(val base: File, val prefs: FakePrefs, val engine: RestoreEngine)
+    private fun nuevoMotor(base: File, prefs: FakePrefs, punto: (String) -> Unit = {}, libre: () -> Long = { Long.MAX_VALUE }) =
+        RestoreEngine(base, prefs, libre, punto, ahora = { 1_000_000L })
+
+    private fun restaurar(base: File, prefs: FakePrefs, zipF: File, libre: () -> Long = { Long.MAX_VALUE }, punto: (String) -> Unit = {}): RestoreEngine.Resumen {
+        val v = validar(zipF)
+        val eng = nuevoMotor(base, prefs, punto, libre)
+        val id = eng.preparar(zipF, v, ajustesTxtDe(zipF))
+        return eng.aplicar(id, v)
+    }
+    private fun ajustesTxtDe(f: File) = java.util.zip.ZipFile(f).use { z -> z.getInputStream(z.getEntry("ajustes.json")).readBytes().toString(Charsets.UTF_8) }
+
+    @Test fun restauracion_completa_mezcla_conserva_lo_anterior_y_aplica_ajustes() {
+        val base = montarInstalacion(); val prefs = FakePrefs(prefsOriginales)
+        val antes = arbol(base)
+        val r = restaurar(base, prefs, respaldoNuevo())
+        val ahora = arbol(base)
+        assertEquals(String(listaV1("del-respaldo")), File(base, "playlists/comun.json").readText())   // el respaldo sobrescribe lo del mismo nombre
+        assertTrue(File(base, "playlists/nueva.json").exists())
+        assertEquals(antes["playlists/propia.json"], ahora["playlists/propia.json"])                   // lo que el respaldo no menciona se conserva
+        assertEquals(antes["skins/mi.wsz"], ahora["skins/mi.wsz"])
+        assertEquals(Pref.S("AHORRO"), prefs.datos["quality"]); assertEquals(Pref.I(3), prefs.datos["solo_local"]); assertEquals(Pref.B(true), prefs.datos["diagEnabled"])
+        // lo anterior sigue en «previo» para rescatarlo
+        assertEquals(String(listaV1("original")), File(r.previo, "playlists/comun.json").readText())
+        assertTrue(File(r.previo, "ajustes-previos-completo.json").exists())
+        val rec = nuevoMotor(base, prefs).recuperar()
+        assertFalse(rec.huboInterrupcion)
+    }
+
+    @Test fun interrupcion_en_CUALQUIER_punto_deja_todo_como_estaba() {
+        // 1) se registran los puntos de una corrida normal
+        val puntos = ArrayList<String>()
+        run { val b = montarInstalacion(); restaurar(b, FakePrefs(prefsOriginales), respaldoNuevo(), punto = { puntos.add(it) }) }
+        assertTrue("debe haber varios puntos: $puntos", puntos.size >= 10)
+        val sinBorrado = puntos.toList()
+        // 2) en cada punto, el proceso «muere» y al reabrir se recupera
+        for ((k, p) in sinBorrado.withIndex()) {
+            val base = montarInstalacion(); val prefs = FakePrefs(prefsOriginales)
+            val antes = arbol(base); val prefsAntes = prefs.datos.toMap()
+            val zipF = respaldoNuevo()
+            var n = 0
+            try { restaurar(base, prefs, zipF, punto = { if (n++ == k) throw SimulatedCrash(it) }); fail("debió interrumpirse en $p") } catch (_: SimulatedCrash) { }
+            val rec = nuevoMotor(base, prefs).recuperar()
+            if (p == "terminado") {                      // ya estaba completa: no se revierte
+                assertFalse("punto $p", rec.revertida); assertEquals(Pref.S("AHORRO"), prefs.datos["quality"]); continue
+            }
+            assertEquals("árbol tras interrupción en $p", antes, arbol(base))
+            assertEquals("ajustes tras interrupción en $p", prefsAntes, prefs.datos)
+            assertFalse("sin restos de staging en $p", File(base, "restauracion/staging").exists() && File(base, "restauracion/staging").walkTopDown().any { it.isFile })
+            assertEquals("segunda recuperación sin efecto en $p", antes, arbol(base).also { nuevoMotor(base, prefs).recuperar() })
+        }
+    }
+
+    @Test fun caida_durante_la_propia_reversion_se_puede_reintentar() {
+        val base = montarInstalacion(); val prefs = FakePrefs(prefsOriginales)
+        val antes = arbol(base); val pa = prefs.datos.toMap()
+        var n = 0
+        try { restaurar(base, prefs, respaldoNuevo(), punto = { if (it == "ajustes_aplicados") throw SimulatedCrash(it) }) } catch (_: SimulatedCrash) { }
+        try { nuevoMotor(base, prefs, { if (it.startsWith("revertida:") && n++ == 1) throw SimulatedCrash(it) }).recuperar(); fail("debía caerse") } catch (_: SimulatedCrash) { }
+        nuevoMotor(base, prefs).recuperar()
+        assertEquals(antes, arbol(base)); assertEquals(pa, prefs.datos)
+    }
+
+    @Test fun si_no_se_pueden_guardar_los_ajustes_se_revierte_solo() {
+        val base = montarInstalacion(); val prefs = FakePrefs(prefsOriginales, fallar = true)
+        val antes = arbol(base); val pa = prefs.datos.toMap()
+        assertEquals("ajustes", codigo { restaurar(base, prefs, respaldoNuevo()) })
+        assertEquals(antes, arbol(base)); assertEquals(pa, prefs.datos)
+    }
+
+    @Test fun archivo_cambiado_en_staging_antes_de_aplicar_se_detecta_y_revierte() {
+        val base = montarInstalacion(); val prefs = FakePrefs(prefsOriginales)
+        val antes = arbol(base)
+        val zipF = respaldoNuevo(); val v = validar(zipF); val eng = nuevoMotor(base, prefs)
+        val id = eng.preparar(zipF, v, ajustesTxtDe(zipF))
+        File(base, "restauracion/staging/$id/playlists/nueva.json").writeText("""{"uris":["manipulada"]}""")
+        assertEquals("verificacion", codigo { eng.aplicar(id, v) })
+        assertEquals(antes, arbol(base)); assertEquals(prefsOriginales, prefs.datos)
+    }
+
+    @Test fun sin_espacio_no_se_toca_nada() {
+        val base = montarInstalacion(); val prefs = FakePrefs(prefsOriginales); val antes = arbol(base)
+        assertEquals("espacio", codigo { restaurar(base, prefs, respaldoNuevo(), libre = { 1000L }) })
+        assertEquals(antes, arbol(base)); assertFalse(File(base, "restauracion/staging").exists() && File(base, "restauracion/staging").listFiles()!!.isNotEmpty())
+    }
+
+    @Test fun respaldo_danado_se_rechaza_ANTES_de_crear_nada() {
+        val base = montarInstalacion(); val antes = arbol(base)
+        val f = zip(mapOf("playlists/a.json" to ByteArray(20_000) { (it * 3).toByte() }))
+        val corto = File(f.parentFile, "c.zip"); corto.writeBytes(f.readBytes().copyOf((f.length() / 2).toInt()))
+        assertEquals("dañado", codigo { validar(corto) })
+        assertEquals(antes, arbol(base)); assertFalse(File(base, "restauracion").exists())
+    }
+
+    @Test fun restaurar_dos_veces_el_mismo_respaldo_es_idempotente_y_conserva_el_estado_previo_de_cada_vez() {
+        val base = montarInstalacion(); val prefs = FakePrefs(prefsOriginales)
+        val z = respaldoNuevo()
+        val r1 = restaurar(base, prefs, z); val tras1 = arbol(base)
+        val m = base.let { File(it, "restauracion") }
+        val r2 = restaurar(base, prefs, z)
+        assertEquals(tras1, arbol(base)); assertNotEquals(r1.id, r2.id)   // cada restauración usa carpetas propias
+        assertTrue(File(r2.previo, "playlists/comun.json").exists())
+        assertTrue(m.exists())
+    }
+
+    @Test fun diario_de_restauracion_ya_terminada_no_revierte_y_limpia_lo_antiguo_a_los_7_dias() {
+        val base = montarInstalacion(); val prefs = FakePrefs(prefsOriginales)
+        val r = restaurar(base, prefs, respaldoNuevo())
+        assertTrue(r.previo.exists())
+        assertTrue(nuevoMotor(base, prefs).recuperar().let { !it.huboInterrupcion }); assertTrue(r.previo.exists())
+        val tarde = RestoreEngine(base, prefs, ahora = { 1_000_000L + RestoreEngine.RETENCION_MS + 1 })
+        tarde.recuperar()
+        assertFalse(r.previo.exists())
+        assertEquals(Pref.S("AHORRO"), prefs.datos["quality"])
+    }
+
+    @Test fun primera_instalacion_sin_carpetas_previas_tambien_se_revierte_limpia() {
+        val base = tmp(); val prefs = FakePrefs(mutableMapOf())
+        try { restaurar(base, prefs, respaldoNuevo(), punto = { if (it == "colocada:skins") throw SimulatedCrash(it) }); fail() } catch (_: SimulatedCrash) { }
+        nuevoMotor(base, prefs).recuperar()
+        for (d in BackupLimits.DIRS) assertFalse("no debe quedar «$d»", File(base, d).exists())
+        assertTrue(prefs.datos.isEmpty())
+    }
+
+    // ---------------- Reconexión: nunca sustituir en silencio
+    private fun doc(vararg u: String, pistas: List<TrackMeta>? = null) = PlaylistDoc("L", u.toList(), 0, 0, pistas, emptyMap())
+    private fun plan(d: PlaylistDoc, carpeta: List<Candidate>, legibles: Set<String> = emptySet(), choca: Set<String> = emptySet(), huella: (Candidate) -> String? = { it.huella }) =
+        Reconectar.planificar("L.json", d, carpeta.groupBy { TrackMatcher.norm(it.nombre)!! }, { it in legibles }, { _, u -> u in choca }, huella, { it.substringAfterLast('/') })
+
+    @Test fun v1_con_un_solo_candidato_por_nombre_queda_por_confirmar_y_la_entrada_no_se_toca() {
+        val p = plan(doc("old/a.mp3", "old/b.mp3"), listOf(cand("n/a.mp3", n = "a.mp3", b = 10, d = null, h = null)))
+        assertEquals(0, p.auto); assertFalse(p.cambiado)
+        assertEquals(listOf("old/a.mp3", "old/b.mp3"), p.doc.uris)                    // nada sustituido
+        assertEquals(1, p.pendientes.size); assertEquals(Veredicto.CONFIRMAR, p.pendientes[0].veredicto); assertEquals(1, p.perdidas)
+    }
+
+    @Test fun mismo_nombre_en_dos_carpetas_es_ambiguo_y_no_se_elige_el_primero() {
+        val p = plan(doc("old/a.mp3"), listOf(cand("x/a.mp3", n = "a.mp3", b = 1, d = null, h = null), cand("y/a.mp3", n = "a.mp3", b = 2, d = null, h = null)))
+        assertEquals(listOf("old/a.mp3"), p.doc.uris); assertEquals(Veredicto.AMBIGUA, p.pendientes.single().veredicto); assertEquals(2, p.pendientes[0].candidatas.size)
+    }
+
+    @Test fun respaldo_v2_con_evidencia_fuerte_unica_se_reconecta_sola_y_conserva_metadatos() {
+        val m = TrackMeta("old/a.mp3", "a.mp3", 500, 1000, huella = "HH")
+        val p = plan(doc("old/a.mp3", pistas = listOf(m)), listOf(cand("n/a.mp3", n = "a.mp3", b = 500, d = null, h = null)), huella = { "HH" })
+        assertEquals(1, p.auto); assertEquals(listOf("n/a.mp3"), p.doc.uris); assertEquals("n/a.mp3", p.doc.pistas!![0].uri); assertEquals("HH", p.doc.pistas!![0].huella)
+        // misma carpeta, pero el archivo cambió (otra huella): no se sustituye
+        val q = plan(doc("old/a.mp3", pistas = listOf(m)), listOf(cand("n/a.mp3", n = "a.mp3", b = 500, d = null, h = null)), huella = { "OTRA" })
+        assertEquals(0, q.auto); assertEquals(listOf("old/a.mp3"), q.doc.uris); assertEquals(1, q.perdidas)
+    }
+
+    @Test fun una_uri_legible_se_respeta_salvo_que_apunte_a_otra_cosa_y_aun_asi_no_se_pierde() {
+        val d = doc("ok/a.mp3", "ok/b.mp3")
+        val p = plan(d, listOf(cand("n/b.mp3", n = "b.mp3", b = null, d = null, h = null)), legibles = setOf("ok/a.mp3", "ok/b.mp3"), choca = setOf("ok/b.mp3"))
+        assertEquals(listOf("ok/a.mp3", "ok/b.mp3"), p.doc.uris)           // ninguna cambió
+        assertEquals(1, p.pendientes.size)                                  // b: hay una candidata por confirmar
+        val sin = plan(d, emptyList(), legibles = setOf("ok/a.mp3", "ok/b.mp3"), choca = setOf("ok/b.mp3"))
+        assertEquals(1, sin.sospechosas); assertEquals(2, sin.doc.uris.size)
+    }
+
+    @Test fun la_cantidad_de_entradas_nunca_baja_aunque_todo_se_pierda() {
+        val d = doc("o/1.mp3", "o/2.mp3", "o/3.mp3", "o/1.mp3")           // incluye una repetida
+        assertEquals(4, plan(d, emptyList()).doc.uris.size)
+    }
+
+    @Test fun confirmar_aplica_solo_entre_candidatas_propuestas_y_si_la_lista_no_cambio() {
+        val d = doc("old/a.mp3"); val p = plan(d, listOf(cand("n/a.mp3", n = "a.mp3", b = null, d = null, h = null))).pendientes.single()
+        assertNull(Reconectar.aplicar(d, p, cand("otra/cosa.mp3")))                       // no propuesta
+        assertNull(Reconectar.aplicar(doc("distinta.mp3"), p, p.candidatas[0]))           // la lista ya cambió
+        val ok = Reconectar.aplicar(d, p, p.candidatas[0])!!
+        assertEquals(listOf("n/a.mp3"), ok.uris); assertEquals("a.mp3", ok.pistas!![0].nombre)
+    }
+
+    @Test fun pendientes_se_guardan_mezclan_y_sobreviven_a_archivo_dañado() {
+        val base = tmp()
+        val a = Pendiente("L.json", 0, "o", "a.mp3", Veredicto.CONFIRMAR, listOf(cand("n", n = "a.mp3", b = 3, d = null, h = null)), "m")
+        val b = Pendiente("M.json", 2, "p", null, Veredicto.AMBIGUA, listOf(cand("x"), cand("y")), "m")
+        PendientesStore.guardar(base, listOf(a)); PendientesStore.mezclar(base, listOf(b), setOf("M.json"))
+        assertEquals(listOf("L.json", "M.json"), PendientesStore.cargar(base).map { it.lista })
+        assertEquals(3L, PendientesStore.cargar(base)[0].candidatas[0].bytes)
+        PendientesStore.mezclar(base, emptyList(), setOf("L.json"))                          // la lista L se revisó y ya no tiene pendientes
+        assertEquals(listOf("M.json"), PendientesStore.cargar(base).map { it.lista })
+        File(base, "restauracion/pendientes.json").writeText("{roto")
+        assertEquals(listOf("L.json", "M.json"), PendientesStore.cargar(base).map { it.lista })   // vuelve a la copia anterior (puede reaparecer algo ya resuelto; Reconectar.aplicar lo descarta si la lista cambió)
+        PendientesStore.quitar(base, PendientesStore.cargar(base)); assertTrue(PendientesStore.cargar(base).isEmpty())
+    }
+}

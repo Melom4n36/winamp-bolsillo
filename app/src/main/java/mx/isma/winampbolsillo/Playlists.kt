@@ -6,8 +6,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.documentfile.provider.DocumentFile
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -61,31 +59,59 @@ object TrackInfo {
     }
 }
 
-/** Listas guardadas (JSON con las rutas de las canciones) y la lista en curso. */
+/**
+ * Listas guardadas (JSON con las rutas de las canciones) y la lista en curso.
+ * Cada escritura es atómica y deja una copia `.bak`; si el archivo se daña, se lee la copia y el dañado se aparta
+ * (nunca se borra). El nombre original se guarda dentro del archivo para que «a/b» y «a:b» no se pisen.
+ * Formato compatible hacia atrás: sigue incluyendo `uris`, `index` y `position`.
+ */
 object PlaylistStore {
     private fun dir(context: Context) = File(context.filesDir, "playlists").apply { mkdirs() }
-    private fun safe(name: String) = name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60)
 
-    fun names(context: Context): List<String> =
-        dir(context).listFiles { f -> f.name.endsWith(".json") && !f.name.startsWith("_") }.orEmpty()
-            .map { it.name.removeSuffix(".json") }.sortedBy { it.lowercase() }
+    private fun candidates(context: Context): List<File> =
+        dir(context).listFiles { f -> f.isFile && f.name.endsWith(".json") && !f.name.startsWith("_") }.orEmpty().toList()
+
+    /** Nombre mostrado = el guardado dentro del archivo, o el del archivo en listas antiguas. */
+    private fun displayOf(f: File): String =
+        runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) }?.valor?.nombre }.getOrNull() ?: f.name.removeSuffix(".json")
+
+    private fun fileOf(context: Context, name: String): File? {
+        if (name == CURRENT) return File(dir(context), CURRENT)
+        val all = candidates(context)
+        all.firstOrNull { displayOf(it) == name }?.let { return it }
+        return all.firstOrNull { it.name == PlaylistNames.safe(name) + ".json" && runCatching { AtomicFiles.read(it) { x -> PlaylistCodec.parse(x) }?.valor?.nombre }.getOrNull() == null }
+    }
+
+    /** Archivos de lista visibles (sin la lista en curso), para respaldo y reconexión. */
+    fun files(context: Context): List<File> = candidates(context)
+
+    fun names(context: Context): List<String> = candidates(context).map { displayOf(it) }.sortedBy { it.lowercase() }
 
     fun save(context: Context, name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0) {
-        val o = JSONObject().put("uris", JSONArray(uris)).put("index", index).put("position", positionMs)
-        File(dir(context), if (name == CURRENT) CURRENT else safe(name) + ".json").writeText(o.toString())
+        val d = dir(context)
+        val existente = fileOf(context, name)
+        val f = existente ?: File(d, if (name == CURRENT) CURRENT else PlaylistNames.fileFor(name, candidates(context).associate { it.name to (runCatching { AtomicFiles.read(it) { x -> PlaylistCodec.parse(x) }?.valor?.nombre }.getOrNull()) }))
+        val previo = runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) }?.valor }.getOrNull()
+        // Se conservan los datos de reconocimiento (nombre, tamaño, huella) de las canciones que siguen en la lista
+        val meta = previo?.pistas?.associateBy { it.uri }
+        val pistas = if (meta.isNullOrEmpty()) null else uris.map { meta[it] ?: TrackMeta(it) }
+        val doc = PlaylistDoc(if (name == CURRENT) null else name, uris, index, positionMs, pistas, previo?.extra.orEmpty())
+        AtomicFiles.write(f, PlaylistCodec.write(doc), conCopia = true)
     }
 
     class Loaded(val uris: List<String>, val index: Int, val positionMs: Long)
 
     fun load(context: Context, name: String): Loaded? = runCatching {
-        val f = File(dir(context), if (name == CURRENT) CURRENT else safe(name) + ".json")
-        if (!f.exists()) return null
-        val o = JSONObject(f.readText())
-        val a = o.getJSONArray("uris")
-        Loaded(List(a.length()) { a.getString(it) }, o.optInt("index", 0), o.optLong("position", 0))
+        val f = fileOf(context, name) ?: return null
+        val l = AtomicFiles.read(f) { PlaylistCodec.parse(it) } ?: return null
+        val d = l.valor
+        Loaded(d.uris, d.index, d.positionMs)
     }.getOrNull()
 
-    fun delete(context: Context, name: String) { File(dir(context), safe(name) + ".json").delete() }
+    fun delete(context: Context, name: String) {
+        val f = fileOf(context, name) ?: return
+        f.delete(); File(f.path + ".bak").delete()
+    }
 
     const val CURRENT = "_en_curso.json"
 }
