@@ -72,7 +72,7 @@ Cómo leer los resultados con honestidad: las pausas voluntarias (cambiar calida
 
 ### D.2 Probar la integridad en Kosmofonic EXP (Encargo 03, ≈20 min)
 
-Antes: `tools\comprobar.cmd` (debe correr también `BackupCoreTest`, 65 pruebas) y `tools\compilar.cmd`; instala EXP encima de EXP. No toques tu app original.
+Antes: `tools\comprobar.cmd` (debe correr también `BackupCoreTest`, 73 pruebas) y `tools\compilar.cmd`; instala EXP encima de EXP. No toques tu app original.
 
 1. **Respaldo nuevo.** En EXP: *Respaldar configuración* → guarda `prueba-v2.zip` en Descargas. (Los respaldos hechos con la app original son v1; el formato actual lleva manifiesto v3, que también cubre `ajustes.json`.)
 2. **Restaurar un v1 real.** En EXP: *Restaurar un respaldo* con tu respaldo antiguo. Debe decir «Respaldo anterior… no trae sumas». Elige la carpeta de música: **ninguna canción se cambia sola**; saldrá «N por confirmar». El cuadro separa las que coinciden en nombre, tamaño y huella parcial de las que solo coinciden por nombre (esas piden una segunda confirmación con advertencia). Acepta, y revisa que suenen las que esperas. Si hay mismo nombre en dos carpetas, esas deben quedar como estaban.
@@ -81,6 +81,8 @@ Antes: `tools\comprobar.cmd` (debe correr también `BackupCoreTest`, 65 pruebas)
 5. **Interrupción.** Empieza a restaurar un respaldo grande y fuerza el cierre (deslizar la app) mientras trabaja. Al volver a abrir debe aparecer «Se deshizo una restauración a medias» (si el cierre ocurrió antes de aplicar, dirá que no se alcanzó a cambiar nada) y tus listas y ajustes deben estar como antes.
 5b. **Cola durante la restauración.** Con música sonando y varias canciones en cola, restaura un respaldo con otra cola: al terminar, la cola que ves debe ser la del respaldo (no la que sonaba), y tras unos segundos y al reabrir la app debe seguir siendo esa. Intenta «Guardar lista» mientras restauras: debe decir que hay una restauración en curso.
 5c. **Respaldo v2 viejo.** Si generaste un respaldo con la versión anterior de este encargo, restáuralo: debe avisar que el formato 2 no cubría los ajustes y no decir que está verificado.
+5d. **Cancelar el selector.** Restaura un respaldo con otra cola; cuando salga «Elegir carpeta», tócalo y **cancela** el selector. La cola del reproductor debe ser la del respaldo; cierra y abre la app y debe seguir siéndolo (no la que sonaba antes).
+5e. **Fallo de reversión** (no se puede provocar sin herramientas; si algún día ves el cuadro «ATENCIÓN: no se puede confirmar que tus datos estén bien», debe NO decir que tus datos siguen como estaban, y ofrecer «Reintentar deshacer»).
 6. **Lo anterior queda guardado** 7 días en una carpeta interna de la app; no se muestra en pantalla todavía.
 
 Anota cualquier diferencia con captura y pégame el texto de los cuadros.

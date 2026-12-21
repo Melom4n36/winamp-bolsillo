@@ -18,7 +18,14 @@ import java.util.zip.ZipFile
  *    fuerte y única; lo demás queda por confirmar. La huella parcial es una PISTA, no una identidad.
  */
 
-class BackupException(val codigo: String, mensaje: String) : Exception(mensaje)
+/** En qué estado quedaron los datos de la persona tras un fallo. Nunca se debe afirmar más de lo que se sabe. */
+enum class EstadoDatos {
+    INTACTOS,     // el fallo ocurrió antes de tocar nada (validación, lectura)
+    REVERTIDOS,   // se alcanzó a cambiar algo, la reversión terminó y los ajustes se devolvieron
+    INCIERTOS,    // la reversión falló, o no se pudo confirmar: los datos pueden estar a medias
+}
+
+class BackupException(val codigo: String, mensaje: String, val estadoDatos: EstadoDatos = EstadoDatos.INTACTOS) : Exception(mensaje)
 
 // ---------------------------------------------------------------------------------------------- JSON mínimo
 
@@ -677,10 +684,11 @@ class RestoreEngine(
         try { return aplicarInterno(id, v, st) }
         catch (x: Exception) {
             val fallo = try { revertir(id); null } catch (y: Exception) { y }
+            val causa = x.message ?: x.javaClass.simpleName
             if (fallo != null) throw BackupException("reversion_fallida",
-                "La restauración falló (${x.message}) y NO se pudo deshacer por completo (${fallo.message}). Tus datos pueden estar a medias. " +
-                    "No restaures ni respaldes nada más: al volver a abrir la app se intentará deshacer de nuevo.")
-            throw if (x is BackupException) BackupException(x.codigo, "${x.message} (todo se devolvió a como estaba)") else BackupException("aplicar", "La restauración falló y se revirtió: ${x.message}")
+                "La restauración falló ($causa) y NO se pudo deshacer por completo (${fallo.message}).", EstadoDatos.INCIERTOS)
+            // Los mensajes no afirman nada sobre los datos: eso lo dice [EstadoDatos], que aquí es REVERTIDOS porque revertir() terminó sin error.
+            throw BackupException(if (x is BackupException) x.codigo else "aplicar", causa, EstadoDatos.REVERTIDOS)
         }
     }
 
@@ -936,51 +944,103 @@ object PendientesStore {
     }
 }
 
+// ---------------------------------------------------------------------------------------------- Mensajes de fallo
+
+enum class FaseRestauracion { ANTES_DE_APLICAR, APLICANDO }
+
+object FalloRestauracion {
+    /**
+     * Convierte cualquier fallo de restaurar en un [BackupException] con el estado de los datos más prudente que se pueda afirmar.
+     * [pendiente]: lo que devolvió `pendienteSinResolver()` DESPUÉS del fallo (null = el registro no muestra nada sin deshacer);
+     * [noSePudoComprobar]: ni siquiera se pudo consultar el registro. Cualquiera de los dos hace INCIERTOS los datos.
+     */
+    fun clasificar(x: Throwable, fase: FaseRestauracion, pendiente: String?, noSePudoComprobar: Boolean): BackupException {
+        val base = x as? BackupException
+        val causa = x.message ?: x.javaClass.simpleName
+        val estado = when {
+            pendiente != null || noSePudoComprobar -> EstadoDatos.INCIERTOS
+            base != null && base.estadoDatos != EstadoDatos.INTACTOS -> base.estadoDatos
+            fase == FaseRestauracion.APLICANDO -> EstadoDatos.INCIERTOS   // algo inesperado mientras se aplicaba: no se afirma nada
+            else -> EstadoDatos.INTACTOS
+        }
+        return BackupException(base?.codigo ?: "restaurar", causa, estado)
+    }
+
+    /** Título y texto para la persona. En INCIERTOS NUNCA dice que los datos siguen como estaban ni que se revirtieron. */
+    fun mensaje(x: Throwable): Pair<String, String> {
+        val e = x as? BackupException
+        val estado = e?.estadoDatos ?: EstadoDatos.INCIERTOS     // un fallo desconocido se trata con la mayor cautela
+        val causa = x.message ?: x.javaClass.simpleName
+        return when (estado) {
+            EstadoDatos.INTACTOS -> "No se restauró el respaldo" to
+                "No se cambió nada: tus datos siguen como estaban.\n\nMotivo: $causa"
+            EstadoDatos.REVERTIDOS -> "La restauración falló y se deshizo" to
+                "Se alcanzó a cambiar algo y se devolvió a como estaba (la reversión terminó sin errores).\n\nMotivo: $causa"
+            EstadoDatos.INCIERTOS -> "ATENCIÓN: no se puede confirmar que tus datos estén bien" to
+                "La restauración no terminó y NO se pudo confirmar que tus listas y ajustes se hayan recuperado; pueden estar a medias.\n\n" +
+                "Mientras no se resuelva, la app no restaurará ni respaldará nada más. Lo anterior sigue guardado dentro de la app. " +
+                "Toca «Reintentar deshacer»; si vuelve a fallar, mándame este texto.\n\nMotivo: $causa"
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------- Compuerta de escritura de la cola
 
 /**
  * Evita que algo escriba en `playlists/` mientras se intercambia esa carpeta, y que después de restaurar la cola
- * EN MEMORIA del reproductor (la vieja) pise la cola restaurada. Quien escribe pregunta aquí; si está congelada, NO escribe.
+ * EN MEMORIA del reproductor (la vieja) pise la cola restaurada. Quien escribe pregunta aquí; si está cerrada, NO escribe.
  *
- * - [congelar] toma el candado exclusivo (espera a los que ya estaban escribiendo) y deja la compuerta cerrada al terminar,
- *   hasta que la app recargue la cola restaurada y llame a [liberar].
- * - Seguro de último recurso: si nadie llama a [liberar], la compuerta se abre sola tras [maxMs] (por defecto 30 min).
- *   Es una válvula, no el camino normal.
- * Solo vale dentro de un mismo proceso (el servicio de reproducción y la pantalla comparten proceso en esta app).
+ * Estados: ABIERTA → [congelar] (restaurando, con candado exclusivo) → ESPERANDO_RECARGA (la restauración terminó, la
+ * compuerta SIGUE cerrada) → [completarRecarga] (la pantalla cargó la cola restaurada en el reproductor) → ABIERTA.
+ * No hay válvula por tiempo: abrirla sola dejaría que una cola vieja pisara la restaurada. Si la restauración falla, quien
+ * llama decide con [liberar] (restauración que no cambió nada) o deja cerrada (datos inciertos).
+ * Solo vale dentro de un mismo proceso (el servicio de reproducción y la pantalla comparten proceso en esta app). Si el
+ * proceso muere, el estado desaparece junto con la cola vieja en memoria.
  */
 object ColaGuard {
     private val lock = java.util.concurrent.locks.ReentrantReadWriteLock()
-    @Volatile private var hasta = 0L
+    @Volatile private var cerrada = false
+    @Volatile private var esperandoRecarga = false
     @Volatile var omitidas = 0
         private set
-    @Volatile var reloj: () -> Long = { System.currentTimeMillis() }
 
-    fun congelada(): Boolean {
-        val h = hasta
-        if (h == 0L) return false
-        if (reloj() > h) { hasta = 0L; return false }
-        return true
-    }
+    fun congelada(): Boolean = cerrada
+
+    /** true solo cuando la restauración YA terminó y falta cargar la cola restaurada en el reproductor. */
+    fun recargaPendiente(): Boolean = cerrada && esperandoRecarga
 
     /** Ejecuta [bloque] solo si la compuerta está abierta y no hay una restauración tomando el candado. Devuelve false si se omitió. */
     fun intentarEscribir(bloque: () -> Unit): Boolean {
-        if (congelada()) { omitidas++; return false }
+        if (cerrada) { omitidas++; return false }
         if (!lock.readLock().tryLock()) { omitidas++; return false }
         try {
-            if (congelada()) { omitidas++; return false }
+            if (cerrada) { omitidas++; return false }
             bloque()
             return true
         } finally { lock.readLock().unlock() }
     }
 
-    fun <T> congelar(maxMs: Long = 30 * 60_000L, bloque: () -> T): T {
-        hasta = reloj() + maxMs                 // primero se cierra la puerta: los escritores nuevos ya no entran
-        lock.writeLock().lock()                 // luego se espera a los que ya estaban dentro
-        try { return bloque() } finally { lock.writeLock().unlock() }
+    fun <T> congelar(bloque: () -> T): T {
+        cerrada = true; esperandoRecarga = false          // primero se cierra la puerta: los escritores nuevos ya no entran
+        lock.writeLock().lock()                           // luego se espera a los que ya estaban dentro
+        try { val r = bloque(); esperandoRecarga = true; return r } finally { lock.writeLock().unlock() }
     }
 
-    fun liberar() { hasta = 0L }
+    /**
+     * Para la pantalla (al terminar el diálogo, al CANCELAR el selector de carpeta, o al conectarse el controlador).
+     * Si hay una recarga pendiente llama a [recargar]; solo si devuelve true (la cola restaurada ya está en el reproductor)
+     * abre la compuerta. Si no hay controlador, si [recargar] falla o lanza, la compuerta sigue cerrada y se puede reintentar.
+     * No hace nada durante la restauración ni cuando no hay nada pendiente. Seguro de llamar varias veces y desde varios hilos.
+     */
+    @Synchronized fun completarRecarga(recargar: () -> Boolean): Boolean {
+        if (!recargaPendiente()) return false
+        val ok = try { recargar() } catch (_: Exception) { false }
+        if (ok) liberar()
+        return ok
+    }
+
+    fun liberar() { cerrada = false; esperandoRecarga = false }
 
     /** Solo para pruebas. */
-    fun reiniciar() { hasta = 0L; omitidas = 0; reloj = { System.currentTimeMillis() } }
+    fun reiniciar() { liberar(); omitidas = 0 }
 }

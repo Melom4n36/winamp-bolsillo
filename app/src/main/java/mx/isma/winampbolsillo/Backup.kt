@@ -172,13 +172,15 @@ object Backup {
     /**
      * Valida el respaldo ENTERO antes de tocar nada; si es válido lo aplica con diario y copia de lo anterior.
      * Mientras se aplica, la escritura de la cola y de las listas queda cerrada ([ColaGuard]) y SIGUE cerrada al terminar
-     * hasta que la pantalla recargue la cola restaurada y llame a [liberarCola]; así la cola vieja en memoria no pisa la restaurada.
+     * hasta que la pantalla cargue la cola restaurada en el reproductor ([ColaGuard.completarRecarga]); así la cola vieja en memoria no pisa la restaurada.
      * Lanza BackupException (mensaje en español, listo para mostrar) si el archivo está incompleto, dañado o es inseguro,
      * o si una restauración anterior sigue sin resolverse.
      */
     fun restore(context: Context, src: Uri): Result {
         if (!restaurando.compareAndSet(false, true)) throw BackupException("ocupado", "Ya hay una restauración en curso")
         val tmp = File(context.cacheDir, "respaldo_entrante.zip")
+        var fase = FaseRestauracion.ANTES_DE_APLICAR
+        var congelado = false
         try {
             exigirSinPendiente(context)
             if (context.cacheDir.usableSpace < 32L * 1024 * 1024) throw BackupException("espacio", "Casi no queda espacio libre en el celular")
@@ -186,24 +188,32 @@ object Backup {
             val v = BackupValidator.abrir(tmp).use { BackupValidator.validar(it) }
             val m = motor(context)
             val id = m.preparar(tmp, v)                  // usa el texto de ajustes ya validado, no vuelve a leer el zip
-            val r = try { ColaGuard.congelar { m.aplicar(id, v) } } catch (x: Throwable) { ColaGuard.liberar(); throw x }
-            // Que los skins incluidos se vuelvan a copiar en esta instalación (igual que antes)
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { remove("bundledSkinsVersion") }
+            fase = FaseRestauracion.APLICANDO
+            congelado = true
+            val r = ColaGuard.congelar { m.aplicar(id, v) }
+            // Que los skins incluidos se vuelvan a copiar en esta instalación (igual que antes). Si esto falla, lo restaurado ya está aplicado.
+            runCatching { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { remove("bundledSkinsVersion") } }
             return Result(r.archivos, r.ajustes, v.verificado, v.advertencias, v.ignoradas + v.ajustes.omitidas.map { "ajuste $it" } + v.ajustes.rechazadas.map { "ajuste rechazado: $it" }, r.previo)
+        } catch (x: Throwable) {
+            // El estado de los datos se decide con lo que dice el REGISTRO tras el fallo, no con lo que supone el mensaje del error.
+            var pendiente: String? = null; var noComprobable = false
+            try { pendiente = motor(context).pendienteSinResolver() } catch (_: Exception) { noComprobable = true }
+            val e = FalloRestauracion.clasificar(x, fase, pendiente, noComprobable)
+            // Datos inciertos: la compuerta de la cola SIGUE cerrada (no se escribe sobre carpetas que pueden estar a medias).
+            // En los demás casos nada quedó pendiente de recargar y se abre.
+            if (congelado && e.estadoDatos != EstadoDatos.INCIERTOS) ColaGuard.liberar()
+            throw e
         } finally { tmp.delete(); restaurando.set(false) }
     }
-
-    /** La pantalla llama a esto cuando ya cargó en el reproductor la cola restaurada (o decidió no hacerlo). */
-    fun liberarCola() = ColaGuard.liberar()
 
     /**
      * Al abrir la app: si una restauración quedó a medias, la revierte. NUNCA lanza. El resultado trae [fallida] si algo
      * no se pudo deshacer: la pantalla debe mostrarlo de forma bloqueante y no presentar nada como restaurado.
      */
     fun recuperar(context: Context): RestoreEngine.Recuperacion =
-        try { motor(context).recuperar() } catch (x: Exception) {
+        (try { motor(context).recuperar() } catch (x: Exception) {
             RestoreEngine.Recuperacion(true, false, "No se pudo comprobar si había una restauración interrumpida (${x.message}).", fallida = true)
-        }
+        }).also { if (!it.fallida && !ColaGuard.recargaPendiente()) ColaGuard.liberar() }   // reversión lograda tras un fallo inseguro: se vuelve a escribir. No se abre si hay una recarga de cola pendiente
 
     // ---------------------------------------------------------------- Reconectar música
 

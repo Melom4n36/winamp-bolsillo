@@ -590,13 +590,110 @@ class BackupCoreTest {
         t.join(); assertEquals(listOf("escritura_termina", "restauracion_empieza"), orden.toList())
     }
 
-    @Test fun si_la_restauracion_falla_la_compuerta_sigue_cerrada_hasta_liberar_y_hay_valvula_de_seguridad() {
-        var ahora = 1000L; ColaGuard.reloj = { ahora }
-        try { ColaGuard.congelar(maxMs = 5000) { throw BackupException("x", "falló") } } catch (_: BackupException) { }
-        assertTrue(ColaGuard.congelada())                            // quien llama decide liberar (Backup.restore lo hace en el fallo)
+    @Test fun si_la_restauracion_falla_la_compuerta_sigue_cerrada_sin_recarga_pendiente_hasta_liberar() {
+        try { ColaGuard.congelar { throw BackupException("x", "falló") } } catch (_: BackupException) { }
+        assertTrue(ColaGuard.congelada()); assertFalse(ColaGuard.recargaPendiente())     // no hay cola restaurada que cargar
         assertFalse(ColaGuard.intentarEscribir { })
-        ahora += 6000                                                // válvula: nadie liberó
-        assertFalse(ColaGuard.congelada()); assertTrue(ColaGuard.intentarEscribir { })
+        ColaGuard.liberar()                                       // quien llama decide: la restauración no cambió nada
+        assertTrue(ColaGuard.intentarEscribir { })
+    }
+
+    // ---- Recorrido: «Sí, elegir carpeta» → la persona CANCELA el selector (o la pantalla se recrea) → la cola restaurada gana
+    private class Reproductor(var cola: String)          // la cola EN MEMORIA del reproductor/servicio
+    private fun servicioGuardaSuCola(r: Reproductor, f: File): Boolean = ColaGuard.intentarEscribir { AtomicFiles.write(f, """{"uris":["${r.cola}"]}""") }
+
+    private fun restauradoYEsperando(): Triple<File, Reproductor, File> {
+        val base = montarInstalacion(); val (cola, z) = conCola(base)
+        val player = Reproductor("cola-vieja")
+        ColaGuard.congelar { restaurar(base, FakePrefs(prefsOriginales), z) }
+        return Triple(cola, player, base)
+    }
+
+    @Test fun cancelar_el_selector_recarga_la_cola_restaurada_y_solo_entonces_abre_la_compuerta() {
+        val (cola, player, _) = restauradoYEsperando()
+        assertTrue(ColaGuard.recargaPendiente())
+        assertFalse(servicioGuardaSuCola(player, cola)); assertTrue(cola.readText().contains("RESTAURADA"))        // antes de recargar: bloqueado
+        // la persona cancela el selector: la pantalla hace lo mismo que «Ahora no»
+        assertTrue(ColaGuard.completarRecarga { player.cola = Regex("\"([^\"]+)\"\\]").find(cola.readText())!!.groupValues[1]; true })
+        assertEquals("RESTAURADA", player.cola)
+        assertTrue(servicioGuardaSuCola(player, cola))                                                              // ya puede guardar...
+        assertTrue("...y lo que guarda es la cola restaurada, no la vieja", cola.readText().contains("RESTAURADA") && !cola.readText().contains("cola-vieja"))
+    }
+
+    @Test fun si_no_hay_controlador_al_cancelar_la_compuerta_sigue_cerrada_y_la_recarga_se_completa_al_conectar() {
+        val (cola, player, _) = restauradoYEsperando()
+        assertFalse(ColaGuard.completarRecarga { false })                                  // cancelar el selector con el controlador aún sin conectar
+        assertTrue(ColaGuard.recargaPendiente()); assertFalse(servicioGuardaSuCola(player, cola)); assertTrue(cola.readText().contains("RESTAURADA"))
+        assertFalse(ColaGuard.completarRecarga { throw IllegalStateException("el reproductor rechazó la cola") })       // un fallo tampoco abre
+        assertFalse(servicioGuardaSuCola(player, cola))
+        assertTrue(ColaGuard.completarRecarga { player.cola = "RESTAURADA"; true })        // se conecta el controlador (pantalla recreada)
+        assertTrue(servicioGuardaSuCola(player, cola)); assertFalse(cola.readText().contains("cola-vieja"))
+    }
+
+    @Test fun la_recarga_no_corre_durante_la_restauracion_ni_sin_restauracion_ni_dos_veces() {
+        var llamadas = 0
+        assertFalse(ColaGuard.completarRecarga { llamadas++; true })                       // nada pendiente
+        ColaGuard.congelar { assertFalse(ColaGuard.completarRecarga { llamadas++; true }) }   // restauración todavía en curso (p. ej. conexión del controlador a mitad)
+        assertEquals(0, llamadas)
+        assertTrue(ColaGuard.completarRecarga { llamadas++; true }); assertFalse(ColaGuard.completarRecarga { llamadas++; true })
+        assertEquals(1, llamadas)                                                           // idempotente
+    }
+
+    @Test fun dos_hilos_que_completan_la_recarga_a_la_vez_la_hacen_una_sola_vez() {
+        ColaGuard.congelar { }
+        val n = java.util.concurrent.atomic.AtomicInteger(0); val inicio = java.util.concurrent.CountDownLatch(1)
+        val hilos = (1..4).map { Thread { inicio.await(); ColaGuard.completarRecarga { n.incrementAndGet(); Thread.sleep(20); true } }.also { it.start() } }
+        inicio.countDown(); hilos.forEach { it.join() }
+        assertEquals(1, n.get()); assertFalse(ColaGuard.congelada())
+    }
+
+    @Test fun cancelar_un_selector_de_reconexion_normal_sin_restauracion_pendiente_no_toca_la_compuerta() {
+        assertFalse(ColaGuard.completarRecarga { true }); assertFalse(ColaGuard.congelada())
+    }
+
+    // ================= Mensajes de fallo: nunca afirmar más de lo que se sabe
+    @Test fun el_mensaje_de_fallo_distingue_intactos_revertidos_e_inciertos() {
+        val (ti, mi) = FalloRestauracion.mensaje(BackupException("dañado", "zip incompleto", EstadoDatos.INTACTOS))
+        assertTrue(mi.contains("siguen como estaban")); assertFalse(ti.contains("ATENCIÓN"))
+        val (_, mr) = FalloRestauracion.mensaje(BackupException("aplicar", "x", EstadoDatos.REVERTIDOS))
+        assertTrue(mr.contains("se devolvió a como estaba")); assertFalse(mr.contains("siguen como estaban"))
+        for (e in listOf<Throwable>(BackupException("reversion_fallida", "x", EstadoDatos.INCIERTOS), java.io.IOException("raro"), IllegalStateException())) {
+            val (t, m) = FalloRestauracion.mensaje(e)
+            assertTrue(t.contains("ATENCIÓN")); assertTrue(m.contains("NO se pudo confirmar"))
+            assertFalse("no debe prometer nada: $m", m.contains("siguen como estaban") || m.contains("se devolvió") || m.contains("se revirtió"))
+        }
+    }
+
+    @Test fun clasificar_es_prudente_ante_pendientes_o_registro_ilegible() {
+        val v = BackupException("dañado", "x")
+        assertEquals(EstadoDatos.INTACTOS, FalloRestauracion.clasificar(v, FaseRestauracion.ANTES_DE_APLICAR, null, false).estadoDatos)
+        assertEquals(EstadoDatos.INTACTOS, FalloRestauracion.clasificar(java.io.IOException("lectura"), FaseRestauracion.ANTES_DE_APLICAR, null, false).estadoDatos)
+        assertEquals(EstadoDatos.REVERTIDOS, FalloRestauracion.clasificar(BackupException("a", "x", EstadoDatos.REVERTIDOS), FaseRestauracion.APLICANDO, null, false).estadoDatos)
+        // el registro dice que algo quedó sin deshacer: aunque el error original pareciera inocuo, los datos son INCIERTOS
+        assertEquals(EstadoDatos.INCIERTOS, FalloRestauracion.clasificar(v, FaseRestauracion.ANTES_DE_APLICAR, "pendiente", false).estadoDatos)
+        assertEquals(EstadoDatos.INCIERTOS, FalloRestauracion.clasificar(BackupException("a", "x", EstadoDatos.REVERTIDOS), FaseRestauracion.APLICANDO, null, true).estadoDatos)
+        assertEquals(EstadoDatos.INCIERTOS, FalloRestauracion.clasificar(IllegalStateException("?"), FaseRestauracion.APLICANDO, null, false).estadoDatos)
+    }
+
+    @Test fun el_motor_reporta_el_estado_real_de_los_datos_en_cada_fallo() {
+        // 1) validación: intactos
+        val base = montarInstalacion(); val prefs = FakePrefs(prefsOriginales)
+        val corto = File(tmp(), "c.zip").also { it.writeText("no es zip") }
+        val e1 = try { validar(corto); null } catch (x: BackupException) { x }
+        assertEquals(EstadoDatos.INTACTOS, e1!!.estadoDatos)
+        // 2) falla al aplicar y la reversión termina: revertidos
+        val e2 = try { restaurar(base, FakePrefs(prefsOriginales, fallar = true), respaldoNuevo()); null } catch (x: BackupException) { x }
+        assertEquals(EstadoDatos.REVERTIDOS, e2!!.estadoDatos)
+        // 3) falla al aplicar y la reversión también falla: inciertos (y el registro lo confirma)
+        val z = respaldoNuevo(); val v = validar(z)
+        val eng = nuevoMotor(base, FakePrefs(prefsOriginales, fallar = true), { if (it.startsWith("revertida:")) throw java.io.IOException("x") })
+        val e3 = try { eng.aplicar(eng.preparar(z, v), v); null } catch (x: BackupException) { x }
+        assertEquals(EstadoDatos.INCIERTOS, e3!!.estadoDatos)
+        assertNotNull(nuevoMotor(base, prefs).pendienteSinResolver())
+        // 4) intentar restaurar encima mientras sigue sin resolverse: el error es de «antes de aplicar», pero el registro lo vuelve INCIERTO
+        val e4 = try { nuevoMotor(base, prefs).preparar(z, v); null } catch (x: BackupException) { x }
+        val c4 = FalloRestauracion.clasificar(e4!!, FaseRestauracion.ANTES_DE_APLICAR, nuevoMotor(base, prefs).pendienteSinResolver(), false)
+        assertEquals(EstadoDatos.INCIERTOS, c4.estadoDatos)
     }
 
     // ================= Punto 4: un fallo de recuperación es visible y bloquea

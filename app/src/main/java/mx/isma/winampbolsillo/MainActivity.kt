@@ -510,6 +510,7 @@ class MainActivity : ComponentActivity() {
             c.addListener(playerListener)
             updateTitle(); updatePlayState()
             if (pendingQueue == null && c.mediaItemCount == 0) restoreQueue(c)
+            finishQueueReload()   // si una restauración dejó la cola esperando (cancelaron el selector o se recreó la pantalla), se completa aquí
             // El servicio ya restauró la cola en su posición: no es un "stop", es una pausa.
             // Sin esto, Play reiniciaba la canción desde 0 (fallo #20 del build 42).
             if (c.mediaItemCount > 0 && c.currentPosition > 0) stopped = false
@@ -697,6 +698,42 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------- Respaldo y restauración ----------
+    /** Dice SOLO lo que se sabe de los datos (ver [FalloRestauracion]): intactos, revertidos o inciertos. */
+    private fun showRestoreFailure(x: Throwable) {
+        val (titulo, texto) = FalloRestauracion.mensaje(x)
+        val estado = (x as? BackupException)?.estadoDatos
+        val b = android.app.AlertDialog.Builder(this).setTitle(titulo).setMessage(texto)
+        if (estado == EstadoDatos.INTACTOS || estado == EstadoDatos.REVERTIDOS) b.setPositiveButton("Entendido", null)
+        else {                                   // INCIERTOS (o un error desconocido, que se trata igual)
+            b.setCancelable(false)
+            b.setPositiveButton("Reintentar deshacer") { _, _ ->
+                Thread {
+                    val r = Backup.recuperar(this)
+                    runOnUiThread {
+                        if (r.fallida || r.huboInterrupcion) showRecovery(r)
+                        else android.app.AlertDialog.Builder(this).setTitle("Sin restauraciones pendientes en el registro")
+                            .setMessage("El registro no muestra nada por deshacer, pero eso no prueba que todo esté bien: revisa tus listas y ajustes antes de seguir.")
+                            .setPositiveButton("Entendido", null).show()
+                    }
+                }.start()
+            }
+            b.setNegativeButton("Cerrar", null)
+        }
+        b.show()
+    }
+
+    /**
+     * Carga en el reproductor la cola que quedó en disco tras restaurar y, SOLO si lo logró, abre la compuerta de escritura.
+     * Si no hay controlador todavía (o falla), la compuerta sigue cerrada y se reintenta al conectar el controlador.
+     * Si la cola restaurada está vacía, se vacía también la del reproductor: la vieja no debe sobrevivir en memoria.
+     */
+    private fun finishQueueReload(): Boolean = ColaGuard.completarRecarga {
+        val c = controller ?: return@completarRecarga false
+        val l = QueueStore.load(this)
+        if (l == null || l.uris.isEmpty()) c.clearMediaItems() else restoreQueue(c)
+        true
+    }
+
     /**
      * Resultado de comprobar al arrancar si una restauración quedó a medias. Un fallo NO es un aviso informativo: es un
      * diálogo que no se cierra tocando fuera, con «Reintentar», y mientras siga sin resolverse la app rechaza restaurar y respaldar.
@@ -743,21 +780,21 @@ class MainActivity : ComponentActivity() {
                             "(por ejemplo \"Download\" o \"Music\"). Kosmofonic buscará cada canción por su nombre " +
                             "y te pedirá confirmar las que no pueda identificar con seguridad.")
                         .setPositiveButton("Elegir carpeta") { _, _ -> reconnectMusic.launch(null) }
-                        .setNegativeButton("Ahora no") { _, _ -> controller?.let { restoreQueue(it) }; Backup.liberarCola(); recreate() }
+                        .setNegativeButton("Ahora no") { _, _ -> finishQueueReload(); recreate() }
                         .setCancelable(false)
                         .show()
-                }.onFailure {
-                    android.app.AlertDialog.Builder(this)
-                        .setTitle("No se restauró el respaldo")
-                        .setMessage("Tus datos actuales siguen como estaban (si algo se alcanzó a cambiar, se revirtió).\n\nMotivo: ${it.message}")
-                        .setPositiveButton("Entendido", null).show()
-                }
+                }.onFailure { showRestoreFailure(it) }
             }
         }.start()
     }
 
     private val reconnectMusic = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree == null) return@registerForActivityResult
+        if (tree == null) {
+            // Cancelar el selector tras restaurar equivale a «Ahora no»: se carga la cola restaurada (nunca queda la vieja
+            // en memoria) y recién entonces se abre la compuerta. Fuera de ese caso (reconexión desde el menú) no pasa nada.
+            if (ColaGuard.recargaPendiente()) { finishQueueReload(); recreate() }
+            return@registerForActivityResult
+        }
         keepPermission(tree)
         toast("Buscando tus canciones…")
         Thread {
@@ -771,8 +808,7 @@ class MainActivity : ComponentActivity() {
                 FailedTracks.clear(this)
                 TrackInfo.forgetUnreadable()
                 // La lista reparada se carga directo en el reproductor; el servicio la guarda solo.
-                controller?.let { restoreQueue(it) }
-                Backup.liberarCola()    // la cola restaurada ya está en el reproductor: desde aquí el servicio vuelve a guardar
+                if (!finishQueueReload()) controller?.let { restoreQueue(it) }   // tras una restauración: recarga y abre la compuerta; si no, como siempre
                 plPanel.refresh()
                 // Lo que no se pudo identificar con seguridad NO se cambió: se ofrece confirmarlo
                 BackupUi.confirmarPendientes(this) { controller?.let { restoreQueue(it) }; plPanel.refresh() }
