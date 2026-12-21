@@ -697,6 +697,7 @@ function Paso-Lint($ctx) {
             $head = (Git-Seguro @('-C', $Raiz, 'rev-parse', 'HEAD')).Salida.Trim()
             $m = [ordered]@{ referencia = [string]$Lock.referencia_compilacion_54.commit; creada_sobre = $head; problemas_registrados = $v.Total; sha256 = $h; creada = (Get-Date).ToString('o') }
             [IO.File]::WriteAllText($meta, ($m | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+            Anotar 'Línea base de lint' 'ejecutada' "$($v.Total) problemas registrados, todos anteriores a la compilación 54 según git diff"
             Aviso "Se crearon app\lint-baseline.xml y app\lint-baseline.meta.json ($($v.Total) problemas ya existentes en la 54, verificados contra el diff). Haz commit de AMBOS."
             $creada = $true
         }

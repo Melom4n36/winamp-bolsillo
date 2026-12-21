@@ -18,6 +18,7 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.view.ViewTreeObserver
+import androidx.core.content.edit
 import java.io.File
 import java.util.TreeMap
 import java.util.zip.ZipFile
@@ -48,7 +49,8 @@ object Diagnostics {
 
     @Volatile @JvmField var on = false
 
-    private var app: Context? = null
+    // Application (no un Context cualquiera): vive tanto como el proceso, por lo que guardarlo en un campo estático no retiene pantallas.
+    private var app: Application? = null
     private val lock = Any()
 
     // ---------- Sesión (del proceso) ----------
@@ -59,12 +61,12 @@ object Diagnostics {
 
     fun init(context: Context) {
         val c = context.applicationContext
-        app = c
-        processStartElapsed = if (Build.VERSION.SDK_INT >= 24) Process.getStartElapsedRealtime() else SystemClock.elapsedRealtime()
+        app = c as? Application
+        processStartElapsed = Process.getStartElapsedRealtime()   // minSdk 26: siempre disponible (API 24+)
         appCreateElapsed = SystemClock.elapsedRealtime()
         sessionStartElapsed = appCreateElapsed
         sessionStartWall = System.currentTimeMillis()
-        (c as? Application)?.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+        app?.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
             override fun onActivityStarted(a: Activity) { startedActivities++ }
             override fun onActivityResumed(a: Activity) {}
@@ -79,9 +81,9 @@ object Diagnostics {
 
     fun setEnabled(context: Context, enabled: Boolean) {
         val c = context.applicationContext
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF_ENABLED, enabled).apply()
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(PREF_ENABLED, enabled) }
         if (enabled) {
-            app = app ?: c
+            app = app ?: (c as? Application)
             resetFrameClock()
             on = true
             ensureBlock()
@@ -127,7 +129,7 @@ object Diagnostics {
             blockQuality = q
             blockProcesses = p.getInt(K_PROCS, 0) + 1
             blockOpenedBy = "continuado"
-            p.edit().putInt(K_PROCS, blockProcesses).apply()
+            p.edit { putInt(K_PROCS, blockProcesses) }
         }
         val l = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
             if (on && key == "quality") {
@@ -155,7 +157,12 @@ object Diagnostics {
         blockProcesses = 1
         blockStartElapsed = SystemClock.elapsedRealtime()
         blockOpenedBy = reason
-        p.edit().putLong(K_ID, blockId).putString(K_LABEL, label).putString(K_QUALITY, blockQuality).putInt(K_PROCS, 1).apply()
+        p.edit {
+            putLong(K_ID, blockId)
+            putString(K_LABEL, label)
+            putString(K_QUALITY, blockQuality)
+            putInt(K_PROCS, 1)
+        }
     }
 
     /** Prefijo para el nombre del archivo exportado: etiqueta y calidad del bloque actual. */
@@ -511,7 +518,7 @@ object Diagnostics {
 
     private fun memory(): Map<String, Any?> {
         val mi = Debug.MemoryInfo(); Debug.getMemoryInfo(mi)
-        val st: Map<String, String> = if (Build.VERSION.SDK_INT >= 23) mi.memoryStats else emptyMap()
+        val st: Map<String, String> = mi.memoryStats   // minSdk 26: siempre disponible (API 23+)
         fun kb(k: String) = st[k]?.toLongOrNull()
         val rt = Runtime.getRuntime()
         return linkedMapOf(

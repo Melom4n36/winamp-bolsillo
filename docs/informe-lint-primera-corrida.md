@@ -1,0 +1,30 @@
+# Primera compilación local: lint y las 8 incidencias nuevas
+
+Registro de la corrida del 20-dic-2026 en tu laptop (JDK 21, Gradle 8.13, NDK 29.0.14206865). Rama `linea-base-1.0`.
+
+## Qué pasó (evidencia: tu registro de PowerShell)
+
+| Paso | Resultado |
+|---|---|
+| Recursos | 9,795 presets, 67 texturas, 552 de Mi Winamp; huella del índice idéntica a la fijada |
+| Pruebas JVM (`testExperimentalUnitTest`, `--rerun`) | **45 ejecutadas en 6 clases**, sin fallos ni omitidas: BeatBoost 4, DiagMath 17, LibraryIndex 7, QueueSignature 3, ReplayGain 7, Tombstone 7 |
+| Lint (`lintExperimental`) | 10 errores y 92 advertencias en total. El script creó la línea base, la **cruzó con `git diff aa8e12b`** y la **rechazó**: 8 incidencias estaban en código posterior a la compilación 54. No quedó ninguna línea base (se borró) |
+
+El resto de lo que lint encontró (entre ello el error `ResourceType` en `PlaybackService.kt:105`, 10 errores y 92 advertencias en total) está en archivos que no cambié, así que el script lo trata como **anterior a la 54**. No es nuevo ni lo toqué (restricción: motor de audio intacto); sí queda registrado como deuda en la línea base.
+
+## Las 8 incidencias y su tratamiento
+
+| Regla | Dónde | Tratamiento |
+|---|---|---|
+| ObsoleteSdkInt ×2 | `Diagnostics.kt`: `SDK_INT >= 24` (hora de inicio del proceso) y `>= 23` (`memoryStats`) | **Corregido**: con `minSdk = 26` ambas condiciones son siempre ciertas; se quitó la rama muerta |
+| StaticFieldLeak ×2 | `Diagnostics.kt`: campo estático `app: Context?` | **Corregido**: ahora es `Application?` (vive tanto como el proceso). Lint ya no debería marcarlo; **no lo pude comprobar aquí** |
+| UseKtx ×3 | `Diagnostics.kt`: tres `edit().put…().apply()` | **Corregido**: `edit { … }` de `androidx.core` (ya es dependencia: `core-ktx 1.15.0`). Mismo comportamiento (`apply`) |
+| SetTextI18n ×1 | `DiagnosticsActivity.kt`: `"Medición activa.\n" + resumen` | **Corregido** con recursos de cadena (`res/values/strings.xml`, `getString(id, resumen)`), no con supresión |
+
+Ninguna se ocultó con `@SuppressLint`, `lint.xml` ni baseline.
+
+## Qué se ejecutó aquí y qué no
+
+Ejecutado: `DiagMathTest` 17/17; comprobación de tipos de los archivos tocados contra `android.jar` API 36 (sin errores); `verificar_pruebas.py` con las 6 clases reales y mínimos nuevos en `recursos.lock.json`.
+
+**No ejecutado aquí:** lint real, Gradle, la ruta de aceptación de la línea base (hasta ahora solo se ejecutó la de **rechazo**, que funcionó). La siguiente corrida de `tools\compilar.cmd` lo demuestra: si lint no reporta nada nuevo en código posterior a la 54, el script crea `app\lint-baseline.xml` y `app\lint-baseline.meta.json`; si reporta algo, vuelve a detenerse y lo lista.

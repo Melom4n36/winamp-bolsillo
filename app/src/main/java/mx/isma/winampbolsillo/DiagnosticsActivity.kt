@@ -82,7 +82,7 @@ class DiagnosticsActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); refreshStatus() }
 
     private fun refreshStatus() {
-        status.text = if (Diagnostics.on) "Medición activa.\n" + Diagnostics.blockSummary() else "Medición apagada."
+        status.text = if (Diagnostics.on) getString(R.string.diag_medicion_activa, Diagnostics.blockSummary()) else getString(R.string.diag_medicion_apagada)
     }
 
     private fun stamp() = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.US).format(Date())

@@ -30,10 +30,14 @@
     "nota": "Estado de la compilación 54. La línea base de lint solo puede contener problemas que YA existían en este commit."
   },
   "pruebas_esperadas": {
-    "nota": "Pruebas JVM que DEBEN ejecutarse (clase → mínimo de pruebas). Si falta alguna o corre menos, la compilación no se considera verificada.",
+    "nota": "Mínimos medidos en la primera corrida local (20-dic-2026): 45 pruebas en 6 clases.",
     "base": {
       "mx.isma.winampbolsillo.DiagMathTest": 17,
-      "mx.isma.winampbolsillo.QueueSignatureTest": 3
+      "mx.isma.winampbolsillo.QueueSignatureTest": 3,
+      "mx.isma.winampbolsillo.BeatBoostTest": 4,
+      "mx.isma.winampbolsillo.LibraryIndexTest": 7,
+      "mx.isma.winampbolsillo.ReplayGainTest": 7,
+      "mx.isma.winampbolsillo.TombstoneTest": 7
     },
     "robolectric": {
       "mx.isma.winampbolsillo.DiagnosticsRobolectricTest": 2
