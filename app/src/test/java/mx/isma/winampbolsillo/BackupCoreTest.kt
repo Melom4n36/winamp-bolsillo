@@ -754,4 +754,138 @@ class BackupCoreTest {
         val r = nuevoMotor(base, prefs).recuperar()
         assertTrue(r.fallida); assertFalse(r.revertida)
     }
+
+    // ================================================================= Conteo e informe de la restauración (seguimiento EXP 56)
+
+    /** ajustes.json como lo escribía la exportación v1 (sin filtrar nada): {app, version:1, prefs:{clave:{t,v}}}. */
+    private fun ajustesV1Crudo(prefs: Map<String, Map<String, Any?>>) =
+        MiniJson.write(mapOf("app" to "Kosmofonic", "version" to 1, "prefs" to prefs), indent = true)
+    private fun b(v: Boolean) = mapOf("t" to "b", "v" to v)
+    private fun s(v: String) = mapOf("t" to "s", "v" to v)
+
+    /** 15 claves conocidas + [otras] genéricas + las [locales] indicadas = total de claves del respaldo. */
+    private fun clavesV1(locales: List<String>, total: Int): Map<String, Map<String, Any?>> {
+        val m = LinkedHashMap<String, Map<String, Any?>>()
+        for ((k, t) in SettingsCodec.TIPOS) m[k] = when (t) { "b" -> b(true); "f" -> mapOf("t" to "f", "v" to 8.0); "s" -> s("x"); else -> mapOf("t" to "set", "v" to listOf("a")) }
+        for (k in locales) m[k] = s("SECRETO-$k")
+        var i = 0
+        while (m.size < total) { m["extra$i"] = mapOf("t" to "i", "v" to i); i++ }
+        return m
+    }
+    private fun archivos140(): Map<String, ByteArray> {
+        val m = LinkedHashMap<String, ByteArray>()
+        for (i in 0 until 100) m["playlists/l$i.json"] = listaV1("u$i")
+        for (i in 0 until 30) m["skins/s$i.wsz"] = blob(40, i)
+        for (i in 0 until 10) m["textures/t$i.png"] = blob(30, i)
+        return m
+    }
+    private fun zipV1(prefs: Map<String, Map<String, Any?>>, extra: List<Pair<String, ByteArray>> = emptyList()) =
+        zip(archivos140(), manifiesto = false, ajustesTxt = ajustesV1Crudo(prefs), extra = extra)
+
+    private fun informeDe(f: File, base: File = tmp()): Pair<InformeRestauracion, RestoreEngine.Resumen> {
+        val v = validar(f)
+        val prefs = FakePrefs(mutableMapOf())
+        val eng = nuevoMotor(base, prefs)
+        val id = eng.preparar(f, v, ajustesTxtDe(f))
+        val r = eng.aplicar(id, v)
+        return InformeRestauracion.de(v, r.archivos, r.ajustes) to r
+    }
+
+    @Test fun v1_de_37_claves_con_las_4_locales_da_33_ajustes_y_4_omitidos() {
+        val (inf, r) = informeDe(zipV1(clavesV1(listOf("bundledSkinsVersion", "failedTracks", "crashSeen", "exitSeen"), 37)))
+        assertEquals(33, r.ajustes); assertEquals(140, r.archivos)
+        assertEquals(37, inf.ajustesEnRespaldo); assertEquals(33, inf.ajustesAplicados)
+        assertEquals(4, inf.total); assertEquals(4, inf.cuantos(TipoOmision.AJUSTE_LOCAL))
+    }
+
+    /** La combinación que reproduce EXACTAMENTE lo que mostró la pantalla en EXP 56: 34 ajustes, 140 archivos, 9 ignorados. */
+    @Test fun una_combinacion_posible_da_exactamente_34_ajustes_140_archivos_y_9_ignorados() {
+        val locales = listOf("bundledSkinsVersion", "crashSeen", "diagEnabled")   // 3 de las claves locales presentes en el zip (no 4)
+        val extra = (1..6).map { "otra/archivo$it.bin" to ByteArray(3) }          // 6 entradas fuera de las carpetas de la app
+        val (inf, r) = informeDe(zipV1(clavesV1(locales, 37), extra))
+        assertEquals(34, r.ajustes); assertEquals(140, r.archivos)
+        assertEquals(9, inf.total)
+        assertEquals(3, inf.cuantos(TipoOmision.AJUSTE_LOCAL)); assertEquals(0, inf.cuantos(TipoOmision.AJUSTE_RECHAZADO)); assertEquals(6, inf.cuantos(TipoOmision.ARCHIVO))
+        // El resumen ya no mezcla las categorías en un solo «9».
+        val t = inf.resumen()
+        assertTrue(t, t.contains("34 de 37 ajustes") && t.contains("140 archivos"))
+        assertTrue(t, t.contains("3 ajustes propios") && t.contains("6 archivos del respaldo fuera"))
+        assertFalse(t, t.contains("rechazados"))
+    }
+
+    @Test fun un_ajuste_rechazado_y_uno_local_suman_aparte_y_cuadran_con_el_total() {
+        val p = clavesV1(listOf("diagX"), 37).toMutableMap()
+        p["quality"] = b(true)                         // tipo equivocado (se espera «s»)
+        p["clave con espacios"] = s("v")                // nombre no válido
+        val (inf, r) = informeDe(zipV1(p))
+        assertEquals(1, inf.cuantos(TipoOmision.AJUSTE_LOCAL)); assertEquals(2, inf.cuantos(TipoOmision.AJUSTE_RECHAZADO))
+        assertEquals(inf.ajustesEnRespaldo, inf.ajustesAplicados + inf.cuantos(TipoOmision.AJUSTE_LOCAL) + inf.cuantos(TipoOmision.AJUSTE_RECHAZADO))
+        assertEquals(r.ajustes, inf.ajustesAplicados)
+        val d = inf.detalle()
+        assertTrue(d, d.contains("quality — se esperaba") && d.contains("clave con espacios — nombre no válido") && d.contains("diagX — ajuste del diagnóstico"))
+    }
+
+    @Test fun cada_entrada_del_zip_cae_en_una_sola_cuenta_en_v1_y_en_v3() {
+        val extra = listOf("skins/sub/a.png" to ByteArray(2), "suelto.txt" to ByteArray(2), "raro/b.bin" to ByteArray(2))
+        for (conManifiesto in listOf(false, true)) {
+            val f = zip(archivos140(), manifiesto = conManifiesto, ajustesTxt = ajustesV1Crudo(clavesV1(emptyList(), 20)), extra = if (conManifiesto) emptyList() else extra)
+            val v = validar(f); val inf = InformeRestauracion.de(v, v.entradas.size, v.ajustes.valores.size)
+            val entradasReales = java.util.zip.ZipFile(f).use { z -> z.entries().toList().count { !it.isDirectory } }
+            assertEquals("manifiesto=$conManifiesto", entradasReales, inf.entradasEnZip)
+            assertEquals(inf.entradasEnZip, inf.archivosRestaurados + inf.cuantos(TipoOmision.ARCHIVO) + 1 + (if (conManifiesto) 1 else 0))
+        }
+    }
+
+    @Test fun el_detalle_nunca_muestra_valores_de_ajustes_ni_contenido() {
+        val p = clavesV1(listOf("diagSecreto", "failedTracks"), 20).toMutableMap()
+        p["quality"] = mapOf("t" to "b", "v" to true)
+        p["shuffle"] = s("VALOR-PRIVADO-9981")
+        val (inf, _) = informeDe(zipV1(p, listOf("otra/foto-privada.jpg" to "CONTENIDO-SECRETO".toByteArray())))
+        val todo = inf.resumen() + inf.detalle()
+        assertFalse(todo, todo.contains("SECRETO-diagSecreto") || todo.contains("VALOR-PRIVADO") || todo.contains("CONTENIDO-SECRETO"))
+        assertTrue(todo, todo.contains("otra/foto-privada.jpg") && todo.contains("shuffle"))     // sí el nombre y el motivo
+    }
+
+    @Test fun nombres_hostiles_se_limpian_y_se_acotan_en_el_detalle() {
+        val largo = "x".repeat(300)
+        val p = clavesV1(emptyList(), 20).toMutableMap()
+        p["mala\nclave"] = s("v")                       // salto de línea dentro del nombre
+        val (inf, _) = informeDe(zipV1(p, listOf("raro/$largo.bin" to ByteArray(1))))
+        val d = inf.detalle()
+        assertFalse(d, d.contains("mala\nclave"))        // el salto de línea no llega al diálogo
+        assertTrue(d, d.lines().all { it.length < 260 })
+        assertTrue(d, d.contains("…"))
+    }
+
+    @Test fun con_muchos_omitidos_el_detalle_se_acota_pero_la_cuenta_sigue_exacta() {
+        val extra = (1..200).map { "otra/f$it.bin" to ByteArray(1) }
+        val (inf, _) = informeDe(zipV1(clavesV1(emptyList(), 20), extra))
+        assertEquals(200, inf.total)
+        assertTrue(inf.resumen().contains("200 archivos del respaldo fuera"))
+        val d = inf.detalle()
+        assertEquals(InformeRestauracion.MAX_DETALLE, d.lines().count { it.startsWith("• ") })
+        assertTrue(d, d.contains("y ${200 - InformeRestauracion.MAX_DETALLE} más"))
+    }
+
+    @Test fun sin_omitidos_el_resumen_no_inventa_advertencias() {
+        val (inf, _) = informeDe(zipV1(clavesV1(emptyList(), 20)))
+        assertEquals(0, inf.total)
+        assertFalse(inf.resumen().contains("No se restauraron")); assertEquals("No se omitió nada.", inf.detalle())
+        assertTrue(inf.resumen().contains("20 de 20 ajustes"))
+    }
+
+    @Test fun los_motivos_de_archivo_distinguen_suelto_carpeta_ajena_y_subcarpeta() {
+        val (inf, _) = informeDe(zipV1(clavesV1(emptyList(), 20), listOf("leeme.txt" to ByteArray(1), "otra/x.bin" to ByteArray(1), "skins/sub/y.wsz" to ByteArray(1))))
+        val m = inf.omitidos.filter { it.tipo == TipoOmision.ARCHIVO }.associate { it.nombre to it.motivo }
+        assertTrue(m["leeme.txt"]!!.contains("suelto")); assertTrue(m["otra/x.bin"]!!.contains("no restaura")); assertTrue(m["skins/sub/y.wsz"]!!.contains("subcarpeta"))
+    }
+
+    @Test fun lo_restaurado_coincide_con_la_cuenta_y_las_claves_locales_no_entran() {
+        val base = tmp(); val prefs = FakePrefs(mutableMapOf())
+        val f = zipV1(clavesV1(listOf("diagA", "bundledSkinsVersion"), 37))
+        val r = restaurar(base, prefs, f)
+        assertEquals(35, r.ajustes); assertEquals(35, prefs.datos.size)
+        assertFalse(prefs.datos.containsKey("diagA") || prefs.datos.containsKey("bundledSkinsVersion"))
+        assertEquals(140, arbol(base).size)
+    }
 }

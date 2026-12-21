@@ -33,6 +33,8 @@ object Backup {
         val verificado: Boolean = false, val advertencias: List<String> = emptyList(),
         val ignoradas: List<String> = emptyList(), val previo: File? = null,
         val omitidos: List<String> = emptyList(),
+        /** Cuentas y detalle por elemento de lo que no se restauró (null en una exportación). */
+        val informe: InformeRestauracion? = null,
     )
 
     // ---------------------------------------------------------------- Ajustes <-> SharedPreferences
@@ -193,7 +195,8 @@ object Backup {
             val r = ColaGuard.congelar { m.aplicar(id, v) }
             // Que los skins incluidos se vuelvan a copiar en esta instalación (igual que antes). Si esto falla, lo restaurado ya está aplicado.
             runCatching { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { remove("bundledSkinsVersion") } }
-            return Result(r.archivos, r.ajustes, v.verificado, v.advertencias, v.ignoradas + v.ajustes.omitidas.map { "ajuste $it" } + v.ajustes.rechazadas.map { "ajuste rechazado: $it" }, r.previo)
+            return Result(r.archivos, r.ajustes, v.verificado, v.advertencias, v.ignoradas + v.ajustes.omitidas.map { "ajuste $it" } + v.ajustes.rechazadas.map { "ajuste rechazado: $it" }, r.previo,
+                informe = InformeRestauracion.de(v, r.archivos, r.ajustes))
         } catch (x: Throwable) {
             // El estado de los datos se decide con lo que dice el REGISTRO tras el fallo, no con lo que supone el mensaje del error.
             var pendiente: String? = null; var noComprobable = false

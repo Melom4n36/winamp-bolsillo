@@ -6,14 +6,31 @@ import android.app.AlertDialog
 /** Diálogos pequeños del respaldo. Solo muestran texto y llaman a Backup; la lógica está en BackupCore.kt. */
 object BackupUi {
 
-    /** Resumen de una restauración: qué se verificó, qué se ignoró y dónde quedó lo anterior. */
+    /** Resumen de una restauración: qué se verificó, cuántos ajustes y archivos se restauraron y cuántos no (por categoría), y dónde quedó lo anterior. */
     fun resumen(r: Backup.Result): String {
-        val sb = StringBuilder("Se recuperaron ${r.prefs} ajustes y ${r.files} archivos.\n")
+        val inf = r.informe
+        val sb = StringBuilder(inf?.resumen() ?: "Se recuperaron ${r.prefs} ajustes y ${r.files} archivos.\n")
         sb.append(if (r.verificado) "Las sumas de verificación del respaldo coinciden (archivos y ajustes).\n" else "Este respaldo NO se pudo verificar por completo (ver abajo): se revisó su estructura y sus límites.\n")
         for (a in r.advertencias) sb.append("• ").append(a).append('\n')
-        if (r.ignoradas.isNotEmpty()) sb.append("Se ignoraron ${r.ignoradas.size} elementos que no son seguros o no son de esta versión.\n")
+        if (inf != null && inf.total > 0) sb.append("Toca «Ver detalle» para ver cada elemento y su motivo.\n")
         if (r.previo != null) sb.append("Lo que había antes se guardó por 7 días por si necesitas volver atrás.\n")
         return sb.toString()
+    }
+
+    /** Diálogo de «Respaldo restaurado». Con elementos omitidos añade «Ver detalle», que NO cierra este diálogo. */
+    fun dialogoRestaurado(activity: Activity, r: Backup.Result, texto: String, alElegir: () -> Unit, alAhoraNo: () -> Unit) {
+        val inf = r.informe
+        val b = AlertDialog.Builder(activity).setTitle("Respaldo restaurado").setMessage(texto)
+            .setPositiveButton("Elegir carpeta") { _, _ -> alElegir() }
+            .setNegativeButton("Ahora no") { _, _ -> alAhoraNo() }
+            .setCancelable(false)
+        if (inf != null && inf.total > 0) b.setNeutralButton("Ver detalle", null)
+        val d = b.show()
+        if (inf != null && inf.total > 0) d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { verDetalle(activity, inf) }
+    }
+
+    fun verDetalle(activity: Activity, inf: InformeRestauracion) {
+        AlertDialog.Builder(activity).setTitle("Lo que no se restauró").setMessage(inf.detalle()).setPositiveButton("Cerrar", null).show()
     }
 
     /**

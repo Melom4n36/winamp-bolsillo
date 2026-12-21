@@ -96,7 +96,7 @@ Además: una URI que sí se abre pero cuyo nombre/tamaño ya no coincide con lo 
 
 | Nivel | Qué es | Estado |
 |---|---|---|
-| **A. Lógica en JVM** | `BackupCoreTest`, compilado y ejecutado con `kotlinc` + JUnit 4.13.2 | **Ejecutado: 73 pruebas, todas OK** |
+| **A. Lógica en JVM** | `BackupCoreTest`, compilado y ejecutado con `kotlinc` + JUnit 4.13.2 | **Ejecutado: 83 pruebas, todas OK** |
 | **B. Compilación completa** | Gradle: `compileDebugKotlin`, lint, APK, las 45 pruebas anteriores | **NO ejecutado** (no hay Gradle ni Maven aquí). Solo se comprobaron tipos de `Backup`, `BackupUi`, `Playlists`, `QueueStore`, `FolderScanner`, `App`, `Diagnostics` contra `android.jar` 36 con stubs de AndroidX. `MainActivity.kt` **no** se compiló en ningún nivel. |
 | **C. Pruebas Android** | Robolectric / instrumentadas / en el teléfono | **NO ejecutado y no existe ninguna prueba de este tipo para el Encargo 03**: `PrefsAndroid`, `PlaylistStore`, `QueueStore` con `org.json` real, `FolderScanner`, SAF, los diálogos y el cableado de `MainActivity` solo se revisaron leyendo el código. |
 
@@ -118,3 +118,21 @@ Las pruebas muerden (se rompió el código a propósito y fallaron): ignorar la 
 - Las URI de MediaStore (`content://media`) no se comparan por nombre/tamaño.
 - Con un respaldo v1 (como el que ya probaste) **todas** las canciones saldrán como «por confirmar»: es la consecuencia intencional de no sustituir por coincidencia de nombre. Un respaldo nuevo (v2) tomado desde la app original **no sirve** para esto porque la app original no tiene este código; el v2 solo aparece al respaldar desde Kosmofonic EXP.
 - Fuera de este encargo, como pediste: miniaturas de portada, contraste y barra de progreso de skins, botón «anterior» combinado de 3 s.
+
+## 7. Seguimiento EXP 56: conteo «34 ajustes, 140 archivos, 9 ignorados»
+
+**Comprobado (leyendo el código y el historial de git):**
+- El APK no incrusta el commit y EXP 55/56 son compilaciones **locales** (las Actions llegaron solo a la 54; `compilar.ps1` sube el número desde `ultimo-numero.txt`). **El commit exacto de EXP 56 no se puede fijar desde el repositorio.**
+- Antes del Encargo 03 (`12fe65b`) la restauración no tenía ninguna cuenta de «ignorados»; la frase «Se ignoraron N elementos…» aparece en `725eccd`. Por tanto EXP 56 salió de `725eccd`, `9969328` o `c1c70a7`. Las reglas de conteo son **idénticas** en los tres (`SettingsCodec.excluida/parse`, `BackupValidator.limpiarNombre`, `Result(... ignoradas ...)`): los 3 commits dan la misma cuenta para el mismo zip. La revisión 2 (`c1c70a7`) no cambió el conteo.
+- «Ignorados» sumaba **tres cosas distintas** en una sola cifra: entradas del zip fuera de las carpetas permitidas, ajustes locales omitidos a propósito (`diag*`, `bundledSkinsVersion`, `failedTracks`, `crashSeen`, `exitSeen`) y ajustes rechazados por nombre o tipo. Además la frase decía «no son seguros o no son de esta versión», falsa para los ajustes locales. «34 ajustes» es lo **aplicado**, no lo que traía el zip.
+- Con un respaldo v1 sintético de 37 claves: si 4 son locales se restauran 33 y se omiten 4; si 3 son locales, 34 y 3. Un v1 con 37 claves, 3 locales y 6 entradas fuera de las carpetas produce exactamente **34 / 140 / 9** (prueba `una_combinacion_posible_da_exactamente_34_ajustes_140_archivos_y_9_ignorados`).
+
+**Hipótesis (NO comprobadas, falta el zip y la captura de EXP 56):**
+1. El zip trae solo 3 de las claves locales (las 4 que ChatGPT contó son la lista del código, no las presentes) y 6 entradas fuera de las carpetas permitidas. Un v1 de la app original no debería traer entradas extra, así que estas 6 serían inesperadas.
+2. Ambos conteos (ChatGPT y pantalla) usan criterios distintos para «archivo» o «clave» y la diferencia es aritmética, no un fallo.
+3. Un fallo real de conteo que las pruebas sintéticas no reproducen. No hay evidencia de esto: el motor restauró 140 de 140 en las pruebas y las cuentas cuadran con invariantes verificados.
+**No se afirma que el respaldo personal se restauró completo**: falta ver qué eran los 9 elementos. Con esta versión la pantalla lo dice (botón «Ver detalle»), y el paso 2b de las instrucciones pide la captura.
+
+**Cambio:** `InformeRestauracion` (en `BackupCore.kt`) separa las cuentas por categoría y por elemento (nombre y motivo; nunca valores de ajustes ni contenido de archivos; nombres limpiados de caracteres de control y acotados a 70 caracteres; el detalle muestra hasta 60 y dice cuántos más). Invariantes: `ajustes en el respaldo = aplicados + locales omitidos + rechazados` y `entradas del zip = archivos restaurados + ignorados + ajustes.json (+ manifest.json)`. 10 pruebas nuevas, entre ellas una restauración real de 140 archivos con el motor y las dos formas v1 y v3.
+**Sin probar:** el diálogo «Ver detalle» (`BackupUi.dialogoRestaurado`, solo comprobado de tipos) y su llamada en `MainActivity.kt`, que no se compilaron.
+

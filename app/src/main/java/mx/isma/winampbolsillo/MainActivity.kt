@@ -773,16 +773,13 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 r.onSuccess {
                     EqSettings.load(this)
-                    android.app.AlertDialog.Builder(this)
-                        .setTitle("Respaldo restaurado")
-                        .setMessage(BackupUi.resumen(it) + "\n" +
+                    BackupUi.dialogoRestaurado(this, it,
+                        BackupUi.resumen(it) + "\n" +
                             "Para que tus listas vuelvan a sonar, elige la carpeta donde está tu música " +
                             "(por ejemplo \"Download\" o \"Music\"). Kosmofonic buscará cada canción por su nombre " +
-                            "y te pedirá confirmar las que no pueda identificar con seguridad.")
-                        .setPositiveButton("Elegir carpeta") { _, _ -> reconnectMusic.launch(null) }
-                        .setNegativeButton("Ahora no") { _, _ -> finishQueueReload(); recreate() }
-                        .setCancelable(false)
-                        .show()
+                            "y te pedirá confirmar las que no pueda identificar con seguridad.",
+                        alElegir = { reconnectMusic.launch(null) },
+                        alAhoraNo = { finishQueueReload(); recreate() })
                 }.onFailure { showRestoreFailure(it) }
             }
         }.start()

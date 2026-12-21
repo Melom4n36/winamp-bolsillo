@@ -223,6 +223,14 @@ object SettingsCodec {
     /** Claves que describen ESTE proceso o esta instalación y no se llevan de un respaldo a otro. */
     fun excluida(k: String) = k.startsWith("diag") || k in setOf("bundledSkinsVersion", "failedTracks", "crashSeen", "exitSeen")
 
+    /** Por qué una clave local no se lleva de un respaldo a otro (texto para la persona; nunca incluye el valor). */
+    fun motivoExcluida(k: String): String = when {
+        k.startsWith("diag") -> "ajuste del diagnóstico de esta instalación; no se lleva de un respaldo a otro"
+        k == "bundledSkinsVersion" -> "marca de los skins incluidos; se recalcula en cada instalación"
+        k == "failedTracks" -> "canciones que fallaron en este teléfono; no aplica a otro"
+        else -> "marca de cierre de esta instalación; no se lleva de un respaldo a otro"
+    }
+
     /** Tipos de las claves que la app lee con getX(): un tipo equivocado haría fallar la app (ClassCastException). */
     val TIPOS: Map<String, String> = mapOf(
         "autoSaver" to "b", "beatBoost" to "f", "collection" to "s", "firstMusicAsked" to "b", "hardCuts" to "b",
@@ -235,7 +243,10 @@ object SettingsCodec {
     const val MAX_TEXTO = 1_000_000
     const val MAX_CONJUNTO = 50_000
 
-    class Parsed(val valores: Map<String, Pref>, val omitidas: List<String>, val rechazadas: List<String>)
+    /** [omitidas]: claves locales que NO se restauran a propósito. [rechazadas]: «clave: motivo» de las que no eran válidas. [totalClaves] = lo que traía ajustes.json. */
+    class Parsed(val valores: Map<String, Pref>, val omitidas: List<String>, val rechazadas: List<String>) {
+        val totalClaves: Int get() = valores.size + omitidas.size + rechazadas.size
+    }
 
     fun encode(all: Map<String, Pref>): Map<String, Any?> {
         val o = LinkedHashMap<String, Any?>()
@@ -498,6 +509,16 @@ object BackupValidator {
         val f = partes[1]
         if (f.isEmpty() || f.startsWith(".") || f.length > 200 || f.endsWith(".tmp")) throw BackupException("ruta", "Nombre de archivo no válido dentro del respaldo: «$raw»")
         return n
+    }
+
+    /** Motivo (para la persona) de una entrada que [limpiarNombre] ignora. No incluye contenido, solo la ruta dentro del zip. */
+    fun motivoIgnorada(raw: String): String {
+        val partes = raw.replace('\\', '/').split('/')
+        return when {
+            partes.size == 1 -> "archivo suelto fuera de las carpetas que usa la app"
+            partes[0] !in BackupLimits.DIRS -> "carpeta «${partes[0].take(40)}» que esta versión no restaura"
+            else -> "está dentro de una subcarpeta; solo se restauran los archivos directos de «${partes[0]}»"
+        }
     }
 
     /** Abre el .zip; un archivo truncado o que no es zip da un error claro en vez de una excepción técnica. */
@@ -947,6 +968,82 @@ object PendientesStore {
 // ---------------------------------------------------------------------------------------------- Mensajes de fallo
 
 enum class FaseRestauracion { ANTES_DE_APLICAR, APLICANDO }
+
+// ---------------------------------------------------------------------------------------------- Informe de la restauración
+
+enum class TipoOmision { ARCHIVO, AJUSTE_LOCAL, AJUSTE_RECHAZADO }
+
+/** Un elemento del respaldo que NO se restauró. [nombre] es una ruta del zip o una clave de ajuste; nunca un valor. */
+class Omitido(val tipo: TipoOmision, val nombre: String, val motivo: String)
+
+/**
+ * Cuentas de una restauración, separadas por causa. Cada elemento del respaldo cae en una sola categoría:
+ *  - ajustes: [ajustesEnRespaldo] = [ajustesAplicados] + locales omitidos a propósito + rechazados por no ser válidos;
+ *  - archivos: [entradasEnZip] = [archivosRestaurados] + entradas ignoradas + ajustes.json (+ manifest.json si lo había).
+ * Así «9 elementos» nunca mezcla cosas distintas sin decir de cuáles.
+ */
+class InformeRestauracion(
+    val archivosRestaurados: Int, val ajustesAplicados: Int, val ajustesEnRespaldo: Int,
+    val entradasEnZip: Int, val omitidos: List<Omitido>,
+) {
+    fun cuantos(t: TipoOmision) = omitidos.count { it.tipo == t }
+    val total: Int get() = omitidos.size
+    val ajustesNoRestaurados: Int get() = ajustesEnRespaldo - ajustesAplicados
+
+    companion object {
+        const val MAX_DETALLE = 60
+        private const val MAX_NOMBRE = 70
+
+        /** Sin saltos ni caracteres de control (una ruta o clave hostil no debe romper el diálogo) y con largo acotado. */
+        fun limpiar(t: String): String {
+            val c = t.map { if (it.isISOControl()) '?' else it }.joinToString("")
+            return if (c.length > MAX_NOMBRE) c.take(MAX_NOMBRE - 1) + "…" else c
+        }
+
+        fun de(v: ValidatedBackup, archivosAplicados: Int, ajustesAplicados: Int): InformeRestauracion {
+            val om = ArrayList<Omitido>()
+            for (r in v.ignoradas) om.add(Omitido(TipoOmision.ARCHIVO, limpiar(r), BackupValidator.motivoIgnorada(r)))
+            for (k in v.ajustes.omitidas) om.add(Omitido(TipoOmision.AJUSTE_LOCAL, limpiar(k), SettingsCodec.motivoExcluida(k)))
+            for (r in v.ajustes.rechazadas) {
+                val i = r.indexOf(": ")
+                om.add(Omitido(TipoOmision.AJUSTE_RECHAZADO, limpiar(if (i > 0) r.substring(0, i) else r), if (i > 0) limpiar(r.substring(i + 2)) else "no válido"))
+            }
+            val entradas = v.entradas.size + v.ignoradas.size + 1 + (if (v.version >= 2) 1 else 0)
+            return InformeRestauracion(archivosAplicados, ajustesAplicados, v.ajustes.totalClaves, entradas, om)
+        }
+    }
+
+    /** Resumen corto que se muestra siempre: cuántos y por qué, sin listar. */
+    fun resumen(): String {
+        val sb = StringBuilder("Se restauraron $ajustesAplicados de $ajustesEnRespaldo ajustes y $archivosRestaurados archivos.\n")
+        if (total == 0) return sb.toString()
+        sb.append("No se restauraron $total elementos:\n")
+        val loc = cuantos(TipoOmision.AJUSTE_LOCAL); val rec = cuantos(TipoOmision.AJUSTE_RECHAZADO); val arc = cuantos(TipoOmision.ARCHIVO)
+        if (loc > 0) sb.append("• $loc ajustes propios de la instalación (se omiten a propósito, no es un error)\n")
+        if (rec > 0) sb.append("• $rec ajustes con nombre o valor no válido (rechazados)\n")
+        if (arc > 0) sb.append("• $arc archivos del respaldo fuera de lo que esta versión restaura\n")
+        return sb.toString()
+    }
+
+    /** Detalle por elemento: nombre y motivo, nunca el valor del ajuste ni el contenido del archivo. */
+    fun detalle(): String {
+        if (omitidos.isEmpty()) return "No se omitió nada."
+        val sb = StringBuilder()
+        val titulos = listOf(TipoOmision.AJUSTE_LOCAL to "Ajustes propios de la instalación", TipoOmision.AJUSTE_RECHAZADO to "Ajustes rechazados", TipoOmision.ARCHIVO to "Archivos no restaurados")
+        var mostrados = 0
+        for ((t, titulo) in titulos) {
+            val l = omitidos.filter { it.tipo == t }
+            if (l.isEmpty()) continue
+            sb.append(titulo).append(" (").append(l.size).append(")\n")
+            for (o in l) {
+                if (mostrados >= MAX_DETALLE) break
+                sb.append("• ").append(o.nombre).append(" — ").append(o.motivo).append('\n'); mostrados++
+            }
+        }
+        if (total > mostrados) sb.append("… y ${total - mostrados} más (la cuenta de arriba incluye todos).\n")
+        return sb.toString()
+    }
+}
 
 object FalloRestauracion {
     /**

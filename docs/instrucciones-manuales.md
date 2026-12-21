@@ -68,11 +68,12 @@ Cómo leer los resultados con honestidad: las pausas voluntarias (cambiar calida
 
 1. En tu **Kosmofonic de siempre**: Ajustes → *Respaldar configuración* → guárdalo en Descargas (no se sobrescribe ningún respaldo anterior).
 2. En **Kosmofonic EXP**: Ajustes → *Restaurar un respaldo* → ese archivo.
+2b. En el cuadro «Respaldo restaurado» lee las tres cuentas (ajustes «X de Y», archivos, y cuántos no se restauraron por categoría) y toca **«Ver detalle»**: cada elemento sale con su nombre y su motivo. **Anótalos o haz una captura** (sin valores de ajustes: solo nombres). Si la cuenta no cuadra con lo que esperabas, esa captura es la evidencia que falta.
 3. Compara: listas, favoritos, ecualizador, skin, calidad, lista en curso. Anota cualquier diferencia con una captura. Esto **no toca** tu instalación original.
 
 ### D.2 Probar la integridad en Kosmofonic EXP (Encargo 03, ≈20 min)
 
-Antes: `tools\comprobar.cmd` (debe correr también `BackupCoreTest`, 73 pruebas) y `tools\compilar.cmd`; instala EXP encima de EXP. No toques tu app original.
+Antes: `tools\comprobar.cmd` (debe correr también `BackupCoreTest`, 83 pruebas) y `tools\compilar.cmd`; instala EXP encima de EXP. No toques tu app original.
 
 1. **Respaldo nuevo.** En EXP: *Respaldar configuración* → guarda `prueba-v2.zip` en Descargas. (Los respaldos hechos con la app original son v1; el formato actual lleva manifiesto v3, que también cubre `ajustes.json`.)
 2. **Restaurar un v1 real.** En EXP: *Restaurar un respaldo* con tu respaldo antiguo. Debe decir «Respaldo anterior… no trae sumas». Elige la carpeta de música: **ninguna canción se cambia sola**; saldrá «N por confirmar». El cuadro separa las que coinciden en nombre, tamaño y huella parcial de las que solo coinciden por nombre (esas piden una segunda confirmación con advertencia). Acepta, y revisa que suenen las que esperas. Si hay mismo nombre en dos carpetas, esas deben quedar como estaban.
