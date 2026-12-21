@@ -40,4 +40,23 @@ class SkinSwitchTest {
         s.begin()   // B reemplaza a A
         assertEquals(SkinSwitch.Accion.DESCARTAR_OBSOLETA, SkinSwitch.decidir(s.esActual(a), false))
     }
+
+    @Test fun una_importacion_anterior_no_pisa_una_seleccion_posterior() {
+        // El token de la importación se toma al INICIAR. Si el usuario elige B mientras la importación de A sigue,
+        // B es más nueva; al terminar la importación, la aplicación automática de A se descarta (el archivo se conserva).
+        val s = SkinSwitch()
+        val tokenImport = s.begin()        // inicia importación de A
+        val tokenB = s.begin()             // el usuario elige B mientras tanto
+        assertEquals(SkinSwitch.Accion.APLICAR, SkinSwitch.decidir(s.esActual(tokenB), true))
+        assertEquals(
+            SkinSwitch.Accion.DESCARTAR_OBSOLETA,
+            SkinSwitch.decidir(s.esActual(tokenImport), true)   // la importación termina después: no pisa a B
+        )
+    }
+
+    @Test fun una_importacion_sin_seleccion_posterior_si_aplica_su_skin() {
+        val s = SkinSwitch()
+        val tokenImport = s.begin()        // inicia importación; nadie elige otra cosa después
+        assertEquals(SkinSwitch.Accion.APLICAR, SkinSwitch.decidir(s.esActual(tokenImport), true))
+    }
 }

@@ -1054,6 +1054,10 @@ class MainActivity : ComponentActivity() {
     // ---------- Skins ----------
     private val importSkins = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@registerForActivityResult
+        // El token de aplicación se toma AL INICIAR la importación, no al terminarla: si el usuario elige otra skin
+        // mientras la importación sigue, esa selección es más nueva y la aplicación automática de la importada se
+        // descarta (el archivo igual se conserva). Una importación no debe pisar una selección posterior.
+        val importToken = skinSwitch.begin()
         Thread {
             var n = 0
             var retiradas = 0
@@ -1089,7 +1093,7 @@ class MainActivity : ComponentActivity() {
                     else -> "No pude leer esos archivos como skins .wsz"
                 }
                 toast(msg)
-                last?.let { applySkin(it) }
+                last?.let { applySkin(it, importToken) }   // aplica solo si no hubo una selección posterior
             }
         }.start()
     }
@@ -1187,13 +1191,12 @@ class MainActivity : ComponentActivity() {
 
     private val skinSwitch = SkinSwitch()
 
-    private fun applySkin(f: java.io.File?) {
+    // token: por defecto una selección NUEVA toma su token aquí. Una importación pasa el token que tomó al INICIAR,
+    // para que una importación larga no pise, al terminar, una selección que el usuario hizo mientras tanto.
+    private fun applySkin(f: java.io.File?, token: Long = skinSwitch.begin()) {
         // Chokepoint de retirada: una skin retirada identificada (Doom/Diablo II) nunca se aplica; cae a la base.
         // Cubre todos los caminos (import, restauración de la guardada, selector) sin borrar el archivo.
         val target = if (f != null && Skin.retirada(f.name)) null else f
-        // Versión monótona: dos cargas pueden terminar en orden distinto al de selección. El token se toma AQUÍ,
-        // en el orden de elección, para que prevalezca la última y no la que termine última.
-        val token = skinSwitch.begin()
         Thread {
             val s = if (target == null) Skin.base(this) else Skin.fromFile(this, target)
             runOnUiThread {
