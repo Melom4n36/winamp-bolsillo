@@ -33,7 +33,8 @@
     "nota": "Mínimos medidos en la primera corrida local (20-dic-2026): 45 pruebas en 6 clases. BackupCoreTest (85, Encargo 03), PlaylistEditorTest (40, playlists) y ControlAnteriorTest (6, botón anterior) se añadieron después y se midieron aquí con kotlinc+JUnit, no con Gradle: confirmar en la primera corrida local.",
     "base": {
       "mx.isma.winampbolsillo.DiagMathTest": 17,
-      "mx.isma.winampbolsillo.QueueSignatureTest": 6,
+      "mx.isma.winampbolsillo.QueueSignatureTest": 13,
+      "mx.isma.winampbolsillo.QueueDurabilidadTest": 4,
       "mx.isma.winampbolsillo.BeatBoostTest": 4,
       "mx.isma.winampbolsillo.LibraryIndexTest": 7,
       "mx.isma.winampbolsillo.ReplayGainTest": 7,

@@ -23,4 +23,25 @@ object ColaFirma {
         }
         return "${uris.size}:${h.toULong().toString(16)}"
     }
+
+    /**
+     * Firma del formato ANTERIOR (compilación 54): `tamaño:hash(primero):hash(último)`. Solo para retrocompatibilidad
+     * al actualizar; tiene tres partes, así que nunca se confunde con una firma nueva (dos partes).
+     */
+    fun formatoAnterior(uris: List<String>): String =
+        "${uris.size}:${uris.firstOrNull().hashCode()}:${uris.lastOrNull().hashCode()}"
+
+    /**
+     * ¿La firma guardada corresponde a [uris]? Acepta la firma nueva (robusta) y, para no perder la posición al
+     * actualizar, también la del formato anterior leída de un POS viejo. Una firma nueva nunca iguala a una del
+     * formato anterior (distinto número de partes), así que no hay confusión entre formatos.
+     *
+     * Limitación: la rama del formato anterior conserva la colisión histórica de AUD-01 (dos listas con los mismos
+     * extremos y tamaño pero medio distinto). Solo aplica a un POS escrito por la versión vieja y durante la ventana
+     * transitoria hasta el primer guardado de posición nuevo (que reescribe el POS con la firma robusta). En un solo
+     * dispositivo el POS siempre corresponde a la lista en curso, así que en la práctica no misaplica; el riesgo es el
+     * mismo que ya tenía la app anterior, por una sola apertura.
+     */
+    fun coincide(guardada: String, uris: List<String>): Boolean =
+        guardada == de(uris) || guardada == formatoAnterior(uris)
 }

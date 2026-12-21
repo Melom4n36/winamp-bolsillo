@@ -1,7 +1,9 @@
 package mx.isma.winampbolsillo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -43,5 +45,51 @@ class QueueSignatureTest {
     @Test fun la_lista_vacia_tiene_firma_estable() {
         assertEquals(ColaFirma.de(emptyList()), ColaFirma.de(emptyList()))
         assertNotEquals(ColaFirma.de(emptyList()), ColaFirma.de(listOf(a)))
+    }
+
+    // ---- Compatibilidad al actualizar (QueueStore.load usa ColaFirma.coincide) ----
+
+    @Test fun reinicios_posteriores_la_firma_nueva_coincide_con_su_lista() {
+        val lista = listOf(a, b, c, d)
+        assertTrue(ColaFirma.coincide(ColaFirma.de(lista), lista))                 // POS ya en formato nuevo
+    }
+
+    @Test fun primera_apertura_tras_actualizar_acepta_la_firma_del_formato_anterior() {
+        val lista = listOf(a, b, c, d)
+        val posViejo = ColaFirma.formatoAnterior(lista)                            // POS escrito por la versión vieja
+        assertTrue("no se pierde la posición al actualizar", ColaFirma.coincide(posViejo, lista))
+    }
+
+    @Test fun una_firma_nueva_no_se_confunde_con_el_formato_anterior() {
+        val lista = listOf(a, b, c, d)
+        assertNotEquals("distinto número de partes", ColaFirma.de(lista), ColaFirma.formatoAnterior(lista))
+    }
+
+    @Test fun tras_actualizar_una_lista_distinta_no_hereda_la_posicion() {
+        val guardadaVieja = ColaFirma.formatoAnterior(listOf(a, b, c, d))
+        assertFalse(ColaFirma.coincide(guardadaVieja, listOf(b, c)))               // otro tamaño/extremos
+        val guardadaNueva = ColaFirma.de(listOf(a, b, c, d))
+        assertFalse(ColaFirma.coincide(guardadaNueva, listOf(a, c, b, d)))         // reordenada
+    }
+
+    @Test fun cambiar_una_cancion_intermedia_invalida_la_posicion_guardada() {
+        val guardada = ColaFirma.de(listOf(a, b, c, d))
+        assertFalse(ColaFirma.coincide(guardada, listOf(a, b, "content://x", d)))
+    }
+
+    @Test fun reordenar_invalida_la_posicion_guardada() {
+        val guardada = ColaFirma.de(listOf(a, b, c, d))
+        assertFalse(ColaFirma.coincide(guardada, listOf(a, c, b, d)))
+    }
+
+    /**
+     * LIMITACIÓN documentada: la rama del formato anterior conserva la colisión histórica de AUD-01 (mismos extremos y
+     * tamaño, medio distinto) SOLO para un POS viejo y hasta el primer guardado nuevo. Con la firma nueva ya no colisiona.
+     */
+    @Test fun limitacion_formato_anterior_mismos_extremos_colisiona_una_vez() {
+        val posViejo = ColaFirma.formatoAnterior(listOf(a, b, c, d))
+        assertTrue("colisión histórica, solo en la ventana transitoria", ColaFirma.coincide(posViejo, listOf(a, c, b, d)))
+        // Pero con el formato nuevo esa misma confusión ya no ocurre:
+        assertFalse(ColaFirma.coincide(ColaFirma.de(listOf(a, b, c, d)), listOf(a, c, b, d)))
     }
 }
