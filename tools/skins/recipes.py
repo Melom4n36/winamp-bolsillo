@@ -28,7 +28,7 @@ def surface_is_dark(img, cx, cy, r=3):
     return sum(vals) / max(1, len(vals)) < 115
 
 
-def engrave1x(img, cell, row, center, units, mode):
+def engrave1x(img, cell, row, center, units, mode, light_col=(250, 246, 236)):
     g = GLYPHS_7[cell] if units >= 7 else GLYPHS_5[cell]
     gw, gh = max(len(r) for r in g), len(g)
     x0, w, h = CELLS[cell]
@@ -43,7 +43,7 @@ def engrave1x(img, cell, row, center, units, mode):
             if (x + 1, y + 1) not in pts and 0 <= X < img.width and 0 <= Y < img.height:
                 px[X, Y] = mix(px[X, Y], (0, 0, 0), 0.55)
         for x, y in pts:
-            px[ox + x, oy + y] = mix(px[ox + x, oy + y], (250, 246, 236), 0.82)
+            px[ox + x, oy + y] = mix(px[ox + x, oy + y], light_col, 0.82)
     else:     # ícono hundido, con filo de luz abajo a la derecha
         for x, y in pts:
             X, Y = ox + x + 1, oy + y + 1
@@ -54,7 +54,7 @@ def engrave1x(img, cell, row, center, units, mode):
     return dark
 
 
-def engrave4x(img, cell, row, center, units, dark):
+def engrave4x(img, cell, row, center, units, dark, light_col=(250, 246, 236)):
     x0, w, h = CELLS[cell]
     m = P.vec_mask(cell, units)
     mh, mw = m.shape
@@ -69,7 +69,7 @@ def engrave4x(img, cell, row, center, units, dark):
     f = full[..., None]
     if dark:
         a = a * (1 - 0.55 * edge)
-        a = a + (np.array([250, 246, 236], np.float32) - a) * (0.85 * f)
+        a = a + (np.array(light_col, np.float32) - a) * (0.85 * f)
     else:
         a = a * (1 - 0.62 * f)
         a = a + (np.array([255, 250, 235], np.float32) - a) * (0.5 * edge)
@@ -113,6 +113,7 @@ def build(sk, eqmain, r):
     e = {k: v.copy() for k, v in sk.items()}
     cb = e["cbuttons.bmp"]
     center = r.get("center", (11.5, 9))
+    light_col = r.get("engrave_light", (250, 246, 236))  # color del ícono grabado claro; por receta, para respetar el skin
     eject = r.get("eject", "same")
     ej_center = r.get("eject_center", (11, 8))
     engraved = []
@@ -122,7 +123,7 @@ def build(sk, eqmain, r):
             units = 7 if (cell != "eject" and not r.get("small")) else 5.2
             mode_b = r.get("cell_modes", {}).get(cell, r["buttons"])
             if mode_b == "engrave":
-                dark = engrave1x(cb, cell, row, c, units, r.get("mode", "auto"))
+                dark = engrave1x(cb, cell, row, c, units, r.get("mode", "auto"), light_col)
                 engraved.append((cell, row, c, units, dark))
             elif mode_b == "badge":
                 badge_button(cb, cell, row, c, units)
@@ -160,7 +161,7 @@ def build(sk, eqmain, r):
         mask = np.repeat(np.repeat(diff, K, axis=0), K, axis=1)[..., None]
         hd[name] = Image.fromarray(np.where(mask, big, np.asarray(hd[name])))
     for cell, row, c, units, dark in engraved:
-        hd["cbuttons.bmp"] = engrave4x(hd["cbuttons.bmp"], cell, row, c, units, dark)
+        hd["cbuttons.bmp"] = engrave4x(hd["cbuttons.bmp"], cell, row, c, units, dark, light_col)
     if r.get("glow"):
         hd = {n: P.vfd_glow(b) for n, b in hd.items()}
     overlay = P.glass_overlay(sk["main.bmp"]) if r.get("glass") else None

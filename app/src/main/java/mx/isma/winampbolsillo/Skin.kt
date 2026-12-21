@@ -122,12 +122,15 @@ class Skin private constructor(
 
         fun installed(context: Context): List<File> {
             installBundled(context)
-            // Se retira Diablo II del selector, conservando cualquier copia ya instalada en el dispositivo.
+            // Se retiran del selector Diablo II y Doom, conservando cualquier copia ya instalada en el dispositivo.
             return dir(context).listFiles { f -> f.name.endsWith(".wsz", true) && !retirada(f.name) }.orEmpty()
                 .sortedBy { it.name.lowercase() }
         }
 
-        fun retirada(nombre: String) = nombre.equals("diablo_ii.wsz", ignoreCase = true)
+        // Skins retiradas de la colección: ya no se empaquetan ni aparecen en el selector. Una copia que el usuario
+        // ya tuviera instalada NO se borra (installBundled nunca borra); solo deja de ofrecerse.
+        private val RETIRADAS = setOf("diablo_ii.wsz", "doom_ii_amp_update.wsz")
+        fun retirada(nombre: String) = nombre.lowercase(java.util.Locale.ROOT) in RETIRADAS
 
         /** Copia los skins que vienen dentro del APK (assets/skins_bundled) la primera vez. */
         fun installBundled(context: Context) {

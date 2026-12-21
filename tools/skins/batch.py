@@ -19,8 +19,10 @@ ALL = ("eq", "pl", "shuf", "rep")
 TANDAS = {
     1: {
         "AMPBOY": dict(up="smooth", buttons="engrave", center=(11.5, 9), eject=None),
-        "DOOM_II_AMP_update": dict(up="smooth", buttons="engrave", center=(11.5, 9), eject_center=(11, 8)),
-        "Fallout - Pip Boy 2000 1.2": dict(up="smooth", buttons="engrave", center=(13, 8.5), eject=None, indicators=("eq", "pl")),
+        # DOOM II retirado de la colección (como Diablo II): no se empaqueta ni aparece en el selector.
+        # Pip-Boy 2000: íconos en el ámbar del propio skin (como el eject y las etiquetas), glifos de 5 px centrados
+        # en la cúpula roja. Antes salían blancos, grandes y altos (el botón rojo se leía como "oscuro").
+        "Fallout - Pip Boy 2000 1.2": dict(up="smooth", buttons="engrave", center=(11.5, 9.5), eject=None, indicators=("eq", "pl"), engrave_light=(204, 184, 28), small=True),
         "Microchip_2": dict(up="pixel", buttons="engrave", center=(11, 9), eject_center=(11, 9), indicators=("shuf", "rep")),
         "Necromech": dict(up="smooth", buttons="badge", center=(11.5, 9), eject_center=(11, 8), indicators=("eq", "pl", "shuf", "rep")),
         "VGACHIP": dict(up="pixel", buttons="badge", center=(11.5, 9), eject_center=(11, 8), indicators=("eq", "pl", "shuf", "rep")),
