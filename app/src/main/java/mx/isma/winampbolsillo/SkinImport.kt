@@ -1,0 +1,28 @@
+package mx.isma.winampbolsillo
+
+/**
+ * Nombres de archivo al importar skins (lógica pura, probable en JVM). No hace E/S: solo decide nombres.
+ * El flujo real (MainActivity) valida en un archivo temporal y solo entonces coloca el resultado con un nombre
+ * que NO colisione, para no sobrescribir ni borrar una copia existente del usuario.
+ */
+object SkinImport {
+    /** Nombre .wsz de destino a partir del nombre mostrado del origen (quita .wsz/.zip y asegura la extensión). */
+    fun nombreArchivo(display: String): String {
+        val base = if (display.endsWith(".wsz", true) || display.endsWith(".zip", true))
+            display.substringBeforeLast('.') else display
+        val limpio = base.ifBlank { "skin" }
+        return "$limpio.wsz"
+    }
+
+    /**
+     * Destino sin colisión: si [nombre] ya existe, prueba "x (2).wsz", "x (3).wsz"… Nunca devuelve un nombre que
+     * ya exista, así que colocar el archivo con este nombre jamás sobrescribe ni borra una copia existente.
+     */
+    fun destinoSinColision(nombre: String, existe: (String) -> Boolean): String {
+        if (!existe(nombre)) return nombre
+        val base = nombre.removeSuffix(".wsz")
+        var i = 2
+        while (existe("$base ($i).wsz")) i++
+        return "$base ($i).wsz"
+    }
+}

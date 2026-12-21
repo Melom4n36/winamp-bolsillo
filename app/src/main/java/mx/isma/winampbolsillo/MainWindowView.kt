@@ -172,30 +172,58 @@ class MainWindowView(context: Context) : View(context) {
     }
 
     private fun drawPosbar(s: Skin) {
-        if (BarraProgreso.usaBarraExterna(s.name)) return
         val pb = s.src("posbar.bmp", k)
         val completo = pb != null && pb.bmp.width >= 307 * pb.f && pb.bmp.height >= 10 * pb.f
-        if (BarraProgreso.necesitaGuia(s.name, completo)) {
-            drawSeekGuide(s)
-            return
-        }
-        blit(pb, 0, 0, 248, 10, 16, 72)
-        if (durationMs > 0) {
-            val f = if (dragPos >= 0) dragPos else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
-            blit(pb, if (pressed == "pos") 278 else 248, 0, 29, 10, 16 + (f * (248 - 29)).roundToInt(), 72)
+        when (BarraProgreso.intervencion(s.name, completo)) {
+            Intervencion.FRANJA_EXTERNA -> return                  // la barra va en la franja externa (MainActivity)
+            Intervencion.GUIA_MINIMA -> { drawSeekGuide(s); return } // recurso incompleto: intervención mínima
+            Intervencion.NORMAL, Intervencion.CONSERVAR_INDICADOR -> {
+                // Se CONSERVA el indicador propio (fondo + perilla). En INTEGRADA se añade solo la línea de recorrido.
+                blit(pb, 0, 0, 248, 10, 16, 72)
+                if (BarraProgreso.intervencion(s.name, completo) == Intervencion.CONSERVAR_INDICADOR) dibujarRecorrido(s)
+                if (durationMs > 0) {
+                    val f = if (dragPos >= 0) dragPos else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+                    blit(pb, if (pressed == "pos") 278 else 248, 0, 29, 10, 16 + (f * (248 - 29)).roundToInt(), 72)
+                }
+            }
         }
     }
 
-    /** Guía fina sobre el fondo original; el área táctil conserva las dimensiones habituales. */
-    private fun drawSeekGuide(s: Skin) {
+    /** Color de acento para la guía/recorrido, tomado del estilo del skin. */
+    private fun colorGuia(s: Skin): Int {
         val name = s.name.lowercase(java.util.Locale.ROOT)
-        val color = when {
+        return when {
             "fallout" in name && "amber" in name -> Color.rgb(255, 194, 105)
             "fallout" in name -> Color.rgb(164, 245, 129)
             "carnival" in name -> Color.rgb(255, 220, 122)
             "amptech" in name -> Color.rgb(169, 224, 242)
             else -> Color.rgb(224, 229, 230)
         }
+    }
+
+    /**
+     * Línea de recorrido discreta para skins INTEGRADAS que SÍ conservan su perilla: aclara por dónde corre la barra
+     * sin añadir un segundo indicador (no dibuja punto; la perilla propia es el indicador) y sin tapar controles.
+     * Va debajo de la perilla (se dibuja antes que ella).
+     */
+    private fun dibujarRecorrido(s: Skin) {
+        val left = 30.5f * k
+        val right = 249.5f * k
+        val y = 77f * k
+        seekGuide.color = Color.BLACK
+        seekGuide.alpha = 80
+        seekGuide.strokeWidth = 1.6f * k
+        oc.drawLine(left, y, right, y, seekGuide)
+        seekGuide.color = colorGuia(s)
+        seekGuide.alpha = 110
+        seekGuide.strokeWidth = 0.5f * k
+        oc.drawLine(left, y, right, y, seekGuide)
+        seekGuide.alpha = 255
+    }
+
+    /** Guía fina sobre el fondo original cuando el recurso no permite conservar la perilla; el área táctil no cambia. */
+    private fun drawSeekGuide(s: Skin) {
+        val color = colorGuia(s)
         val left = 30.5f * k
         val right = 249.5f * k
         val y = 77f * k

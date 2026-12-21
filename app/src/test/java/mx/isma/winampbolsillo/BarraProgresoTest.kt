@@ -67,4 +67,33 @@ class BarraProgresoTest {
         assertEquals(ModoBarra.INTEGRADA, BarraProgreso.modo("INTOLERANT3D & LOIDEN - REMAKE", true))
         assertTrue(BarraProgreso.usaBarraExterna("expensive hi-fi 1.1"))
     }
+
+    // --- intervención: qué dibuja la ventana según el recurso real de la skin
+
+    @Test fun una_integrada_con_posbar_completo_conserva_su_perilla() {
+        // Cold-Pak, Doritos, los Pip-Boy 3000, Internet Archive, MetaCon, intolerant3D: posbar 307x10 (medido).
+        for (n in listOf("Cold-Pak", "Doritos_NachoAmp", "Fallout_Pip-Boy_3000_Amber_v4", "MetaCon_v1_2", "intolerant3D & loiden - remake")) {
+            assertEquals("conserva: $n", Intervencion.CONSERVAR_INDICADOR, BarraProgreso.intervencion(n, true))
+        }
+    }
+
+    @Test fun una_integrada_con_recurso_incompleto_usa_la_intervencion_minima() {
+        // AmpTech4 (307x6), GILTamp (307x4), Hitman47 (307x3), NeoN (307x8): la perilla no se puede dibujar → guía mínima.
+        for (n in listOf("AmpTech4", "GILTamp_1a", "Hitman47", "NeoN_Orange_v1")) {
+            assertEquals("mínima: $n", Intervencion.GUIA_MINIMA, BarraProgreso.intervencion(n, false))
+        }
+    }
+
+    @Test fun la_franja_externa_no_depende_del_recurso() {
+        assertEquals(Intervencion.FRANJA_EXTERNA, BarraProgreso.intervencion("CarnivalNight", true))
+        assertEquals(Intervencion.FRANJA_EXTERNA, BarraProgreso.intervencion("CarnivalNight", false))
+    }
+
+    @Test fun una_skin_normal_completa_dibuja_normal_sin_recorrido() {
+        assertEquals(Intervencion.NORMAL, BarraProgreso.intervencion("Purple Glow", true))
+    }
+
+    @Test fun una_skin_desconocida_con_posbar_incompleto_cae_a_guia_minima() {
+        assertEquals(Intervencion.GUIA_MINIMA, BarraProgreso.intervencion("importada rara", false))
+    }
 }

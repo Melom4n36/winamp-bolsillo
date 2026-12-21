@@ -41,8 +41,9 @@
       "mx.isma.winampbolsillo.BackupCoreTest": 85,
       "mx.isma.winampbolsillo.PlaylistEditorTest": 40,
       "mx.isma.winampbolsillo.ControlAnteriorTest": 6,
-      "mx.isma.winampbolsillo.BarraProgresoTest": 7,
+      "mx.isma.winampbolsillo.BarraProgresoTest": 12,
       "mx.isma.winampbolsillo.SkinRetiroTest": 6,
+      "mx.isma.winampbolsillo.SkinImportTest": 7,
       "mx.isma.winampbolsillo.ContrasteListaTest": 3
     },
     "robolectric": {

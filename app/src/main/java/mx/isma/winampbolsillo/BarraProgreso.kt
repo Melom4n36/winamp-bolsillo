@@ -28,12 +28,13 @@ internal object BarraProgreso {
     )
 
     /**
-     * Skins cuya banda de posbar está ocupada por ilustración, controles o etiquetas: usan la barra EXTERNA (franja
-     * debajo de la skin). Verificado por reconstrucción de render (recuadro sobre la banda y=72..82), pendiente de
-     * confirmar en el teléfono. Incluye Expensive Hi-Fi (único probado en Android).
+     * Skins cuya barra interna es inexistente, ilegible o no puede hacerse usable sin estorbar controles/ilustración:
+     * usan la barra EXTERNA (franja debajo de la skin). Clasificación PROVISIONAL por reconstrucción de render
+     * (recuadro sobre la banda y=72..82); NINGUNA está probada en Android. (Isma probó EXP 59 con la guía superpuesta,
+     * no este prototipo de franja externa, que aún no se ha compilado ni probado en el teléfono.)
      */
     private val barraExterna = setOf(
-        "expensivehifi11",              // probado en Android
+        "expensivehifi11",              // prototipo de franja NO probado en Android (Isma probó EXP 59 con guía)
         "carnivalnight",                // cadenas + personaje (Knuckles) en la banda
         "commanderkeen4",               // etiquetas VOLUME/BALANCE/EQ/PL en la banda
         "kirbyamp",                     // lentes y estrellas ilustradas
@@ -70,6 +71,22 @@ internal object BarraProgreso {
     /** Se dibuja la guía fina superpuesta dentro del espacio de la skin. */
     fun necesitaGuia(nombre: String, recursoCompleto: Boolean): Boolean =
         modo(nombre, recursoCompleto) == ModoBarra.INTEGRADA
+
+    /**
+     * Qué dibujar exactamente, ya conocido el recurso:
+     *  - FRANJA_EXTERNA: nada en la skin; barra abajo.
+     *  - NORMAL: fondo + perilla propios.
+     *  - CONSERVAR_INDICADOR: la skin TRAE posbar completo (fondo + perilla usables) → se conserva su perilla y se
+     *    añade solo una línea de recorrido discreta. Un solo indicador, una sola zona táctil.
+     *  - GUIA_MINIMA: el recurso está incompleto (sin fondo/perilla usables) → guía fina con punto (intervención mínima).
+     */
+    fun intervencion(nombre: String, recursoCompleto: Boolean): Intervencion = when {
+        usaBarraExterna(nombre) -> Intervencion.FRANJA_EXTERNA
+        !necesitaGuia(nombre, recursoCompleto) -> Intervencion.NORMAL
+        recursoCompleto -> Intervencion.CONSERVAR_INDICADOR
+        else -> Intervencion.GUIA_MINIMA
+    }
 }
 
 enum class ModoBarra { NORMAL, INTEGRADA, EXTERNA }
+enum class Intervencion { NORMAL, CONSERVAR_INDICADOR, GUIA_MINIMA, FRANJA_EXTERNA }

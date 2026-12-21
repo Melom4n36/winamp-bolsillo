@@ -1057,15 +1057,26 @@ class MainActivity : ComponentActivity() {
         Thread {
             var n = 0
             var last: java.io.File? = null
+            val dir = Skin.dir(this)
             for (u in uris) {
-                val name = displayName(u).let { if (it.endsWith(".wsz", true) || it.endsWith(".zip", true)) it.substringBeforeLast('.') + ".wsz" else "$it.wsz" }
-                val out = java.io.File(Skin.dir(this), name)
+                val name = SkinImport.nombreArchivo(displayName(u))
+                // Paso 1: se valida en un archivo TEMPORAL (sin extensión .wsz, no aparece en el selector si quedara suelto),
+                //    así una importación fallida nunca toca un archivo existente.
+                val tmp = java.io.File(dir, "importando-${System.nanoTime()}.tmp")
                 val ok = runCatching {
-                    contentResolver.openInputStream(u)?.use { i -> out.outputStream().use { i.copyTo(it) } }
-                    Skin.fromFile(this, out) != null
+                    contentResolver.openInputStream(u)?.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                    Skin.fromFile(this, tmp) != null
                 }.getOrDefault(false)
+                if (!ok) { tmp.delete(); continue }   // inválida: solo se borra el temporal, nada del usuario
+                // Paso 2: nombre de destino que NO colisiona: una copia existente se conserva (no se sobrescribe ni borra).
+                val finalName = SkinImport.destinoSinColision(name) { java.io.File(dir, it).exists() }
+                val out = java.io.File(dir, finalName)
+                val movido = runCatching { tmp.renameTo(out) || (tmp.copyTo(out, overwrite = false).let { true }) }.getOrDefault(false)
+                tmp.delete()
+                if (!movido) continue
+                n++
                 // Una skin retirada identificada se conserva en disco pero NO se aplica sola tras importarla.
-                if (ok) { n++; if (SkinRetiro.aplicableTrasImportar(name)) last = out } else out.delete()
+                if (SkinRetiro.aplicableTrasImportar(finalName)) last = out
             }
             runOnUiThread {
                 toast(if (n > 0) "$n skin(s) importado(s)" else "No pude leer esos archivos como skins .wsz")
