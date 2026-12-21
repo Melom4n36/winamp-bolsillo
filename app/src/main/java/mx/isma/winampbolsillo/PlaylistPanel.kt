@@ -36,6 +36,10 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
     }
 
     private var colors = Skin.PlColors(Color.GREEN, Color.WHITE, Color.BLACK, Color.rgb(0, 0, 198))
+    private val coloresLegibles = HashMap<Pair<Int, Int>, Int>()
+    private fun legible(texto: Int, fondo: Int) = coloresLegibles.getOrPut(texto to fondo) {
+        ContrasteLista.legible(texto, fondo)
+    }
     private val header = TextView(context)
     private val tip = TextView(context)
     private val emptyText = TextView(context)
@@ -67,14 +71,15 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
             val info = TrackInfo.peek(uri)
             if (info == null) TrackInfo.load(context, uri) { notifyDataSetChanged(); updateTotal() }
             val cur = position == host.currentIndex()
-            val color = if (cur) colors.current else colors.normal
-            row.setBackgroundColor(if (position == selected) colors.selectedBg else colors.normalBg)
+            val fondo = if (position == selected) colors.selectedBg else colors.normalBg
+            val color = legible(if (cur) colors.current else colors.normal, fondo)
+            row.setBackgroundColor(fondo)
             // La portada se enlaza por URI: una fila reciclada nunca muestra la carátula de otra canción (ver PlaylistCovers).
             PlaylistCovers.enlazar(row.getChildAt(0) as ImageView, uri, dp(34) * 2)
             (row.getChildAt(1) as TextView).apply {
                 val bad = FailedTracks.has(context, uri)
                 text = (if (bad) "⚠ " else "") + "${position + 1}. ${TrackInfo.label(context, uri)}"
-                alpha = if (bad) 0.5f else 1f
+                alpha = 1f // el aviso ⚠ distingue el fallo sin sacrificar legibilidad
                 setTextColor(color)
                 typeface = if (cur) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
@@ -97,7 +102,7 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         tip.apply {
             text = "Toca una canción para oírla. Mantenla presionada para subirla, bajarla, ponerla después de la actual o quitarla."
-            textSize = 11f; gravity = Gravity.CENTER; alpha = 0.8f
+            textSize = 11f; gravity = Gravity.CENTER
             setPadding(dp(10), dp(4), dp(10), dp(6))
         }
         addView(tip, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -157,21 +162,22 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
     }
 
     private fun applyColors() {
+        coloresLegibles.clear()
         setBackgroundColor(colors.normalBg)
         list.setBackgroundColor(colors.normalBg)
         list.cacheColorHint = colors.normalBg
         header.setBackgroundColor(colors.selectedBg)
-        header.setTextColor(colors.current)
-        tip.setTextColor(colors.normal)
-        search.setTextColor(colors.current)
-        search.setHintTextColor(colors.normal and 0x00FFFFFF or 0x99000000.toInt())
+        header.setTextColor(legible(colors.current, colors.selectedBg))
+        tip.setTextColor(legible(colors.normal, colors.normalBg))
+        search.setTextColor(legible(colors.current, colors.selectedBg))
+        search.setHintTextColor(legible(colors.normal, colors.selectedBg))
         val pc = colors // dentro de GradientDrawable.apply, "colors" sería la propiedad del dibujable
         search.background = GradientDrawable().apply {
-            setColor(pc.selectedBg); setStroke(dp(1), pc.normal); cornerRadius = dp(4).toFloat()
+            setColor(pc.selectedBg); setStroke(dp(1), legible(pc.normal, pc.selectedBg)); cornerRadius = dp(4).toFloat()
         }
-        emptyText.setTextColor(colors.normal)
+        emptyText.setTextColor(legible(colors.normal, colors.normalBg))
         footer.setBackgroundColor(colors.normalBg)
-        totalText.setTextColor(colors.normal)
+        totalText.setTextColor(legible(colors.normal, colors.normalBg))
         for (i in 0 until footer.childCount) (footer.getChildAt(i) as? Button)?.let { styleBtn(it) }
         refresh()
     }
@@ -231,10 +237,10 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
     }
 
     private fun styleBtn(b: Button) {
-        b.setTextColor(colors.current)
+        b.setTextColor(legible(colors.current, colors.selectedBg))
         val pc = colors
         b.background = GradientDrawable().apply {
-            setColor(pc.selectedBg); setStroke(dp(1), pc.normal); cornerRadius = dp(2).toFloat()
+            setColor(pc.selectedBg); setStroke(dp(1), legible(pc.normal, pc.selectedBg)); cornerRadius = dp(2).toFloat()
         }
     }
 

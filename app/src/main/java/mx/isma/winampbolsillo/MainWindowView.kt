@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.view.MotionEvent
@@ -73,6 +74,7 @@ class MainWindowView(context: Context) : View(context) {
     // El redibujo periódico no fuerza el repintado completo; cualquier otro invalidate() sí.
     private val redraw = Runnable { isRedrawTick = true; invalidate(); isRedrawTick = false }
     private val pixel = Paint().apply { isFilterBitmap = false; isAntiAlias = false; isDither = false }
+    private val seekGuide = Paint().apply { isAntiAlias = true; strokeCap = Paint.Cap.ROUND }
     private val src = Rect()
     private val dst = Rect()
     private val full = Rect()
@@ -152,7 +154,7 @@ class MainWindowView(context: Context) : View(context) {
         restore(s, 24, 43, 76, 16); drawSpectrum(s); drawOverlay(s, 24, 43, 76, 16)
         restore(s, 36, 26, 66, 13); drawTimeAndBlink(s); drawOverlay(s, 36, 26, 66, 13)
         restore(s, 111, 27, 154, 6); drawMarquee(s); drawOverlay(s, 111, 27, 154, 6)
-        drawPosbar(s); drawOverlay(s, 16, 72, 248, 10)
+        restore(s, 16, 72, 248, 10); drawPosbar(s); drawOverlay(s, 16, 72, 248, 10)
     }
 
     private fun drawTimeAndBlink(s: Skin) {
@@ -171,11 +173,50 @@ class MainWindowView(context: Context) : View(context) {
 
     private fun drawPosbar(s: Skin) {
         val pb = s.src("posbar.bmp", k)
+        val completo = pb != null && pb.bmp.width >= 307 * pb.f && pb.bmp.height >= 10 * pb.f
+        if (BarraProgreso.necesitaGuia(s.name, completo)) {
+            drawSeekGuide(s)
+            return
+        }
         blit(pb, 0, 0, 248, 10, 16, 72)
         if (durationMs > 0) {
             val f = if (dragPos >= 0) dragPos else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
             blit(pb, if (pressed == "pos") 278 else 248, 0, 29, 10, 16 + (f * (248 - 29)).roundToInt(), 72)
         }
+    }
+
+    /** Guía fina sobre el fondo original; el área táctil conserva las dimensiones habituales. */
+    private fun drawSeekGuide(s: Skin) {
+        val name = s.name.lowercase(java.util.Locale.ROOT)
+        val color = when {
+            "fallout" in name && "amber" in name -> Color.rgb(255, 194, 105)
+            "fallout" in name -> Color.rgb(164, 245, 129)
+            "carnival" in name -> Color.rgb(255, 220, 122)
+            "amptech" in name -> Color.rgb(169, 224, 242)
+            else -> Color.rgb(224, 229, 230)
+        }
+        val left = 30.5f * k
+        val right = 249.5f * k
+        val y = 77f * k
+        seekGuide.color = Color.BLACK
+        seekGuide.alpha = 170
+        seekGuide.strokeWidth = 2.2f * k
+        oc.drawLine(left, y, right, y, seekGuide)
+        seekGuide.color = color
+        seekGuide.alpha = 175
+        seekGuide.strokeWidth = 0.65f * k
+        oc.drawLine(left, y, right, y, seekGuide)
+        if (durationMs > 0) {
+            val f = if (dragPos >= 0) dragPos else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+            val x = left + f * (right - left)
+            seekGuide.color = Color.BLACK
+            seekGuide.alpha = 220
+            oc.drawCircle(x, y, 2.2f * k, seekGuide)
+            seekGuide.color = color
+            seekGuide.alpha = 255
+            oc.drawCircle(x, y, 1.3f * k, seekGuide)
+        }
+        seekGuide.alpha = 255
     }
 
     private fun blit(b: Skin.Src?, sx: Int, sy: Int, w: Int, h: Int, dx: Int, dy: Int) {

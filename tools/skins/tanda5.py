@@ -69,7 +69,7 @@ PIXEL_OLD = {"Zelda_Amp_3", "ascii"}
 SOLO_HD = ["AmpTech4", "Bento_Classified", "Deus_Ex_Amp_by_AJ", "Fallout_Pip-Boy_3000_Amber_v4", "Fallout_Pip-Boy_3000_Green_v4",
            "Fruity_Loops_AMP", "NeoN_Orange_v1", "New_Idea_3_-_Alien_Metalloid_", "Purple_Glow", "Radar_Amp", "STARTREK",
            "SoundLair_v1_21", "Winamp3_Classified_v5.5", "Winamp5_Classified_v5.5", "XBOX_MasterAmp", "Yunaofffx",
-           "Zelda_Amp_3", "ascii", "diablo_ii", "hpcalc_hp49g", "tricorder"]
+           "Zelda_Amp_3", "ascii", "hpcalc_hp49g", "tricorder"]
 
 
 def main():

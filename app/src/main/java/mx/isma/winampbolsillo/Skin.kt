@@ -122,9 +122,12 @@ class Skin private constructor(
 
         fun installed(context: Context): List<File> {
             installBundled(context)
-            return dir(context).listFiles { f -> f.name.endsWith(".wsz", true) }.orEmpty()
+            // Se retira Diablo II del selector, conservando cualquier copia ya instalada en el dispositivo.
+            return dir(context).listFiles { f -> f.name.endsWith(".wsz", true) && !retirada(f.name) }.orEmpty()
                 .sortedBy { it.name.lowercase() }
         }
+
+        fun retirada(nombre: String) = nombre.equals("diablo_ii.wsz", ignoreCase = true)
 
         /** Copia los skins que vienen dentro del APK (assets/skins_bundled) la primera vez. */
         fun installBundled(context: Context) {

@@ -1079,7 +1079,7 @@ class MainActivity : ComponentActivity() {
 
     private fun loadSavedSkin() {
         val name = prefs.getString("skin", "") ?: ""
-        val f = if (name.isEmpty()) null else java.io.File(Skin.dir(this), name).takeIf { it.exists() }
+        val f = if (name.isEmpty() || Skin.retirada(name)) null else java.io.File(Skin.dir(this), name).takeIf { it.exists() }
         applySkin(f)
     }
 
