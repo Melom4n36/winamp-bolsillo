@@ -102,13 +102,16 @@ class PlaylistRepo(private val dir: File) {
     private fun archivoDe(name: String): File? {
         if (name == CURRENT) return File(dir, CURRENT)
         val todas = candidatas()
-        todas.firstOrNull { mostrado(it) == name }?.let { return it }
+        todas.firstOrNull { mostrado(it) == name }?.let { return it }                       // primero la coincidencia exacta
+        todas.firstOrNull { mostrado(it).equals(name, ignoreCase = true) }?.let { return it } // una playlist es la misma sin distinguir mayúsculas (igual que [existe]/[validarNombre])
         return todas.firstOrNull { it.name == PlaylistNames.safe(name) + ".json" && doc(it)?.nombre == null }
     }
 
     fun files(): List<File> = candidatas()
     fun names(): List<String> = candidatas().map { mostrado(it) }.sortedBy { it.lowercase() }
-    fun existe(name: String): Boolean = names().any { it.equals(name.trim(), ignoreCase = true) }
+    fun existe(name: String): Boolean = existente(name) != null
+    /** El nombre mostrado tal como está guardado, encontrándolo sin distinguir mayúsculas; null si no existe. */
+    fun existente(name: String): String? { val n = name.trim(); return names().firstOrNull { it.equals(n, ignoreCase = true) } }
 
     fun validarNombre(raw: String, ignorando: String? = null): NombreValidado {
         val n = raw.trim()
@@ -129,7 +132,9 @@ class PlaylistRepo(private val dir: File) {
         // Con repetidas, la metadata se busca por URI: todas las copias de una canción comparten sus datos de reconocimiento.
         val meta = previo?.pistas?.associateBy { it.uri }
         val pistas = if (meta.isNullOrEmpty()) null else uris.map { meta[it] ?: TrackMeta(it) }
-        val d = PlaylistDoc(if (name == CURRENT) null else name, uris, if (uris.isEmpty()) 0 else index.coerceIn(0, uris.size - 1), positionMs.coerceAtLeast(0), pistas, previo?.extra.orEmpty())
+        // Al sobrescribir se conserva el nombre YA guardado (no se renombra por un cambio de mayúsculas al teclear): menos sorpresa.
+        val nombre = if (name == CURRENT) null else (previo?.nombre ?: name)
+        val d = PlaylistDoc(nombre, uris, if (uris.isEmpty()) 0 else index.coerceIn(0, uris.size - 1), positionMs.coerceAtLeast(0), pistas, previo?.extra.orEmpty())
         AtomicFiles.write(f, PlaylistCodec.write(d), conCopia = true)
     }
 

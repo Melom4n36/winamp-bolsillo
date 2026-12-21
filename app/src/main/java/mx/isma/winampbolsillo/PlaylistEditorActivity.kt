@@ -50,9 +50,12 @@ class PlaylistEditorActivity : ComponentActivity() {
     private fun dp(v: Int) = K.dp(this, v)
     private fun aviso(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
 
+    /** Canciones elegidas que llegaron antes de que la playlist terminara de cargar (p. ej. pantalla recreada): se aplican al cargar. */
+    private var pendientesTrasCarga: List<String>? = null
+
     private val elegir = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val uris = r.data?.getStringArrayListExtra(LibraryActivity.EXTRA_URIS).orEmpty()
-        if (r.resultCode == RESULT_OK && uris.isNotEmpty() && cargada) alElegir(uris)
+        if (r.resultCode == RESULT_OK && uris.isNotEmpty()) { if (cargada) alElegir(uris) else pendientesTrasCarga = uris }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -113,6 +116,7 @@ class PlaylistEditorActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed) return@post
                 if (l == null) { aviso("No pude abrir esa playlist"); finish(); return@post }
                 editor = PlaylistEditor(l.uris); cargada = true; refrescar()
+                pendientesTrasCarga?.let { pendientesTrasCarga = null; alElegir(it) }
             }
         }
     }

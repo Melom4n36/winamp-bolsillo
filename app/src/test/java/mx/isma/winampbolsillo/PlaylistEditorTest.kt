@@ -258,4 +258,58 @@ class PlaylistEditorTest {
         assertEquals(8 * 1024 * 1024, CoverMath.presupuestoBytes(1024L * 1024 * 1024))
         assertEquals(4 * 1024 * 1024, CoverMath.presupuestoBytes(64L * 1024 * 1024))
     }
+
+    // ------------------------------------------------------------------ guardar la cola: no sobrescribir por accidente (punto 2)
+
+    @Test fun existente_devuelve_el_nombre_canonico_sin_distinguir_mayusculas() {
+        val r = repo(); r.crear("Rock")
+        assertEquals("Rock", r.existente("rock"))
+        assertEquals("Rock", r.existente("  ROCK "))
+        assertNull(r.existente("Pop"))
+        assertTrue(r.existe("rOcK")); assertFalse(r.existe("pop"))
+    }
+
+    @Test fun guardar_con_otra_capitalizacion_sobrescribe_la_misma_y_no_crea_duplicado() {
+        val d = carpeta(); val r = repo(d)
+        r.crear("Rock"); r.save("Rock", lista(1, 2, 3))
+        r.save("rock", lista(9))                                            // mismo nombre, otra capitalización
+        val repo2 = repo(d)
+        assertEquals(listOf("Rock"), repo2.names())                        // sigue habiendo UNA sola playlist
+        assertEquals(lista(9), repo2.load("Rock")!!.uris)                  // y quedó reemplazada
+        assertEquals(1, d.listFiles()!!.count { it.name.endsWith(".json") })
+    }
+
+    @Test fun sobrescribir_conserva_el_nombre_guardado_anterior() {
+        val d = carpeta(); val r = repo(d)
+        r.crear("Fiesta"); r.save("Fiesta", lista(1))
+        r.save("FIESTA", lista(2, 3))                                       // teclear otra capitalización NO renombra
+        assertEquals(listOf("Fiesta"), repo(d).names())
+        assertEquals(lista(2, 3), repo(d).load("FIESTA")!!.uris)
+    }
+
+    @Test fun guardar_un_nombre_que_no_existe_crea_una_playlist_aparte() {
+        val d = carpeta(); val r = repo(d)
+        r.crear("Rock"); r.save("Rock", lista(1))
+        assertNull(r.existente("Jazz"))
+        r.save("Jazz", lista(2, 2))                                         // repetida intencional en una lista nueva
+        assertEquals(listOf("Jazz", "Rock"), repo(d).names())
+        assertEquals(lista(2, 2), repo(d).load("Jazz")!!.uris)
+        assertEquals(lista(1), repo(d).load("Rock")!!.uris)
+    }
+
+    @Test fun una_lista_antigua_se_detecta_como_existente_y_se_sobrescribe_en_su_archivo() {
+        val d = carpeta()
+        File(d, "vieja.json").writeText("""{"uris":["a","b"],"index":0,"position":0}""")
+        val r = repo(d)
+        assertEquals("vieja", r.existente("VIEJA"))                         // se reconoce aunque no guarde nombre dentro
+        r.save("vieja", lista(5, 6, 5))
+        assertEquals(1, d.listFiles()!!.count { it.name.endsWith(".json") })
+        assertEquals(lista(5, 6, 5), repo(d).load("vieja")!!.uris)
+    }
+
+    @Test fun el_muestreo_y_el_presupuesto_cubren_la_lista_de_la_cola_igual_que_el_editor() {
+        // Misma matemática de portadas para PlaylistPanel y el editor (una sola implementación).
+        assertEquals(1, CoverMath.muestreo(60, 60, 68))
+        assertTrue(CoverMath.presupuestoBytes(Runtime.getRuntime().maxMemory()) in (2 * 1024 * 1024)..(8 * 1024 * 1024))
+    }
 }

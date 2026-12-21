@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -55,7 +56,8 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
             val position = shown.getOrElse(row0) { 0 }
             val row = (convertView as? LinearLayout) ?: LinearLayout(context).apply {
                 orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), dp(9), dp(8), dp(9))
+                setPadding(dp(8), dp(7), dp(8), dp(7))
+                addView(ImageView(context), LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(9) })
                 addView(TextView(context).apply {
                     textSize = 14f; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
                 }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
@@ -67,14 +69,16 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
             val cur = position == host.currentIndex()
             val color = if (cur) colors.current else colors.normal
             row.setBackgroundColor(if (position == selected) colors.selectedBg else colors.normalBg)
-            (row.getChildAt(0) as TextView).apply {
+            // La portada se enlaza por URI: una fila reciclada nunca muestra la carátula de otra canción (ver PlaylistCovers).
+            PlaylistCovers.enlazar(row.getChildAt(0) as ImageView, uri, dp(34) * 2)
+            (row.getChildAt(1) as TextView).apply {
                 val bad = FailedTracks.has(context, uri)
                 text = (if (bad) "⚠ " else "") + "${position + 1}. ${TrackInfo.label(context, uri)}"
                 alpha = if (bad) 0.5f else 1f
                 setTextColor(color)
                 typeface = if (cur) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
-            (row.getChildAt(1) as TextView).apply {
+            (row.getChildAt(2) as TextView).apply {
                 text = info?.durationMs?.takeIf { it > 0 }?.let { fmt(it) } ?: ""
                 setTextColor(color)
             }

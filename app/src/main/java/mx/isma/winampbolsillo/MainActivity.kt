@@ -500,6 +500,11 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) PlaylistCovers.vaciar()
+    }
+
     /**
      * La conexión con el reproductor vive mientras exista la pantalla (no se suelta al abrir
      * el selector de archivos). Si eliges canciones antes de que conecte, se guardan y se
@@ -960,16 +965,32 @@ class MainActivity : ComponentActivity() {
         if (currentUris().isEmpty()) { toast("La lista está vacía"); return }
         val input = android.widget.EditText(this).apply { hint = "Nombre de la lista"; setSingleLine() }
         android.app.AlertDialog.Builder(this)
-            .setTitle("Guardar lista")
+            .setTitle("Guardar la cola como playlist")
             .setView(input)
             .setPositiveButton("Guardar") { _, _ ->
                 val name = input.text.toString().trim()
-                if (name.isEmpty()) toast("Ponle un nombre")
-                else if (PlaylistStore.save(this, name, currentUris())) toast("Lista \"$name\" guardada")
-                else toast("Hay una restauración en curso: espera a que termine y vuelve a guardar")
+                if (name.isEmpty()) { toast("Ponle un nombre"); return@setPositiveButton }
+                // Si ya existe (sin distinguir mayúsculas), se avisa ANTES de reemplazar; cancelar conserva la anterior.
+                val existente = PlaylistStore.existing(this, name)
+                if (existente != null) confirmarSobrescribir(existente) else guardarCola(name)
             }
             .setNegativeButton("Cancelar", null)
             .show()
+    }
+
+    /** [nombre] es el de la playlist que ya existe (su capitalización real); al reemplazar se conserva ese nombre. */
+    private fun confirmarSobrescribir(nombre: String) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Ya existe esa playlist")
+            .setMessage("Ya tienes una playlist llamada \"$nombre\". ¿Reemplazar su contenido con la cola actual? Esto no se puede deshacer.")
+            .setPositiveButton("Reemplazar") { _, _ -> guardarCola(nombre) }
+            .setNegativeButton("Cancelar", null)   // conserva la playlist anterior
+            .show()
+    }
+
+    private fun guardarCola(name: String) {
+        if (PlaylistStore.save(this, name, currentUris())) toast("Lista \"$name\" guardada")
+        else toast(PlaylistStore.RESTAURANDO)
     }
 
     /**

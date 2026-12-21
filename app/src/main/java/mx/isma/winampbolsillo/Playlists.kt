@@ -93,6 +93,8 @@ object PlaylistStore {
     }
 
     fun exists(context: Context, name: String): Boolean = repo(context).existe(name)
+    /** El nombre de la playlist existente que coincide sin distinguir mayúsculas, o null. Para avisar antes de sobrescribir. */
+    fun existing(context: Context, name: String): String? = repo(context).existente(name)
 
     class Loaded(val uris: List<String>, val index: Int, val positionMs: Long)
 
