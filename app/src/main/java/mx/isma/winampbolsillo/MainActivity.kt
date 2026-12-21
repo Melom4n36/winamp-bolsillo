@@ -27,6 +27,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -295,6 +296,10 @@ class MainActivity : ComponentActivity() {
         vizFrame.addView(overlay, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(12)) })
         plPanel = PlaylistPanel(this, plHost).apply { visibility = View.GONE }
         vizFrame.addView(plPanel, FrameLayout.LayoutParams(MATCH, MATCH))
+        // Atrás (gesto o botón) cierra la lista sobre MilkDrop reusando el mismo cierre que la «✕»; solo activo
+        // mientras la lista está visible, así que con la lista cerrada el atrás sigue su comportamiento normal.
+        // Si el teclado de búsqueda está abierto, el sistema lo cierra con el primer atrás antes de llegar aquí.
+        onBackPressedDispatcher.addCallback(this, cerrarListaAtras)
 
         mainWin = MainWindowView(this).apply { listener = mainListener }
         topPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
@@ -666,8 +671,23 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------- Ventana principal con skin ----------
+    /**
+     * Botón «anterior» combinado, compartido por el botón de la skin y el de la barra flotante de MilkDrop:
+     * si la actual lleva más de 3 s (o no hay anterior) reinicia; si no, va a la anterior; sin canciones no hace nada.
+     * Usa solo seek, así que conserva el estado de reproducción o pausa. La notificación/pantalla de bloqueo usan la
+     * misma regla a través de seekToPrevious() del reproductor (ver PlaybackService.maxSeekToPreviousPositionMs).
+     */
+    private fun anteriorCombinado() {
+        val c = controller ?: return
+        when (ControlAnterior.decidir(c.mediaItemCount > 0, c.currentPosition, c.hasPreviousMediaItem())) {
+            AccionAnterior.NADA -> {}
+            AccionAnterior.REINICIAR -> c.seekTo(0)
+            AccionAnterior.ANTERIOR -> c.seekToPreviousMediaItem()
+        }
+    }
+
     private val mainListener = object : MainWindowView.Listener {
-        override fun onPrev() { controller?.seekToPreviousMediaItem() }
+        override fun onPrev() { anteriorCombinado() }
         override fun onPlay() {
             val c = controller ?: return
             if (c.mediaItemCount == 0) { showAddMenu(mainWin, append = false); return }
@@ -847,12 +867,18 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------- Lista de reproducción ----------
+    /** Habilitado solo mientras la lista está encima de MilkDrop; cierra reusando [togglePlaylist] (la misma vía que la «✕»). */
+    private val cerrarListaAtras = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { if (plPanel.visibility == View.VISIBLE) togglePlaylist() }
+    }
+
     private fun togglePlaylist() {
         val show = plPanel.visibility != View.VISIBLE
         plPanel.visibility = if (show) View.VISIBLE else View.GONE
         mainWin.plOn = show
         viz.active = !show && prefs.getBoolean("showViz", true) // con la lista encima, MilkDrop deja de dibujarse
         if (!show) plPanel.clearSearch()
+        cerrarListaAtras.isEnabled = show   // atrás cierra la lista solo mientras está visible
         mainWin.invalidate()
         if (show) { plPanel.refresh(); plPanel.scrollToCurrent() }
     }
@@ -1341,7 +1367,7 @@ class MainActivity : ComponentActivity() {
         }
         fun icon(res: Int, desc: String, accent: Int = K.TURQUESA, act: () -> Unit) =
             BarButton(this, res, "", accent).apply { contentDescription = desc; setOnClickListener { act(); pokeOverlay() } }
-        o.addView(icon(R.drawable.ic_k_player_skip_back, "Canción anterior") { controller?.seekToPreviousMediaItem() }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        o.addView(icon(R.drawable.ic_k_player_skip_back, "Reiniciar o canción anterior") { anteriorCombinado() }, LinearLayout.LayoutParams(dp(46), dp(46)))
         ovPlay = icon(R.drawable.ic_k_player_play_f, "Reproducir o pausar") {
             val c = controller ?: return@icon
             if (c.isPlaying) c.pause() else { stopped = false; c.play() }

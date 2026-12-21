@@ -86,6 +86,10 @@ class PlaybackService : MediaLibraryService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            // El botón «anterior» de la notificación y la pantalla de bloqueo pasa por seekToPrevious() del reproductor,
+            // que con este umbral aplica la MISMA regla que los controles de la app: >3 s reinicia, si no va a la anterior.
+            // Se fija explícito (no se deja al valor por omisión) para que coincida con ControlAnterior.UMBRAL_MS.
+            .setMaxSeekToPreviousPositionMs(ControlAnterior.UMBRAL_MS)
             .build()
         SleepTimer.attach(player)
         exo = player
