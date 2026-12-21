@@ -1,25 +1,27 @@
-.gradle/
-build/
-local.properties
-.idea/
-*.iml
-.cxx/
-.externalNativeBuild/
-# Se descargan en la compilación (ver .github/workflows/build.yml)
-app/src/main/cpp/projectm/
-app/src/main/assets/presets/
-app/src/main/assets/textures/
-app/src/main/assets/presets_index.txt
-app/src/main/assets/miwinamp/
-app/src/main/assets/miwinamp_textures/
-app/src/main/assets/miwinamp_index.txt
 
 # Compilación local (tools/compilar.ps1)
-.recursos-cache/
-salidas/
 # Llaves de firma: NUNCA en Git (la de depuración app/debug.keystore se conserva hasta la migración)
+# Se descargan en la compilación (ver .github/workflows/build.yml)
+*.iml
 *.jks
 *.p12
 *.pfx
-keystore.properties
+*.pyc
+.cxx/
+.externalNativeBuild/
+.gradle/
+.idea/
+.recursos-cache/
+__pycache__/
+app/src/main/assets/miwinamp/
+app/src/main/assets/miwinamp_index.txt
+app/src/main/assets/miwinamp_textures/
+app/src/main/assets/presets/
+app/src/main/assets/presets_index.txt
+app/src/main/assets/textures/
+app/src/main/cpp/projectm/
+build/
 firma-produccion/
+keystore.properties
+local.properties
+salidas/

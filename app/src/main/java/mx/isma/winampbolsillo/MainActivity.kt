@@ -1064,7 +1064,8 @@ class MainActivity : ComponentActivity() {
                     contentResolver.openInputStream(u)?.use { i -> out.outputStream().use { i.copyTo(it) } }
                     Skin.fromFile(this, out) != null
                 }.getOrDefault(false)
-                if (ok) { n++; last = out } else out.delete()
+                // Una skin retirada identificada se conserva en disco pero NO se aplica sola tras importarla.
+                if (ok) { n++; if (SkinRetiro.aplicableTrasImportar(name)) last = out } else out.delete()
             }
             runOnUiThread {
                 toast(if (n > 0) "$n skin(s) importado(s)" else "No pude leer esos archivos como skins .wsz")
@@ -1129,8 +1130,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applySkin(f: java.io.File?) {
+        // Chokepoint de retirada: una skin retirada identificada (Doom/Diablo II) nunca se aplica; cae a la base.
+        // Cubre todos los caminos (import, restauración de la guardada, selector) sin borrar el archivo.
+        val target = if (f != null && Skin.retirada(f.name)) null else f
         Thread {
-            val s = if (f == null) Skin.base(this) else Skin.fromFile(this, f)
+            val s = if (target == null) Skin.base(this) else Skin.fromFile(this, target)
             runOnUiThread {
                 if (s == null) { toast("Ese skin no se pudo cargar"); return@runOnUiThread }
                 mainWin.skin = s
@@ -1139,7 +1143,7 @@ class MainActivity : ComponentActivity() {
                 actualizarProgresoExterno()
                 eqWin.skin = s
                 plPanel.setSkin(s)
-                prefs.edit().putString("skin", f?.name ?: "").apply()
+                prefs.edit().putString("skin", target?.name ?: "").apply()
             }
         }.start()
     }

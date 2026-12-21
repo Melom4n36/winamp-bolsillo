@@ -1,7 +1,21 @@
 package mx.isma.winampbolsillo
 
-/** Skins señaladas para una guía discreta; los recursos incompletos también la necesitan. */
+/**
+ * Decide cómo mostrar la barra de progreso de cada skin. Lógica pura (sin Android), para poder probarla en la JVM.
+ *
+ * Tres modos:
+ *  - NORMAL: la skin trae su propia barra completa (posbar.bmp con fondo y perilla); se dibuja tal cual.
+ *  - INTEGRADA: la skin trae un canal/surco usable o una banda despejada donde cabe una guía fina sin cruzar
+ *    botones, perillas ni ilustraciones; se dibuja la guía superpuesta (drawSeekGuide) en su sitio.
+ *  - EXTERNA: la banda del posbar está ocupada por ilustración, controles o etiquetas; una guía integrada las
+ *    cruzaría. Se oculta la barra de la skin y se ofrece una sola barra funcional (SeekBar) debajo de la skin.
+ *
+ * La clasificación por skin es provisional: nace de observar los recursos y reconstrucciones de render, NO de
+ * comportamiento probado en Android (salvo Expensive Hi-Fi). Se mantiene como DATO explícito por skin, no como una
+ * regla genérica, justamente para no atravesar elementos del diseño.
+ */
 internal object BarraProgreso {
+    /** Skins cuya barra NO se puede confiar al dibujo estándar (posbar incompleto o repintado por el diseño). */
     private val skins = setOf(
         "amptech4", "carnivalnight", "coldpak", "commanderkeen4", "doomiiampupdate",
         "doritosnachoamp", "expensivehifi11", "falloutpipboy3000amberv4",
@@ -13,11 +27,49 @@ internal object BarraProgreso {
         "vgachip", "xbox2"
     )
 
+    /**
+     * Skins cuya banda de posbar está ocupada por ilustración, controles o etiquetas: usan la barra EXTERNA (franja
+     * debajo de la skin). Verificado por reconstrucción de render (recuadro sobre la banda y=72..82), pendiente de
+     * confirmar en el teléfono. Incluye Expensive Hi-Fi (único probado en Android).
+     */
+    private val barraExterna = setOf(
+        "expensivehifi11",              // probado en Android
+        "carnivalnight",                // cadenas + personaje (Knuckles) en la banda
+        "commanderkeen4",               // etiquetas VOLUME/BALANCE/EQ/PL en la banda
+        "kirbyamp",                     // lentes y estrellas ilustradas
+        "microchip2",                   // placa de circuito con chips
+        "necromech",                    // ilustración biomecánica
+        "sfcommandskin",                // banda oscura con elemento dorado; franja por seguridad
+        "supermarioland",               // cielo + bloques "?" ilustrados
+        "supermariolandfirstgbmodel",   // paisaje Game Boy
+        "usagesacrificiel",             // riel mecánico ilustrado
+        "v2technicswhiterestingbyjohnnyg0", // corazón Coca-Cola, perilla y disco
+        "vgachip",                      // placa de circuito
+        "marioampdx",                   // sprite de Mario + colina en la banda
+        "jocnightfly",                  // ilustración biomecánica (orbe central)
+        "soundlairv121",                // ilustración biomecánica
+        "musicforever",                 // etiqueta STEREO + deslizador en la banda
+        "xbox2"                         // wordmark "XBOX" en la banda
+    )
+
     private fun normalizar(nombre: String) = nombre.lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
 
-    /** Piloto: solo Expensive Hi-Fi utiliza el control situado fuera de la skin. */
-    fun usaBarraExterna(nombre: String): Boolean = normalizar(nombre) == "expensivehifi11"
+    /** Qué control de progreso usar para esta skin. [recursoCompleto] = su posbar.bmp trae fondo y perilla. */
+    fun modo(nombre: String, recursoCompleto: Boolean): ModoBarra {
+        val n = normalizar(nombre)
+        return when {
+            n in barraExterna -> ModoBarra.EXTERNA
+            !recursoCompleto || n in skins -> ModoBarra.INTEGRADA
+            else -> ModoBarra.NORMAL
+        }
+    }
 
+    /** La barra va fuera de la skin (franja inferior). Decide a la vez ocultar la barra de la skin y su zona táctil. */
+    fun usaBarraExterna(nombre: String): Boolean = normalizar(nombre) in barraExterna
+
+    /** Se dibuja la guía fina superpuesta dentro del espacio de la skin. */
     fun necesitaGuia(nombre: String, recursoCompleto: Boolean): Boolean =
-        !recursoCompleto || normalizar(nombre) in skins
+        modo(nombre, recursoCompleto) == ModoBarra.INTEGRADA
 }
+
+enum class ModoBarra { NORMAL, INTEGRADA, EXTERNA }
