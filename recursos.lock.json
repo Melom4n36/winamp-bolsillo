@@ -45,7 +45,9 @@
       "mx.isma.winampbolsillo.SkinRetiroTest": 6,
       "mx.isma.winampbolsillo.SkinImportTest": 12,
       "mx.isma.winampbolsillo.SkinArchivoTest": 10,
-      "mx.isma.winampbolsillo.ContrasteListaTest": 3
+      "mx.isma.winampbolsillo.ContrasteListaTest": 3,
+      "mx.isma.winampbolsillo.TapCoreTest": 6,
+      "mx.isma.winampbolsillo.SkinSwitchTest": 4
     },
     "robolectric": {
       "mx.isma.winampbolsillo.DiagnosticsRobolectricTest": 2

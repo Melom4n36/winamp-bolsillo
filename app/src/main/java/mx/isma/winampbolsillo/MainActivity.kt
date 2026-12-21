@@ -1185,21 +1185,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val skinSwitch = SkinSwitch()
+
     private fun applySkin(f: java.io.File?) {
         // Chokepoint de retirada: una skin retirada identificada (Doom/Diablo II) nunca se aplica; cae a la base.
         // Cubre todos los caminos (import, restauración de la guardada, selector) sin borrar el archivo.
         val target = if (f != null && Skin.retirada(f.name)) null else f
+        // Versión monótona: dos cargas pueden terminar en orden distinto al de selección. El token se toma AQUÍ,
+        // en el orden de elección, para que prevalezca la última y no la que termine última.
+        val token = skinSwitch.begin()
         Thread {
             val s = if (target == null) Skin.base(this) else Skin.fromFile(this, target)
             runOnUiThread {
-                if (s == null) { toast("Ese skin no se pudo cargar"); return@runOnUiThread }
-                mainWin.skin = s
-                progresoExterno.visibility = if (BarraProgreso.usaBarraExterna(s.name)) View.VISIBLE else View.GONE
-                arrastrandoProgreso = false
-                actualizarProgresoExterno()
-                eqWin.skin = s
-                plPanel.setSkin(s)
-                prefs.edit().putString("skin", target?.name ?: "").apply()
+                when (SkinSwitch.decidir(skinSwitch.esActual(token), s != null)) {
+                    SkinSwitch.Accion.DESCARTAR_OBSOLETA -> return@runOnUiThread   // otra selección más nueva ya ganó
+                    SkinSwitch.Accion.REPORTAR_FALLO -> { toast("Ese skin no se pudo cargar"); return@runOnUiThread }
+                    SkinSwitch.Accion.APLICAR -> {
+                        val sk = s!!
+                        mainWin.skin = sk
+                        progresoExterno.visibility = if (BarraProgreso.usaBarraExterna(sk.name)) View.VISIBLE else View.GONE
+                        arrastrandoProgreso = false
+                        actualizarProgresoExterno()
+                        eqWin.skin = sk
+                        plPanel.setSkin(sk)
+                        prefs.edit().putString("skin", target?.name ?: "").apply()
+                    }
+                }
             }
         }.start()
     }

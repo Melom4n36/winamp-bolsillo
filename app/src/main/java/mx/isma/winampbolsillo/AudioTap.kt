@@ -20,69 +20,26 @@ import java.nio.ByteOrder
  */
 @OptIn(UnstableApi::class)
 object AudioTap {
-    private class Chunk(val ptsUs: Long, val data: ShortArray, val frames: Int)
+    // Núcleo puro (búfer, reloj, drain y lector del analizador). AudioTap solo le da la cara de Media3.
+    private val core = TapCore()
 
-    private val lock = Any()
-    private val chunks = ArrayDeque<Chunk>()
-    private var tmpBuf = ShortArray(8192)
-    @Volatile var sampleRate = 44100
-        private set
+    val sampleRate: Int get() = core.sampleRate
+    val channels: Int get() = core.channels
 
-    // Últimas muestras (mono) que ya sonaron, para el analizador de espectro de la ventana principal
-    private val recent = FloatArray(1024)
-    private var recentPos = 0
-
-    /** Copia las últimas recent.size muestras mono a [out] (mismo tamaño). */
-    fun latest(out: FloatArray): Unit = synchronized(lock) {
-        val n = recent.size
-        for (i in 0 until minOf(out.size, n)) out[i] = recent[(recentPos + i) % n]
-    }
-    @Volatile var channels = 2
-        private set
-
-    // Reloj de reproducción (lo actualiza el hilo de audio)
-    private var lastPosUs = Long.MIN_VALUE
-    private var lastPosNanos = 0L
-    private var playing = false
-    private var emittedUntilUs = Long.MIN_VALUE
-
-    fun configure(rate: Int, ch: Int): Unit = synchronized(lock) {
-        sampleRate = rate.coerceAtLeast(8000)
-        channels = if (ch >= 2) 2 else 1
-        clearLocked()
-    }
-
-    fun reset(): Unit = synchronized(lock) { clearLocked() }
-
-    private fun clearLocked() {
-        chunks.clear()
-        lastPosUs = Long.MIN_VALUE
-        emittedUntilUs = Long.MIN_VALUE
-    }
-
-    fun setPlaying(p: Boolean): Unit = synchronized(lock) {
-        if (p != playing && lastPosUs != Long.MIN_VALUE) {
-            // congelar/reanudar el reloj sin saltos
-            lastPosUs = currentPosLocked()
-            lastPosNanos = System.nanoTime()
-        }
-        playing = p
-    }
+    fun configure(rate: Int, ch: Int) = core.configure(rate, ch)
+    fun reset() = core.reset()
+    fun setPlaying(p: Boolean) = core.setPlaying(p)
 
     fun updatePosition(posUs: Long) {
         if (posUs == AudioSink.CURRENT_POSITION_NOT_SET || live) return
-        synchronized(lock) {
-            lastPosUs = posUs
-            lastPosNanos = System.nanoTime()
-        }
+        core.updatePosition(posUs)
     }
 
-    private fun currentPosLocked(): Long {
-        if (lastPosUs == Long.MIN_VALUE) return Long.MIN_VALUE
-        if (!playing) return lastPosUs
-        val dt = (System.nanoTime() - lastPosNanos) / 1000
-        return lastPosUs + dt.coerceIn(0, 250_000)
-    }
+    /** MilkDrop: muestras que ya sonaron desde la última llamada (consume). */
+    fun drain(out: ShortArray): Int = core.drain(out)
+
+    /** Analizador de la ventana (barras del skin): últimas out.size muestras mono, sin consumir ni depender de drain. */
+    fun sampleMono(out: FloatArray): Boolean = core.sampleMono(out)
 
     // ---------- Modo "otra app": audio capturado en vivo, con reloj de tiempo real ----------
     @Volatile var live = false
@@ -91,7 +48,7 @@ object AudioTap {
     fun startLive(rate: Int, ch: Int) {
         configure(rate, ch)
         live = true
-        synchronized(lock) { playing = true }
+        core.setPlaying(true)
     }
 
     fun stopLive() {
@@ -101,28 +58,22 @@ object AudioTap {
 
     fun pushLive(buf: ShortArray, frames: Int) {
         if (!live || !enabled) return
-        val outCh = channels
+        val outCh = core.channels
         val data = ShortArray(frames * outCh)
         for (f in 0 until frames) for (c in 0 until outCh) data[f * outCh + c] = buf[f * 2 + c.coerceAtMost(1)]
         val nowUs = System.nanoTime() / 1000
-        synchronized(lock) {
-            chunks.addLast(Chunk(nowUs - frames * 1_000_000L / sampleRate, data, frames))
-            while (chunks.size > 400) chunks.removeFirst()
-            lastPosUs = nowUs
-            lastPosNanos = System.nanoTime()
-            playing = true
-        }
+        core.addChunkLive(nowUs - frames * 1_000_000L / core.sampleRate, data, frames, nowUs)
     }
 
     /** Solo se copia audio mientras la pantalla de la app está a la vista (ahorra CPU en segundo plano). */
     @Volatile var enabled = true
-        set(v) { field = v; if (!v) reset() }
+        set(v) { field = v; if (!v) core.reset() }
 
     /** Guarda un bloque PCM (16 bits o float) con la marca de tiempo de su primera muestra. */
     fun push(buf: ByteBuffer, encoding: Int, inChannels: Int, ptsUs: Long) {
         if (!enabled) return
         val b = buf.duplicate().order(ByteOrder.nativeOrder())
-        val outCh = channels
+        val outCh = core.channels
         val data: ShortArray
         val frames: Int
         when (encoding) {
@@ -142,62 +93,7 @@ object AudioTap {
             }
             else -> return
         }
-        if (frames == 0) return
-        synchronized(lock) {
-            chunks.addLast(Chunk(ptsUs, data, frames))
-            while (chunks.size > 400) chunks.removeFirst() // tope de seguridad (~varios segundos)
-        }
-    }
-
-    /**
-     * Entrega en [out] las muestras que ya sonaron desde la última llamada (máximo out.size).
-     * Devuelve el número de cuadros (muestras por canal).
-     */
-    fun drain(out: ShortArray): Int {
-        synchronized(lock) { return drainLocked(out) }
-    }
-
-    private fun drainLocked(out: ShortArray): Int {
-        val now = currentPosLocked()
-        if (now == Long.MIN_VALUE || chunks.isEmpty()) return 0
-        val ch = channels
-        val maxFrames = out.size / ch
-        val usPerFrame = 1_000_000.0 / sampleRate
-        // No más de ~80 ms hacia atrás: si el visual se atrasó, se salta lo viejo
-        val from = maxOf(emittedUntilUs, now - 80_000)
-
-        // Recolectar en orden; si hay más de lo que cabe, conservar lo más reciente
-        var count = 0
-        if (tmpBuf.size < maxFrames * ch) tmpBuf = ShortArray(maxFrames * ch)
-        val tmp = tmpBuf
-        for (chunk in chunks) {
-            if (chunk.ptsUs > now) break
-            for (f in 0 until chunk.frames) {
-                val t = chunk.ptsUs + (f * usPerFrame).toLong()
-                if (t > now) break
-                if (t <= from) continue
-                if (count == maxFrames) {
-                    System.arraycopy(tmp, ch, tmp, 0, (maxFrames - 1) * ch)
-                    count--
-                }
-                for (c in 0 until ch) tmp[count * ch + c] = chunk.data[f * ch + c]
-                count++
-            }
-        }
-        // Tirar los bloques que ya sonaron por completo
-        while (chunks.isNotEmpty()) {
-            val c = chunks.first()
-            if (c.ptsUs + (c.frames * usPerFrame).toLong() <= now) chunks.removeFirst() else break
-        }
-        emittedUntilUs = now
-        for (f in 0 until count) {
-            var v = 0f
-            for (c in 0 until ch) v += tmp[f * ch + c]
-            recent[recentPos] = v / (ch * 32768f)
-            recentPos = (recentPos + 1) % recent.size
-        }
-        System.arraycopy(tmp, 0, out, 0, count * ch)
-        return count
+        core.addChunk(ptsUs, data, frames)
     }
 }
 

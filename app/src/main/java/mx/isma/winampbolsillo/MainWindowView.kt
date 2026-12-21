@@ -358,8 +358,9 @@ class MainWindowView(context: Context) : View(context) {
     // ---------- Analizador de espectro ----------
     private fun drawSpectrum(s: Skin) {
         val c = s.visColors
-        if (playState == 1) {
-            AudioTap.latest(samples)
+        // Las muestras se leen directamente del grifo (sampleMono), independiente del dibujo de MilkDrop: las barras
+        // siguen vivas con la lista abierta o el visual apagado. Si no hay datos frescos (pausa/seek), decaen.
+        if (playState == 1 && AudioTap.sampleMono(samples)) {
             computeBands()
         } else {
             for (i in bars.indices) bars[i] = max(0f, bars[i] - 0.06f)
