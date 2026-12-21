@@ -8,18 +8,22 @@ import org.junit.Test
 /** Selección por skin del control de progreso (lógica pura; el dibujo y el tacto se prueban en el teléfono). */
 class BarraProgresoTest {
 
-    // Clasificación provisional basada en reconstrucciones de render (ver informe). Se prueba la LÓGICA, no el aspecto.
+    // Clasificación provisional basada en reconstrucciones de render (ver matriz). Se prueba la LÓGICA, no el aspecto.
+    // Franja: posbar incompleto (sin perilla, medido) + banda ocupada. 9 + Expensive.
     private val externas = listOf(
-        "expensivehifi11", "CarnivalNight", "Commander_Keen_4", "Kirby_Amp", "Microchip_2", "Necromech",
-        "SFCommandSkin", "Super_Mario_Land", "Super_Mario_Land_First_GB_Model", "Usage_Sacrificiel",
-        "v2_technics_white_resting_by_johnnyg0", "VGACHIP", "MarioAmp_DX", "joc_nightfly",
-        "SoundLair_v1_21", "music-forever", "XBOX2"
+        "expensivehifi11", "CarnivalNight", "Commander_Keen_4", "Microchip_2", "Necromech",
+        "Super_Mario_Land", "Super_Mario_Land_First_GB_Model", "Usage_Sacrificiel",
+        "VGACHIP", "SoundLair_v1_21"
     )
+    // Integradas: traen una barra interna usable (posbar 307×10) o banda despejada. Incluye las 7 con perilla propia
+    // que antes estaban mal puestas en franja (Kirby, SFCommand, Technics, MarioAmp DX, joc_nightfly, music-forever, XBOX2).
     private val integradas = listOf(
         "AmpTech4", "Cold-Pak", "Doritos_NachoAmp", "Fallout_Pip-Boy_3000_Amber_v4",
         "Fallout_Pip-Boy_3000_Green_v4", "GILTamp_1a", "Hitman47",
         "internet-archive-winamp-skin-by-luigihann", "MetaCon_v1_2", "NeoN_Orange_v1",
-        "intolerant3D & loiden - remake"
+        "intolerant3D & loiden - remake",
+        "Kirby_Amp", "SFCommandSkin", "v2_technics_white_resting_by_johnnyg0", "MarioAmp_DX",
+        "joc_nightfly", "music-forever", "XBOX2"
     )
 
     @Test fun las_skins_de_banda_ocupada_usan_barra_externa() {
@@ -39,10 +43,12 @@ class BarraProgresoTest {
     }
 
     @Test fun ninguna_skin_senalada_queda_en_dos_cubos_y_suman_27() {
-        // 17 externas (incl. Expensive) + 11 integradas = 28 nombres distintos; sin Expensive son las 27 señaladas.
+        // 10 externas (incl. Expensive) + 18 integradas = 28 nombres distintos; sin Expensive son las 27 señaladas.
         assertEquals(externas.size + integradas.size, (externas + integradas).toSet().size)
         for (n in externas) assertFalse("$n no debe ser integrada", BarraProgreso.necesitaGuia(n, true))
-        assertEquals(27, (externas + integradas).size - 1)   // menos Expensive Hi-Fi (ya probada)
+        assertEquals(27, (externas + integradas).size - 1)   // menos Expensive Hi-Fi
+        assertEquals(10, externas.size)
+        assertEquals(18, integradas.size)
     }
 
     @Test fun una_skin_normal_completa_no_recibe_nada() {
@@ -63,16 +69,20 @@ class BarraProgresoTest {
     }
 
     @Test fun el_nombre_se_normaliza_sin_distinguir_mayusculas_espacios_ni_signos() {
-        assertTrue(BarraProgreso.usaBarraExterna("  V2 Technics White Resting by johnnyg0  "))
+        assertTrue(BarraProgreso.usaBarraExterna("  SOUND lair v1.21  "))
         assertEquals(ModoBarra.INTEGRADA, BarraProgreso.modo("INTOLERANT3D & LOIDEN - REMAKE", true))
         assertTrue(BarraProgreso.usaBarraExterna("expensive hi-fi 1.1"))
+        // Technics ya NO es externa (conserva su perilla propia):
+        assertFalse(BarraProgreso.usaBarraExterna("v2_technics_white_resting_by_johnnyg0"))
     }
 
     // --- intervención: qué dibuja la ventana según el recurso real de la skin
 
     @Test fun una_integrada_con_posbar_completo_conserva_su_perilla() {
-        // Cold-Pak, Doritos, los Pip-Boy 3000, Internet Archive, MetaCon, intolerant3D: posbar 307x10 (medido).
-        for (n in listOf("Cold-Pak", "Doritos_NachoAmp", "Fallout_Pip-Boy_3000_Amber_v4", "MetaCon_v1_2", "intolerant3D & loiden - remake")) {
+        // Todas con posbar 307x10 (medido): conservan su indicador propio, sin línea añadida.
+        for (n in listOf("Cold-Pak", "Doritos_NachoAmp", "Fallout_Pip-Boy_3000_Amber_v4", "MetaCon_v1_2",
+                "intolerant3D & loiden - remake", "Kirby_Amp", "SFCommandSkin",
+                "v2_technics_white_resting_by_johnnyg0", "MarioAmp_DX", "music-forever", "XBOX2", "joc_nightfly")) {
             assertEquals("conserva: $n", Intervencion.CONSERVAR_INDICADOR, BarraProgreso.intervencion(n, true))
         }
     }

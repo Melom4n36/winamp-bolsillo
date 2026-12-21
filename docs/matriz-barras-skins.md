@@ -2,99 +2,107 @@
 
 **Estado: preparado; NO probado en Android.** Rama `linea-base-1.0`. Sin compilar, sin APK, sin merge a `main`.
 
-> **Nivel de evidencia (importante).** Lo único que Isma probó en el teléfono es **EXP 59 con la guía fina superpuesta**. El prototipo de **franja externa** (la `SeekBar` debajo de la skin) y la conservación del indicador propio **no se han compilado ni probado en Android**. Todo lo de abajo está verificado solo por: **(R)** recursos medidos, **(C)** reconstrucción de render, **(J)** pruebas JVM. Ninguna celda dice "probado en Android".
+> **Nivel de evidencia.** Lo único probado en el teléfono es **EXP 59 con la guía fina superpuesta**. La franja externa, la conservación del indicador propio y el nuevo flujo de importación **no se han compilado ni probado en Android**. Evidencia: **(R)** recursos medidos, **(C)** reconstrucción de render, **(J)** pruebas JVM. Ninguna celda dice "probado en Android".
 
 ## Mecanismo (lógica pura, probada en JVM)
 
-`BarraProgreso.intervencion(nombre, recursoCompleto)` devuelve:
+`BarraProgreso.intervencion(nombre, recursoCompleto)`:
 
-- **NORMAL** — la skin trae posbar completo (307×10) y no está señalada: se dibuja tal cual.
-- **CONSERVAR_INDICADOR** — señalada pero con posbar completo: **se conserva su fondo + perilla** y se añade solo una línea de recorrido discreta (un solo indicador, una sola zona táctil `pos`).
-- **GUIA_MINIMA** — señalada con recurso incompleto (posbar sin alto usable): la perilla propia no se puede dibujar de forma funcional → guía fina con punto (intervención mínima).
-- **FRANJA_EXTERNA** — la barra interna es inexistente, ilegible o no puede hacerse usable sin estorbar: se oculta y aparece una `SeekBar` debajo de la skin (sin cambiar su tamaño ni proporciones).
+- **NORMAL** — posbar completo (307×10) y no señalada: se dibuja tal cual.
+- **CONSERVAR_INDICADOR** — señalada pero con posbar completo: **se conserva su fondo + perilla tal cual, SIN añadir línea** (ya presenta su recorrido; una línea sobre la perilla la atravesaría). Un indicador, una zona táctil.
+- **GUIA_MINIMA** — señalada con posbar demasiado bajo/estrecho (la perilla no se puede dibujar): guía fina con punto (intervención mínima).
+- **FRANJA_EXTERNA** — la barra interna no es usable (posbar incompleto) **y** la banda está ocupada, así que ni la perilla ni una guía sirven dentro: `SeekBar` debajo de la skin, sin cambiar su tamaño ni proporciones.
 
-`drawPosbar` ya no reemplaza el indicador propio por un punto: solo cae a la guía mínima cuando el recurso no da para conservarlo.
+## Punto 1 — Indicador original, sin línea encima
 
-## Conteo
+`drawPosbar` ya no reemplaza la barra por un punto, y **ya no dibuja ninguna línea de recorrido por defecto**: cuando se conserva el indicador, se dibuja solo el fondo + perilla de la skin. Comprobado en inicio, mitad, final y **pulsado** con zoom sobre la perilla: `docs/barras_perilla_estados.png` (Doritos, Pip-Boy 3000, Internet Archive, Kirby, music-forever, Technics). Antes/después (punto vs perilla propia): `docs/barras_integrada_indicador.png`. No se añade un segundo indicador y la zona táctil `pos` sigue siendo una sola.
 
-- **`barraExterna`: 17 entradas** = Expensive Hi-Fi + **16** skins reclasificadas a franja.
-- **INTEGRADA: 11** = **7** que conservan su indicador (posbar 307×10) + **4** de intervención mínima (posbar bajo).
-- 17 + 11 = 28 nombres; menos Expensive (ya estaba en la app) = **27 señaladas**.
+## Punto 2 — Franja solo cuando la solución interna no sirve
 
-## INTEGRADA — conservan su indicador propio (7)
+Reevaluado midiendo el posbar real de cada skin (R) y renderizando la perilla propia (C). **Corrección importante:** 7 skins que antes mandé a franja **sí traen una perilla propia dibujable** (posbar 307×10) que se mueve y se distingue; vuelven a integradas. Evidencia: `docs/franja_posbar_propio.png` (Kirby = pez, Technics = cartucho, MarioAmp DX = Mario, music-forever = deslizador, XBOX2 = brillo, SFCommand, joc_nightfly).
 
-Posbar completo medido (R). Antes (ee77ee0) un punto genérico reemplazaba la barra; ahora se dibuja la perilla propia + línea de recorrido. Ver `docs/barras_integrada_indicador.png`.
+### INTEGRADA — conservan su indicador (14; posbar 307×10)
 
-| Skin | posbar (R) | Decisión | Evidencia |
-|---|---|---|---|
-| Doritos_NachoAmp | 307×10 | conserva barra naranja con relleno | R, C |
-| Fallout_Pip-Boy_3000_Amber_v4 | 307×10 | conserva surco ámbar + relleno | R, C |
-| Fallout_Pip-Boy_3000_Green_v4 | 307×10 | conserva surco verde + relleno | R, C |
-| internet-archive-winamp-skin-by-luigihann | 307×10 | conserva deslizador gris con tirador | R, C |
-| MetaCon_v1_2 | 307×10 | conserva surco con nervaduras | R, C |
-| Cold-Pak | 307×10 | conserva canal cromado con tirador | R, C |
-| intolerant3D & loiden - remake | 307×10 | conserva riel con ornamento | R, C |
+| Skin | Indicador propio | Confianza |
+|---|---|---|
+| Doritos_NachoAmp | barra naranja con relleno | alta |
+| Fallout_Pip-Boy_3000_Amber_v4 | surco ámbar con relleno | alta |
+| Fallout_Pip-Boy_3000_Green_v4 | surco verde con relleno | alta |
+| internet-archive-winamp-skin-by-luigihann | deslizador gris con tirador | alta |
+| MetaCon_v1_2 | surco con nervaduras | alta |
+| Cold-Pak | canal cromado con tirador | media |
+| intolerant3D & loiden - remake | riel con ornamento | media |
+| Kirby_Amp | perilla "pez" que se mueve | media |
+| SFCommandSkin | perilla dorada sobre banda oscura | media |
+| v2_technics_white_resting_by_johnnyg0 | cartucho que se mueve en el cromo | media |
+| MarioAmp_DX | Mario como perilla sobre el cielo | media |
+| music-forever | deslizador gris sobre pista morada | media |
+| XBOX2 | brillo verde que se mueve | media |
+| joc_nightfly | perilla de **bajo contraste**: integrada, legibilidad **a confirmar en Android** | baja |
 
-## INTEGRADA — intervención mínima (4)
+### INTEGRADA — intervención mínima (4; posbar <10px, la perilla no se puede dibujar)
 
-Posbar presente pero **demasiado bajo** para dibujar la perilla (el código exige alto ≥10). No se puede conservar el indicador de forma funcional → guía fina. No se afirma que conservar sea posible solo porque el archivo exista.
+| Skin | posbar (R) | Motivo |
+|---|---|---|
+| AmpTech4 | 307×6 | alto 6 <10 |
+| NeoN_Orange_v1 | 307×8 | alto 8 <10 |
+| GILTamp_1a | 307×4 | alto 4 <10 |
+| Hitman47 | 307×3 | alto 3 <10 |
 
-| Skin | posbar (R) | Motivo | Evidencia |
-|---|---|---|---|
-| AmpTech4 | 307×6 | alto 6 <10: la perilla no se dibuja | R |
-| NeoN_Orange_v1 | 307×8 | alto 8 <10 | R |
-| GILTamp_1a | 307×4 | alto 4 <10 | R |
-| Hitman47 | 307×3 | alto 3 <10 | R |
+### FRANJA externa (9 + Expensive = 10 en `barraExterna`)
 
-## FRANJA externa (16 + Expensive = 17 en `barraExterna`)
+Posbar incompleto (sin perilla, medido) **y** banda ocupada (reconstrucción): ni perilla ni guía sirven dentro. Provisional; a confirmar en Android.
 
-**Provisional.** Que la guía cruce una ilustración es un **motivo para revisar**, no una prueba de que la franja sea la única solución; algunas podrían integrarse con un indicador bien colocado y habría que verlo en el teléfono. Ver `docs/barras_franja_antes_despues.png`.
+| Skin | posbar (R) | Banda ocupada por (C) |
+|---|---|---|
+| expensivehifi11 | — | prototipo; **solo EXP 59 (guía) probado en Android** |
+| CarnivalNight | 307×5 | cadenas + personaje |
+| Commander_Keen_4 | 307×8 | etiquetas VOLUME/BALANCE/EQ/PL |
+| Microchip_2 | 248×10 (sin sprite de perilla) | placa de circuito |
+| Necromech | 307×4 | arte biomecánico |
+| Super_Mario_Land | 308×5 | cielo + bloques |
+| Super_Mario_Land_First_GB_Model | 308×5 | paisaje Game Boy |
+| Usage_Sacrificiel | 307×3 | riel mecánico |
+| VGACHIP | 307×9 | placa de circuito |
+| SoundLair_v1_21 | 307×5 | arte biomecánico |
 
-| Skin | Comportamiento anterior | Motivo (provisional) | Evidencia |
-|---|---|---|---|
-| expensivehifi11 | EXP 59: guía superpuesta (lo único probado en Android) | prototipo de franja **sin probar en Android** | C (strip), Android (solo la guía de EXP 59) |
-| CarnivalNight | guía | cadenas + personaje (Knuckles) | C |
-| Commander_Keen_4 | guía | etiquetas VOLUME/BALANCE/EQ/PL | C |
-| Kirby_Amp | guía | lentes y estrellas | C |
-| Microchip_2 | guía | placa con chips | C |
-| Necromech | guía | arte biomecánico | C |
-| SFCommandSkin | guía | banda oscura con elemento dorado (borderline) | C |
-| Super_Mario_Land | guía | cielo + bloques "?" | C |
-| Super_Mario_Land_First_GB_Model | guía | paisaje Game Boy | C |
-| Usage_Sacrificiel | guía | riel mecánico | C |
-| v2_technics_white_resting_by_johnnyg0 | guía | corazón Coca-Cola, perilla, disco | C |
-| VGACHIP | guía | placa de circuito | C |
-| MarioAmp_DX | guía | Mario + colina (reclasificada) | C |
-| joc_nightfly | guía | arte biomecánico (reclasificada) | C |
-| SoundLair_v1_21 | guía | arte biomecánico (reclasificada) | C |
-| music-forever | guía | etiqueta STEREO + deslizador (reclasificada) | C |
-| XBOX2 | guía | wordmark "XBOX" (reclasificada) | C |
+**Casos que no puedo decidir sin Android:** joc_nightfly (perilla legible o no), y en general las 10 de franja (si alguna banda despeja lo suficiente para una guía). Documentados como provisionales.
 
-## 13 candidatas adicionales y skin base
+## Punto 3 — Importación
 
-Medí el `posbar.bmp` de las 67 skins empaquetadas (R). La **base** tiene posbar completo (307×10) y **ninguna** de las 40 no señaladas tiene posbar incompleto. Sin incidencia demostrable desde los recursos → se conservan sin cambios.
+- **Identidad del origen antes de colisiones:** `SkinImport.decidir(nombreMostrado, bytes, existe)` evalúa primero si el nombre de ORIGEN es retirada (Doom/Diablo) y la descarta **antes** de resolver colisiones. Así una Diablo/Doom **no** reaparece renombrada "… (2)" ni se aplica ni se muestra. (J)
+- **Lector real rechaza inválidos:** `SkinArchivo.esValido` abre el ZIP y exige `main.bmp` con contenido → rechaza vacíos, no-ZIP y ZIP sin main. (`Skin.read` por sí solo no rechazaba nada.) (J)
+- **Sin sobrescritura:** `destinoSinColision` elige un nombre nuevo; `writeBytes` crea un archivo que no existía → nunca sobrescribe ni borra una copia del usuario. (J)
+- **Límite de identificación:** una skin que el usuario haya **renombrado** (p. ej. una Doom guardada como "mi_favorito.wsz") **no se puede identificar por el nombre** y por tanto no se bloquea. Es una limitación conocida: la retirada es por nombre exacto, no por contenido.
 
-## Retiro de Doom y Diablo II (todos los caminos) — ver `SkinRetiro` (J)
+Pruebas del flujo real con bytes de ZIP: válido, inválido/vacío, basura, ZIP sin main, colisión, y **retirada con colisión** (se salta, no se renombra).
 
-Identidad por nombre exacto (`diablo_ii.wsz`, `doom_ii_amp_update.wsz`). Cubre: selector (`installed`), empaquetado (asset de Doom borrado; `installBundled` nunca borra del teléfono), **aplicar** (chokepoint en `applySkin` → cae a la base), restauración de la skin guardada, e **importación inmediata** (se conserva el archivo, no se aplica solo). Un archivo **renombrado** no se puede identificar por el nombre y **no se bloquea** (distinción probada).
+## 13 candidatas adicionales y skin base (R)
 
-## Importación sin pérdida de archivos — ver `SkinImport` (J)
+Medí el `posbar.bmp` de las 67 skins. La **base** tiene posbar completo (307×10) y **ninguna** de las no señaladas tiene posbar incompleto. Sin incidencia demostrable → se conservan sin cambios.
 
-`importSkins` ahora: valida en un archivo **temporal**; si falla, solo borra el temporal (nada del usuario); si es válido, elige un nombre **sin colisión** (`destinoSinColision`) y coloca el archivo **sin sobrescribir** una copia existente. Pruebas: válida, inválida, nombre repetido (→ "x (2).wsz", la copia previa se conserva) y retirada (se coloca pero no se aplica).
+## Retiro de Doom y Diablo II — todos los caminos (J)
+
+`SkinRetiro` por nombre exacto. Selector (`installed`), empaquetado (asset de Doom borrado; `installBundled` nunca borra del teléfono), **aplicar** (chokepoint en `applySkin` → cae a la base), restauración de la skin guardada, e **importación** (identidad del origen antes de colisiones).
 
 ## Pip-Boy 2000 (sigue en la tanda)
 
-Íconos grabados en el ámbar del skin (204,184,28), 5 px, centrados; solo cambian CBUTTONS/SHUFREP (+HD), verificado byte a byte (R, C). Ver `docs/pipboy2000_antes_despues.png`.
+Íconos en el ámbar del skin (204,184,28), 5 px, centrados; solo CBUTTONS/SHUFREP (+HD), byte a byte. `docs/pipboy2000_antes_despues.png`.
 
-## Evidencia, por tipo
+## Conteos
 
-- **(R) Recursos medidos:** tamaños de `posbar.bmp` de las 67 skins; CBUTTONS/SHUFREP del Pip-Boy 2000.
-- **(C) Reconstrucciones de render:** `barras_integrada_indicador.png` (perilla propia vs punto genérico), `barras_franja_antes_despues.png`, `barras_integrada.png`, `pipboy2000_antes_despues.png`. Son reconstrucciones del dibujo, **no** capturas de Android.
-- **(J) Pruebas JVM:** `BarraProgresoTest` (12), `SkinRetiroTest` (6), `SkinImportTest` (7), `ContrasteListaTest` (3). Total del proyecto: 131 (runbc) + 28 = **159 pruebas JVM, todas OK**.
-- **Android real:** solo EXP 59 con la guía superpuesta. El resto (franja externa, conservación del indicador, retiro en caminos reales, import seguro, Pip-Boy) **pendiente de teléfono**.
+- `barraExterna`: **10** (9 + Expensive).
+- INTEGRADA: **18** = 14 conservan indicador + 4 intervención mínima.
+- 10 + 18 = 28; menos Expensive = **27 señaladas**.
 
-## Pendiente en el teléfono
+## Pruebas JVM (J)
 
-- Ver cada decisión en pantalla: que la perilla propia conservada se vea y sea usable; que la línea de recorrido no estorbe; que la franja no tape controles (incluida **orientación horizontal**); búsqueda al inicio/medio/fin, pausa, duración desconocida, cambio de canción durante el arrastre, lector de pantalla.
-- Reconsiderar las *borderline* (SFCommandSkin y las 5 reclasificadas): si una se integra bien, se devuelve a INTEGRADA moviendo un dato en `BarraProgreso` (con su prueba).
-- Retiro de Doom/Diablo en selector, import y restauración sin borrar copias personales; import con nombre repetido; Pip-Boy 2000 real (1x y HD).
+`BarraProgresoTest` (12), `SkinRetiroTest` (6), `SkinImportTest` (11), `SkinArchivoTest` (6), `ContrasteListaTest` (3). Total del proyecto: 131 (runbc) + 38 = **169 pruebas JVM, todas OK**. Type-check de los archivos Android modificados limpio; `MainActivity.kt` no compila aquí (Media3): balance de llaves/paréntesis correcto (ignorando cadenas/comentarios) y símbolos nuevos presentes.
+
+## Pendiente en el teléfono (nada declarado probado en Android)
+
+- Ver cada perilla conservada en inicio/mitad/final/pulsado y que sea usable; que ninguna línea estorbe (ya no se dibuja ninguna).
+- La franja en las 10 skins, incluida **orientación horizontal**: búsqueda al inicio/medio/fin, pausa, duración desconocida, cambio de canción durante el arrastre, lector de pantalla.
+- joc_nightfly: confirmar si la perilla es legible; si no, pasa a franja (un dato en `BarraProgreso` + prueba).
+- Importación real: válido, inválido/vacío, colisión, retirada con colisión; que no se borre ninguna copia personal.
+- Pip-Boy 2000 real (1x y HD).

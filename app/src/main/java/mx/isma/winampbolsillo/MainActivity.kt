@@ -1056,30 +1056,32 @@ class MainActivity : ComponentActivity() {
         if (uris.isEmpty()) return@registerForActivityResult
         Thread {
             var n = 0
+            var retiradas = 0
             var last: java.io.File? = null
             val dir = Skin.dir(this)
             for (u in uris) {
-                val name = SkinImport.nombreArchivo(displayName(u))
-                // Paso 1: se valida en un archivo TEMPORAL (sin extensión .wsz, no aparece en el selector si quedara suelto),
-                //    así una importación fallida nunca toca un archivo existente.
-                val tmp = java.io.File(dir, "importando-${System.nanoTime()}.tmp")
-                val ok = runCatching {
-                    contentResolver.openInputStream(u)?.use { i -> tmp.outputStream().use { i.copyTo(it) } }
-                    Skin.fromFile(this, tmp) != null
-                }.getOrDefault(false)
-                if (!ok) { tmp.delete(); continue }   // inválida: solo se borra el temporal, nada del usuario
-                // Paso 2: nombre de destino que NO colisiona: una copia existente se conserva (no se sobrescribe ni borra).
-                val finalName = SkinImport.destinoSinColision(name) { java.io.File(dir, it).exists() }
-                val out = java.io.File(dir, finalName)
-                val movido = runCatching { tmp.renameTo(out) || (tmp.copyTo(out, overwrite = false).let { true }) }.getOrDefault(false)
-                tmp.delete()
-                if (!movido) continue
-                n++
-                // Una skin retirada identificada se conserva en disco pero NO se aplica sola tras importarla.
-                if (SkinRetiro.aplicableTrasImportar(finalName)) last = out
+                // Se lee el contenido (acotado) y se decide todo con la identidad del ORIGEN antes de resolver colisiones.
+                val bytes = runCatching {
+                    contentResolver.openInputStream(u)?.use { it.readBytesLimit(MAX_SKIN_BYTES) }
+                }.getOrNull() ?: continue
+                when (val r = SkinImport.decidir(displayName(u), bytes) { java.io.File(dir, it).exists() }) {
+                    is SkinImport.Resultado.SaltarRetirada -> retiradas++       // no se importa, no aparece, no se aplica
+                    is SkinImport.Resultado.Rechazar -> { /* inválida/vacía: nada del usuario se toca */ }
+                    is SkinImport.Resultado.Importar -> {
+                        // nombreFinal viene sin colisión: writeBytes crea un archivo nuevo, no sobrescribe ninguno.
+                        val out = java.io.File(dir, r.nombreFinal)
+                        if (runCatching { out.writeBytes(bytes); true }.getOrDefault(false)) { n++; last = out }
+                    }
+                }
             }
             runOnUiThread {
-                toast(if (n > 0) "$n skin(s) importado(s)" else "No pude leer esos archivos como skins .wsz")
+                val msg = when {
+                    n > 0 && retiradas > 0 -> "$n skin(s) importado(s); $retiradas retirado(s) no se aplican"
+                    n > 0 -> "$n skin(s) importado(s)"
+                    retiradas > 0 -> "Esa skin está retirada de la colección"
+                    else -> "No pude leer esos archivos como skins .wsz"
+                }
+                toast(msg)
                 last?.let { applySkin(it) }
             }
         }.start()
@@ -1551,10 +1553,27 @@ class MainActivity : ComponentActivity() {
     private fun displayName(uri: Uri): String =
         DocumentFile.fromSingleUri(this, uri)?.name ?: uri.lastPathSegment ?: "Pista"
 
+    /** Lee hasta [max] bytes; si el archivo es mayor, devuelve null (no cargamos un archivo enorme en memoria). */
+    private fun java.io.InputStream.readBytesLimit(max: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val chunk = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val r = read(chunk)
+            if (r < 0) break
+            total += r
+            if (total > max) return null
+            out.write(chunk, 0, r)
+        }
+        return out.toByteArray()
+    }
+
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     companion object {
+        /** Tope al importar una skin (los .wsz, incluso con capa HD, son pequeños); evita cargar un archivo enorme. */
+        private const val MAX_SKIN_BYTES = 16 * 1024 * 1024
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         private val AUDIO_EXT = Regex("\\.(mp3|flac|ogg|oga|opus|m4a|aac|wav)$", RegexOption.IGNORE_CASE)

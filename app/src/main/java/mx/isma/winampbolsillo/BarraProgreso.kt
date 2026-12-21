@@ -28,29 +28,27 @@ internal object BarraProgreso {
     )
 
     /**
-     * Skins cuya barra interna es inexistente, ilegible o no puede hacerse usable sin estorbar controles/ilustración:
-     * usan la barra EXTERNA (franja debajo de la skin). Clasificación PROVISIONAL por reconstrucción de render
-     * (recuadro sobre la banda y=72..82); NINGUNA está probada en Android. (Isma probó EXP 59 con la guía superpuesta,
-     * no este prototipo de franja externa, que aún no se ha compilado ni probado en el teléfono.)
+     * Franja EXTERNA: solo las skins cuya barra interna NO es usable y cuya banda está ocupada, de modo que ni la
+     * perilla propia (posbar incompleto) ni una guía (cruzaría la ilustración) sirven dentro de la skin.
+     * Todas estas tienen el posbar demasiado corto/estrecho para dibujar la perilla (medido, R) Y la banda ocupada (C).
+     * Clasificación PROVISIONAL; NINGUNA probada en Android. (Isma probó EXP 59 con la guía superpuesta, no este
+     * prototipo de franja, que aún no se ha compilado ni probado en el teléfono.)
+     *
+     * Las que SÍ traen una perilla propia dibujable (posbar 307×10) se quitaron de aquí y conservan su indicador:
+     * Kirby (pez), SFCommand, Technics (cartucho), MarioAmp DX (Mario), music-forever (deslizador), XBOX2 (brillo),
+     * joc_nightfly (perilla de bajo contraste: integrada, legibilidad a confirmar en Android).
      */
     private val barraExterna = setOf(
         "expensivehifi11",              // prototipo de franja NO probado en Android (Isma probó EXP 59 con guía)
-        "carnivalnight",                // cadenas + personaje (Knuckles) en la banda
-        "commanderkeen4",               // etiquetas VOLUME/BALANCE/EQ/PL en la banda
-        "kirbyamp",                     // lentes y estrellas ilustradas
-        "microchip2",                   // placa de circuito con chips
-        "necromech",                    // ilustración biomecánica
-        "sfcommandskin",                // banda oscura con elemento dorado; franja por seguridad
-        "supermarioland",               // cielo + bloques "?" ilustrados
-        "supermariolandfirstgbmodel",   // paisaje Game Boy
-        "usagesacrificiel",             // riel mecánico ilustrado
-        "v2technicswhiterestingbyjohnnyg0", // corazón Coca-Cola, perilla y disco
-        "vgachip",                      // placa de circuito
-        "marioampdx",                   // sprite de Mario + colina en la banda
-        "jocnightfly",                  // ilustración biomecánica (orbe central)
-        "soundlairv121",                // ilustración biomecánica
-        "musicforever",                 // etiqueta STEREO + deslizador en la banda
-        "xbox2"                         // wordmark "XBOX" en la banda
+        "carnivalnight",                // posbar 307×5 (sin perilla) + cadenas/personaje
+        "commanderkeen4",               // posbar 307×8 (sin perilla) + etiquetas VOLUME/BALANCE/EQ/PL
+        "microchip2",                   // posbar 248×10 (sin sprite de perilla) + placa de circuito
+        "necromech",                    // posbar 307×4 (sin perilla) + arte biomecánico
+        "supermarioland",               // posbar 308×5 (sin perilla) + cielo/bloques
+        "supermariolandfirstgbmodel",   // posbar 308×5 (sin perilla) + paisaje Game Boy
+        "usagesacrificiel",             // posbar 307×3 (sin perilla) + riel mecánico
+        "vgachip",                      // posbar 307×9 (sin perilla) + placa de circuito
+        "soundlairv121"                 // posbar 307×5 (sin perilla) + arte biomecánico
     )
 
     private fun normalizar(nombre: String) = nombre.lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
@@ -76,8 +74,9 @@ internal object BarraProgreso {
      * Qué dibujar exactamente, ya conocido el recurso:
      *  - FRANJA_EXTERNA: nada en la skin; barra abajo.
      *  - NORMAL: fondo + perilla propios.
-     *  - CONSERVAR_INDICADOR: la skin TRAE posbar completo (fondo + perilla usables) → se conserva su perilla y se
-     *    añade solo una línea de recorrido discreta. Un solo indicador, una sola zona táctil.
+     *  - CONSERVAR_INDICADOR: la skin TRAE posbar completo (fondo + perilla usables) → se conserva su perilla tal cual,
+     *    SIN añadir línea (ya presenta su recorrido; una línea sobre la perilla la atravesaría). Un solo indicador, una
+     *    sola zona táctil.
      *  - GUIA_MINIMA: el recurso está incompleto (sin fondo/perilla usables) → guía fina con punto (intervención mínima).
      */
     fun intervencion(nombre: String, recursoCompleto: Boolean): Intervencion = when {

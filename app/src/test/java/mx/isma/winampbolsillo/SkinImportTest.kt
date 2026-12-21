@@ -1,12 +1,52 @@
 package mx.isma.winampbolsillo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /** Importación de skins: nombres y colisiones sin sobrescribir ni borrar copias existentes (lógica pura). */
 class SkinImportTest {
+
+    private fun skinValida(): ByteArray {
+        val b = ByteArrayOutputStream()
+        ZipOutputStream(b).use { z -> z.putNextEntry(ZipEntry("main.bmp")); z.write(ByteArray(64)); z.closeEntry() }
+        return b.toByteArray()
+    }
+
+    // --- decidir(): el flujo real con bytes (válido, inválido/vacío, colisión, retirada con colisión)
+
+    @Test fun decidir_un_archivo_valido_sin_colision_lo_importa() {
+        val r = SkinImport.decidir("Mi Skin.wsz", skinValida()) { false }
+        assertEquals(SkinImport.Resultado.Importar("Mi Skin.wsz"), r)
+    }
+
+    @Test fun decidir_un_archivo_invalido_o_vacio_lo_rechaza() {
+        assertEquals(SkinImport.Resultado.Rechazar, SkinImport.decidir("x.wsz", ByteArray(0)) { false })
+        assertEquals(SkinImport.Resultado.Rechazar, SkinImport.decidir("x.wsz", "basura".toByteArray()) { false })
+    }
+
+    @Test fun decidir_con_colision_elige_nombre_nuevo_y_conserva_la_copia() {
+        val existen = setOf("Rock.wsz")
+        val r = SkinImport.decidir("Rock.wsz", skinValida()) { it in existen }
+        assertEquals(SkinImport.Resultado.Importar("Rock (2).wsz"), r)
+    }
+
+    @Test fun decidir_una_retirada_se_salta_aunque_el_nombre_colisione() {
+        // CLAVE: Diablo/Doom se descartan por la identidad del ORIGEN, ANTES de resolver la colisión.
+        // No debe volverse "diablo_ii (2).wsz" ni aplicarse ni aparecer.
+        assertEquals(SkinImport.Resultado.SaltarRetirada, SkinImport.decidir("diablo_ii.wsz", skinValida()) { it == "diablo_ii.wsz" })
+        assertEquals(SkinImport.Resultado.SaltarRetirada, SkinImport.decidir("DOOM_II_AMP_update.wsz", skinValida()) { false })
+    }
+
+    @Test fun decidir_una_retirada_se_salta_aun_si_el_contenido_fuera_invalido() {
+        // La identidad se evalúa antes que el contenido: una retirada nunca llega a validarse ni a renombrarse.
+        assertEquals(SkinImport.Resultado.SaltarRetirada, SkinImport.decidir("diablo_ii.wsz", ByteArray(0)) { false })
+    }
 
     @Test fun el_nombre_de_destino_asegura_extension_wsz() {
         assertEquals("Cool Skin.wsz", SkinImport.nombreArchivo("Cool Skin.wsz"))
@@ -41,14 +81,8 @@ class SkinImportTest {
         assertEquals(2, existen.size)   // las dos conviven
     }
 
-    @Test fun una_retirada_se_coloca_pero_no_se_aplica_sola() {
-        // Importar Diablo/Doom: se le asigna destino (el archivo se conserva) pero NO se aplica tras importar.
-        val dest = SkinImport.destinoSinColision("diablo_ii.wsz") { false }
-        assertEquals("diablo_ii.wsz", dest)
-        assertFalse(SkinRetiro.aplicableTrasImportar(dest))
-    }
-
     @Test fun una_skin_normal_importada_si_se_aplica() {
         assertTrue(SkinRetiro.aplicableTrasImportar(SkinImport.nombreArchivo("AmpTech4.wsz")))
+        assertEquals(SkinImport.Resultado.Importar("AmpTech4.wsz"), SkinImport.decidir("AmpTech4.wsz", skinValida()) { false })
     }
 }

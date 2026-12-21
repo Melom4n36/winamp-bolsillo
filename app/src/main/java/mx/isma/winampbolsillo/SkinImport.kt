@@ -25,4 +25,27 @@ object SkinImport {
         while (existe("$base ($i).wsz")) i++
         return "$base ($i).wsz"
     }
+
+    sealed class Resultado {
+        /** La skin de origen es retirada (Doom/Diablo): no se importa, no aparece, no se aplica. */
+        object SaltarRetirada : Resultado()
+        /** El archivo no es una skin válida (vacío, no-zip, sin main.bmp): se rechaza sin tocar nada del usuario. */
+        object Rechazar : Resultado()
+        /** Se importa con este nombre, garantizado sin colisión (no sobrescribe ninguna copia existente). */
+        data class Importar(val nombreFinal: String) : Resultado()
+    }
+
+    /**
+     * Decisión completa de importar un archivo (lógica pura, probable con bytes reales). El ORDEN importa:
+     * 1) se fija la identidad por el nombre de ORIGEN y, si es retirada, se descarta ANTES de resolver colisiones
+     *    (así una Diablo/Doom no reaparece por quedar renombrada "… (2)");
+     * 2) se valida el contenido real con [SkinArchivo];
+     * 3) solo entonces se elige un nombre sin colisión.
+     */
+    fun decidir(nombreMostrado: String, bytes: ByteArray, existe: (String) -> Boolean): Resultado {
+        val name = nombreArchivo(nombreMostrado)
+        if (SkinRetiro.retirada(name)) return Resultado.SaltarRetirada
+        if (!SkinArchivo.esValido(bytes)) return Resultado.Rechazar
+        return Resultado.Importar(destinoSinColision(name) { existe(it) })
+    }
 }
