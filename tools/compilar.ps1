@@ -510,7 +510,8 @@ function Preparar-Entorno($ctx) {
     $env:ANDROID_SDK_ROOT = $ctx.Sdk
     # local.properties: solo se escribe si no existe o apunta a otro SDK; se conservan las demás líneas.
     $lp = Join-Path $Raiz 'local.properties'
-    $sdkProp = $ctx.Sdk.Replace('\', '/')
+    # Formato exacto de Android Studio: C\:\\Users\\... (sin escapar, lint marca PropertyEscape como error)
+    $sdkProp = $ctx.Sdk.Replace('\', '\\').Replace(':', '\:')
     $lineas = @()
     if (Test-Path -LiteralPath $lp) { $lineas = @(Get-Content -LiteralPath $lp) }
     $otras = @($lineas | Where-Object { $_ -notmatch '^sdk\.dir=' })
@@ -653,11 +654,13 @@ function Validar-Baseline([string]$base) {
     foreach ($is in $x.SelectNodes('//issue')) {
         $total++
         foreach ($loc in $is.SelectNodes('location')) {
+            # Las rutas de la línea base son relativas a app\ (p. ej. src\main\... o ..\local.properties): se resuelven
+            # a una ruta completa y luego relativa a la raíz del repo, para compararlas con el diff.
             $f = [string]$loc.GetAttribute('file')
-            $f = $f.Replace('\', '/')
-            $rr = $Raiz.Replace('\', '/')
-            if ($f.StartsWith($rr, [StringComparison]::OrdinalIgnoreCase)) { $f = $f.Substring($rr.Length).TrimStart('/') }
-            if (-not $f.StartsWith('app/')) { $f = 'app/' + $f.TrimStart('/') }
+            $completa = $(if ([IO.Path]::IsPathRooted($f)) { $f } else { Join-Path (Join-Path $Raiz 'app') $f })
+            $completa = [IO.Path]::GetFullPath($completa).Replace('\', '/')
+            $rr = $Raiz.TrimEnd('\', '/').Replace('\', '/') + '/'
+            if ($completa.StartsWith($rr, [StringComparison]::OrdinalIgnoreCase)) { $f = $completa.Substring($rr.Length) } else { $f = $completa }
             if (-not $nuevas.ContainsKey($f)) { continue }            # archivo sin cambios desde la compilación 54
             $rangos = $nuevas[$f]
             $id = [string]$is.GetAttribute('id')

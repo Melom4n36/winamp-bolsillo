@@ -49,7 +49,7 @@ class DiagnosticsActivity : ComponentActivity() {
             "El archivo incluye modelo del celular, tiempos, memoria, temperatura, batería y nombres de visuales; " +
             "no incluye tu música ni tus búsquedas."))
         val sw = Switch(this).apply {
-            text = "Activar medición"
+            setText(R.string.diag_activar_medicion)
             textSize = 16f
             isChecked = Diagnostics.on
             setOnCheckedChangeListener { _, on ->
@@ -64,7 +64,7 @@ class DiagnosticsActivity : ComponentActivity() {
             "Un bloque = una condición de prueba. Ponle nombre (por ejemplo «ultra» o «ahorro»), toca «Iniciar bloque nuevo», " +
             "haz la prueba y guarda el archivo. Cada bloque empieza en cero y se guarda aparte."), lp(16))
         label = EditText(this).apply {
-            hint = "Etiqueta del bloque (ej. ultra-10min)"
+            setHint(R.string.diag_etiqueta_bloque)
             setSingleLine(true)
         }
         col.addView(label, lp(4))

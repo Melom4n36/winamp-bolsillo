@@ -3,4 +3,6 @@
     <!-- Pantalla de diagnóstico (solo español, como el resto de la app). %1$s = resumen del bloque, ya formateado. -->
     <string name="diag_medicion_activa">Medición activa.\n%1$s</string>
     <string name="diag_medicion_apagada">Medición apagada.</string>
+    <string name="diag_activar_medicion">Activar medición</string>
+    <string name="diag_etiqueta_bloque">Etiqueta del bloque (ej. ultra-10min)</string>
 </resources>

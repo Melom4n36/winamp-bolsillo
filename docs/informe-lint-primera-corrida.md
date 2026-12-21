@@ -28,3 +28,16 @@ Ninguna se ocultó con `@SuppressLint`, `lint.xml` ni baseline.
 Ejecutado: `DiagMathTest` 17/17; comprobación de tipos de los archivos tocados contra `android.jar` API 36 (sin errores); `verificar_pruebas.py` con las 6 clases reales y mínimos nuevos en `recursos.lock.json`.
 
 **No ejecutado aquí:** lint real, Gradle, la ruta de aceptación de la línea base (hasta ahora solo se ejecutó la de **rechazo**, que funcionó). La siguiente corrida de `tools\compilar.cmd` lo demuestra: si lint no reporta nada nuevo en código posterior a la 54, el script crea `app\lint-baseline.xml` y `app\lint-baseline.meta.json`; si reporta algo, vuelve a detenerse y lo lista.
+
+## Segunda corrida (después de 524fe3d)
+
+El script volvió a rechazar la línea base por **una** incidencia nueva: `SetTextI18n` en `DiagnosticsActivity.kt:52` (`text = "Activar medición"`, cadena literal en un `Switch`). Era el único caso similar que lint marca en esa pantalla; el resto de textos de la pantalla son argumentos de `K.title/hint/button` o `Toast`, que lint no marca.
+
+| Cambio | Detalle |
+|---|---|
+| Corregido | `setText(R.string.diag_activar_medicion)`; además, por coherencia, `setHint(R.string.diag_etiqueta_bloque)` (no estaba marcado) |
+| Sin supresión | Ni `@SuppressLint`, ni `lint.xml`, ni línea base |
+| Hallazgo extra en el reporte | `local.properties:1 PropertyEscape` (error): lo escribía **yo** (`compilar.ps1`) con `C:/Users/...`. Ahora escribe el formato de Android Studio (`C\:\\Users\\...`). Como el archivo no está en Git, el cruce con `git diff` no lo habría detectado y habría quedado oculto en la línea base; por eso se corrigió la causa |
+| Cruce lint–diff | Las rutas de la línea base (relativas a `app\`, p. ej. `..\local.properties`) se resuelven ahora a ruta completa antes de compararlas con el diff |
+
+El resto del reporte (10 errores y 85 advertencias) está en archivos que no son de esta fase (`CaptureService`, `PlaybackService`, `Backup`, `MainActivity`, `PlaylistPanel`, `themes.xml`, `build.gradle.kts`…) y es deuda anterior a la 54; irá a la línea base. Los 10 errores son: `ResourceType` (1), `NewApi` en `CaptureService` (6) y `themes.xml` (1), `PropertyEscape` (1, ya corregido en origen) y uno más del conteo total que el texto pegado no distingue; no se verificó cuál.
