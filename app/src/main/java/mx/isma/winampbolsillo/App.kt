@@ -17,13 +17,15 @@ class App : Application() {
         super.onCreate()
         Diagnostics.init(this)
         CrashLog.install(this)
-        // Antes de que nadie lea listas o ajustes: si una restauración se interrumpió, se revierte (nada se borra a ciegas)
-        avisoRecuperacion = runCatching { Backup.recuperar(this) }.getOrNull()
+        // Antes de que nadie lea listas o ajustes: si una restauración se interrumpió, se revierte. Un fallo NO se oculta:
+        // queda en [recuperacion] y la pantalla principal lo muestra (y la app rechaza restaurar/respaldar hasta resolverlo).
+        recuperacion = Backup.recuperar(this)
     }
 
     companion object {
-        /** Texto para mostrar al abrir la pantalla principal si se revirtió una restauración interrumpida. */
-        @Volatile var avisoRecuperacion: String? = null
+        /** Resultado de la comprobación de arranque; la pantalla principal lo muestra una vez. null = nada que mostrar. */
+        @Volatile var recuperacion: RestoreEngine.Recuperacion? = null
+            get() = field?.takeIf { it.huboInterrupcion }
     }
 }
 

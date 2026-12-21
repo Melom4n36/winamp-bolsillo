@@ -87,7 +87,8 @@ object PlaylistStore {
 
     fun names(context: Context): List<String> = candidates(context).map { displayOf(it) }.sortedBy { it.lowercase() }
 
-    fun save(context: Context, name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0) {
+    /** false = no se guardó porque hay una restauración en curso (la compuerta está cerrada). Quien llama debe decírselo a la persona. */
+    fun save(context: Context, name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0): Boolean = ColaGuard.intentarEscribir {
         val d = dir(context)
         val existente = fileOf(context, name)
         val f = existente ?: File(d, if (name == CURRENT) CURRENT else PlaylistNames.fileFor(name, candidates(context).associate { it.name to (runCatching { AtomicFiles.read(it) { x -> PlaylistCodec.parse(x) }?.valor?.nombre }.getOrNull()) }))
@@ -108,9 +109,9 @@ object PlaylistStore {
         Loaded(d.uris, d.index, d.positionMs)
     }.getOrNull()
 
-    fun delete(context: Context, name: String) {
-        val f = fileOf(context, name) ?: return
-        f.delete(); File(f.path + ".bak").delete()
+    fun delete(context: Context, name: String): Boolean = ColaGuard.intentarEscribir {
+        val f = fileOf(context, name)
+        if (f != null) { f.delete(); File(f.path + ".bak").delete() }
     }
 
     const val CURRENT = "_en_curso.json"

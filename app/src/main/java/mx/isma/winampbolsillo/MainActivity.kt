@@ -326,11 +326,7 @@ class MainActivity : ComponentActivity() {
         }, "cierres").start()
 
         // Si una restauración se interrumpió la última vez, App ya la revirtió al abrir: se le cuenta a la persona
-        App.avisoRecuperacion?.let { aviso ->
-            App.avisoRecuperacion = null
-            android.app.AlertDialog.Builder(this).setTitle("Se deshizo una restauración a medias")
-                .setMessage(aviso).setPositiveButton("Entendido", null).show()
-        }
+        App.recuperacion?.let { rec -> App.recuperacion = null; showRecovery(rec) }
 
         // La primera vez, el permiso de notificaciones lo pide la guía de bienvenida (explicando para qué es)
         if (WelcomeActivity.isDone(prefs) && Build.VERSION.SDK_INT >= 33 &&
@@ -701,6 +697,26 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------- Respaldo y restauración ----------
+    /**
+     * Resultado de comprobar al arrancar si una restauración quedó a medias. Un fallo NO es un aviso informativo: es un
+     * diálogo que no se cierra tocando fuera, con «Reintentar», y mientras siga sin resolverse la app rechaza restaurar y respaldar.
+     */
+    private fun showRecovery(rec: RestoreEngine.Recuperacion) {
+        if (rec.fallida) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Una restauración interrumpida NO se pudo deshacer")
+                .setMessage(rec.detalle + "\n\nTus datos pueden estar a medias. Mientras no se resuelva, la app no restaurará ni respaldará nada más. " +
+                    "Lo anterior sigue guardado dentro de la app. Toca «Reintentar»; si vuelve a fallar, mándame este texto.")
+                .setPositiveButton("Reintentar") { _, _ -> Thread { val r = Backup.recuperar(this); runOnUiThread { showRecovery(r) } }.start() }
+                .setNegativeButton("Cerrar", null)
+                .setCancelable(false)
+                .show()
+        } else if (rec.huboInterrupcion) {
+            android.app.AlertDialog.Builder(this).setTitle("Se deshizo una restauración a medias")
+                .setMessage(rec.detalle).setPositiveButton("Entendido", null).show()
+        }
+    }
+
     private val exportBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri == null) return@registerForActivityResult
         saveQueue(force = true)
@@ -727,7 +743,7 @@ class MainActivity : ComponentActivity() {
                             "(por ejemplo \"Download\" o \"Music\"). Kosmofonic buscará cada canción por su nombre " +
                             "y te pedirá confirmar las que no pueda identificar con seguridad.")
                         .setPositiveButton("Elegir carpeta") { _, _ -> reconnectMusic.launch(null) }
-                        .setNegativeButton("Ahora no") { _, _ -> controller?.let { restoreQueue(it) }; recreate() }
+                        .setNegativeButton("Ahora no") { _, _ -> controller?.let { restoreQueue(it) }; Backup.liberarCola(); recreate() }
                         .setCancelable(false)
                         .show()
                 }.onFailure {
@@ -745,16 +761,18 @@ class MainActivity : ComponentActivity() {
         keepPermission(tree)
         toast("Buscando tus canciones…")
         Thread {
-            val r = runCatching { Backup.reconnect(this, tree) }.getOrNull()
+            val res = runCatching { Backup.reconnect(this, tree) }
+            val r = res.getOrNull()
             runOnUiThread {
-                if (r == null) toast("No pude revisar esa carpeta")
-                else toast("Reconectadas ${r.fixed} con seguridad" + (if (r.pending > 0) "; ${r.pending} por confirmar" else "") +
-                    (if (r.missing > 0) "; ${r.missing} no se encontraron" else "") + (if (r.suspicious > 0) "; ${r.suspicious} dudosas" else ""))
+                if (r == null) toast("No pude revisar esa carpeta: ${res.exceptionOrNull()?.message}")
+                else toast("Ninguna canción se cambió sola: ${r.pending} por confirmar" +
+                    (if (r.missing > 0) "; ${r.missing} sin archivo con ese nombre" else "") + (if (r.suspicious > 0) "; ${r.suspicious} dudosas" else ""))
                 prefs.edit().putBoolean("needReconnect", false).apply()
                 FailedTracks.clear(this)
                 TrackInfo.forgetUnreadable()
                 // La lista reparada se carga directo en el reproductor; el servicio la guarda solo.
                 controller?.let { restoreQueue(it) }
+                Backup.liberarCola()    // la cola restaurada ya está en el reproductor: desde aquí el servicio vuelve a guardar
                 plPanel.refresh()
                 // Lo que no se pudo identificar con seguridad NO se cambió: se ofrece confirmarlo
                 BackupUi.confirmarPendientes(this) { controller?.let { restoreQueue(it) }; plPanel.refresh() }
@@ -908,7 +926,8 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton("Guardar") { _, _ ->
                 val name = input.text.toString().trim()
                 if (name.isEmpty()) toast("Ponle un nombre")
-                else { PlaylistStore.save(this, name, currentUris()); toast("Lista \"$name\" guardada") }
+                else if (PlaylistStore.save(this, name, currentUris())) toast("Lista \"$name\" guardada")
+                else toast("Hay una restauración en curso: espera a que termine y vuelve a guardar")
             }
             .setNegativeButton("Cancelar", null)
             .show()
@@ -921,7 +940,7 @@ class MainActivity : ComponentActivity() {
             val n = names[item.itemId]
             android.app.AlertDialog.Builder(this)
                 .setMessage("¿Borrar la lista \"$n\"? Tus canciones no se borran, solo la lista.")
-                .setPositiveButton("Borrar") { _, _ -> PlaylistStore.delete(this, n); toast("Lista borrada") }
+                .setPositiveButton("Borrar") { _, _ -> toast(if (PlaylistStore.delete(this, n)) "Lista borrada" else "Hay una restauración en curso: espera a que termine") }
                 .setNegativeButton("Cancelar", null)
                 .show()
             true

@@ -72,13 +72,15 @@ Cómo leer los resultados con honestidad: las pausas voluntarias (cambiar calida
 
 ### D.2 Probar la integridad en Kosmofonic EXP (Encargo 03, ≈20 min)
 
-Antes: `tools\comprobar.cmd` (debe correr también `BackupCoreTest`, 48 pruebas) y `tools\compilar.cmd`; instala EXP encima de EXP. No toques tu app original.
+Antes: `tools\comprobar.cmd` (debe correr también `BackupCoreTest`, 65 pruebas) y `tools\compilar.cmd`; instala EXP encima de EXP. No toques tu app original.
 
-1. **Respaldo nuevo.** En EXP: *Respaldar configuración* → guarda `prueba-v2.zip` en Descargas. (Los respaldos hechos con la app original son v1.)
-2. **Restaurar un v1 real.** En EXP: *Restaurar un respaldo* con tu respaldo antiguo. Debe decir «Respaldo anterior… no trae sumas». Elige la carpeta de música: lo normal es que salga «N canciones por confirmar». Prueba **Aceptar** y revisa que las canciones suenen y sean las que esperas. Si hay mismo nombre en dos carpetas, esas deben quedar como estaban (no se cambian).
+1. **Respaldo nuevo.** En EXP: *Respaldar configuración* → guarda `prueba-v2.zip` en Descargas. (Los respaldos hechos con la app original son v1; el formato actual lleva manifiesto v3, que también cubre `ajustes.json`.)
+2. **Restaurar un v1 real.** En EXP: *Restaurar un respaldo* con tu respaldo antiguo. Debe decir «Respaldo anterior… no trae sumas». Elige la carpeta de música: **ninguna canción se cambia sola**; saldrá «N por confirmar». El cuadro separa las que coinciden en nombre, tamaño y huella parcial de las que solo coinciden por nombre (esas piden una segunda confirmación con advertencia). Acepta, y revisa que suenen las que esperas. Si hay mismo nombre en dos carpetas, esas deben quedar como estaban.
 3. **Restaurar el v2** (`prueba-v2.zip`): debe decir «Las sumas de verificación coinciden».
 4. **Zip dañado.** Con el administrador de archivos, copia `prueba-v2.zip` y recórtalo o edítalo (por ejemplo, con una app de zip cambia un archivo dentro). Restáuralo: debe salir «No se restauró el respaldo… Tus datos actuales siguen como estaban» y no cambiar nada.
 5. **Interrupción.** Empieza a restaurar un respaldo grande y fuerza el cierre (deslizar la app) mientras trabaja. Al volver a abrir debe aparecer «Se deshizo una restauración a medias» (si el cierre ocurrió antes de aplicar, dirá que no se alcanzó a cambiar nada) y tus listas y ajustes deben estar como antes.
+5b. **Cola durante la restauración.** Con música sonando y varias canciones en cola, restaura un respaldo con otra cola: al terminar, la cola que ves debe ser la del respaldo (no la que sonaba), y tras unos segundos y al reabrir la app debe seguir siendo esa. Intenta «Guardar lista» mientras restauras: debe decir que hay una restauración en curso.
+5c. **Respaldo v2 viejo.** Si generaste un respaldo con la versión anterior de este encargo, restáuralo: debe avisar que el formato 2 no cubría los ajustes y no decir que está verificado.
 6. **Lo anterior queda guardado** 7 días en una carpeta interna de la app; no se muestra en pantalla todavía.
 
 Anota cualquier diferencia con captura y pégame el texto de los cuadros.

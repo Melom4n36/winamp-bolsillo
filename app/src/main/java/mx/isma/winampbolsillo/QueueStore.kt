@@ -32,10 +32,14 @@ object QueueStore {
         val app = c.applicationContext
         val copy = uris.toList()
         io.execute {
+            // Compuerta: durante una restauración (y hasta que la pantalla recargue la cola restaurada) no se escribe,
+            // para no pisar la cola restaurada con la que el reproductor aún tiene en memoria.
             runCatching {
-                val o = JSONObject().put("uris", JSONArray(copy)).put("index", index).put("position", positionMs)
-                atomicWrite(File(dir(app), PlaylistStore.CURRENT), o.toString())
-                writePos(app, copy, index, positionMs)
+                ColaGuard.intentarEscribir {
+                    val o = JSONObject().put("uris", JSONArray(copy)).put("index", index).put("position", positionMs)
+                    atomicWrite(File(dir(app), PlaylistStore.CURRENT), o.toString())
+                    writePos(app, copy, index, positionMs)
+                }
             }
         }
     }
@@ -43,7 +47,7 @@ object QueueStore {
     fun savePosition(c: Context, uris: List<String>, index: Int, positionMs: Long) {
         val app = c.applicationContext
         val sig = signature(uris)
-        io.execute { runCatching { writePos(app, sig, index, positionMs) } }
+        io.execute { runCatching { ColaGuard.intentarEscribir { writePos(app, sig, index, positionMs) } } }
     }
 
     private fun writePos(c: Context, uris: List<String>, index: Int, positionMs: Long) = writePos(c, signature(uris), index, positionMs)

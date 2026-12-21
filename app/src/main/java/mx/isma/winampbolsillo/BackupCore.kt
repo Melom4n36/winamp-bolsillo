@@ -402,9 +402,10 @@ object Fingerprint {
 data class Candidate(val uri: String, val nombre: String, val bytes: Long? = null, val duracionMs: Long? = null, val huella: String? = null)
 
 enum class Nivel { FUERTE, PROBABLE, DUDOSA, DESCARTADA }
-enum class Veredicto { AUTO, CONFIRMAR, AMBIGUA, PERDIDA }
+/** Ya no existe «AUTO»: con la evidencia disponible (nombre, tamaño, huella PARCIAL) nunca se sustituye una canción sin que la persona confirme. */
+enum class Veredicto { CONFIRMAR, AMBIGUA, PERDIDA }
 
-class Resultado(val veredicto: Veredicto, val elegida: Candidate?, val candidatas: List<Candidate>, val motivo: String)
+class Resultado(val veredicto: Veredicto, val elegida: Candidate?, val candidatas: List<Candidate>, val motivo: String, val nivel: Nivel? = null)
 
 object TrackMatcher {
     const val TOLERANCIA_DURACION_MS = 1500L
@@ -439,8 +440,13 @@ object TrackMatcher {
         }
         if (vivas.size > 1) return Resultado(Veredicto.AMBIGUA, null, vivas.map { it.first }, "${vivas.size} archivos podrían ser esta canción")
         val (c, n) = vivas[0]
-        return if (n == Nivel.FUERTE) Resultado(Veredicto.AUTO, c, listOf(c), "nombre, tamaño y huella parcial coinciden (no es una prueba absoluta)")
-        else Resultado(Veredicto.CONFIRMAR, c, listOf(c), if (n == Nivel.PROBABLE) "coincide en parte; falta evidencia" else "solo coincide el nombre")
+        // Ni siquiera la evidencia «fuerte» autoriza a sustituir sola: la huella es parcial. Solo la propone.
+        val motivo = when (n) {
+            Nivel.FUERTE -> "nombre, tamaño y huella parcial coinciden; la huella es parcial, así que falta tu confirmación"
+            Nivel.PROBABLE -> "coincide en parte; falta evidencia"
+            else -> "solo coincide el nombre"
+        }
+        return Resultado(Veredicto.CONFIRMAR, c, listOf(c), motivo, n)
     }
 }
 
@@ -455,18 +461,21 @@ object BackupLimits {
     const val RAZON_LIBRE_HASTA = 1024L * 1024   // por debajo de 1 MB no se exige razón (JSON pequeños comprimen mucho)
     val DIRS = listOf("playlists", "skins", "miwinamp", "textures")
     const val FORMATO = "kosmofonic-respaldo"
+    const val MANIFIESTO_ACTUAL = 3
 }
 
 class EntryInfo(val bytes: Long, val sha256: String)
 
 class ValidatedBackup(
-    val version: Int,                          // 1 = sin manifiesto (respaldo anterior), 2 = con manifiesto
-    val verificado: Boolean,                   // true solo si todas las sumas SHA-256 coincidieron con el manifiesto
+    val version: Int,                          // 1 = sin manifiesto; 2 = manifiesto que NO cubría ajustes.json; 3 = manifiesto que cubre todo
+    val verificado: Boolean,                   // true solo si TODO (incluido ajustes.json) coincidió con el manifiesto: solo en v3
     val entradas: Map<String, EntryInfo>,      // rutas normalizadas «dir/archivo» de datos
     val ajustes: SettingsCodec.Parsed,
     val ignoradas: List<String>,
     val totalBytes: Long,
     val advertencias: List<String>,
+    val ajustesTexto: String,                  // el texto EXACTO de ajustes.json que se validó (se usa tal cual: no se vuelve a leer del zip)
+    val ajustesSha256: String,
 )
 
 object BackupValidator {
@@ -494,7 +503,7 @@ object BackupValidator {
         if (lista.size > BackupLimits.MAX_ENTRADAS) throw BackupException("limite", "El respaldo tiene demasiadas entradas (${lista.size})")
         val datos = LinkedHashMap<String, EntryInfo>(); val ignoradas = ArrayList<String>()
         val vistos = HashSet<String>(); var total = 0L
-        var ajustesTxt: String? = null; var manifestTxt: String? = null
+        var ajustesTxt: String? = null; var manifestTxt: String? = null; var ajustesInfo: EntryInfo? = null
         for (e in lista) {
             val nombre = limpiarNombre(e.name)
             if (nombre == null) { if (!e.isDirectory) ignoradas.add(e.name); continue }
@@ -524,7 +533,7 @@ object BackupValidator {
                 throw BackupException("limite", "«$nombre» tiene una razón de compresión sospechosa (posible zip bomba)")
             total += n
             when (nombre) {
-                "ajustes.json" -> ajustesTxt = buf!!.toString("UTF-8")
+                "ajustes.json" -> { ajustesTxt = buf!!.toString("UTF-8"); ajustesInfo = EntryInfo(n, AtomicFiles.hex(md.digest())) }
                 "manifest.json" -> manifestTxt = buf!!.toString("UTF-8")
                 else -> datos[nombre] = EntryInfo(n, AtomicFiles.hex(md.digest()))
             }
@@ -534,21 +543,28 @@ object BackupValidator {
         val adv = ArrayList<String>()
         for (r in ajustes.rechazadas) adv.add("Ajuste no restaurado — $r")
         // Las listas del respaldo deben ser legibles ANTES de tocar nada.
+        val ai = ajustesInfo!!
         return if (manifestTxt != null) {
-            verificarManifiesto(manifestTxt, datos)
-            ValidatedBackup(2, true, datos, ajustes, ignoradas, total, adv)
+            val mv = verificarManifiesto(manifestTxt, datos, ai)
+            if (mv >= 3) ValidatedBackup(mv, true, datos, ajustes, ignoradas, total, adv, aj, ai.sha256)
+            else {
+                adv.add("Respaldo con formato 2 anterior: sus archivos se comprobaron con sumas, pero ajustes.json no estaba incluido en ellas; los ajustes solo se validaron por tipo y límites.")
+                ValidatedBackup(mv, false, datos, ajustes, ignoradas, total, adv, aj, ai.sha256)
+            }
         } else {
             adv.add("Respaldo anterior sin manifiesto: no se pueden comprobar sumas de verificación (solo estructura y límites).")
-            ValidatedBackup(1, false, datos, ajustes, ignoradas, total, adv)
+            ValidatedBackup(1, false, datos, ajustes, ignoradas, total, adv, aj, ai.sha256)
         }
     }
 
     @Suppress("UNCHECKED_CAST")
-    fun verificarManifiesto(txt: String, datos: Map<String, EntryInfo>) {
+    /** Devuelve la versión del manifiesto (2 o 3). En v3 «ajustes.json» DEBE estar declarado y coincidir ([ajustes]). */
+    fun verificarManifiesto(txt: String, datos: Map<String, EntryInfo>, ajustes: EntryInfo? = null): Int {
         val m = MiniJson.obj(txt)
         if (m["formato"] != BackupLimits.FORMATO) throw BackupException("manifiesto", "El manifiesto no es de Kosmofonic")
         val v = (m["version"] as? Number)?.toInt() ?: throw BackupException("manifiesto", "El manifiesto no indica versión")
-        if (v > 2) throw BackupException("version", "Este respaldo es de una versión más nueva de Kosmofonic (v$v); actualiza la app para restaurarlo")
+        if (v > BackupLimits.MANIFIESTO_ACTUAL) throw BackupException("version", "Este respaldo es de una versión más nueva de Kosmofonic (v$v); actualiza la app para restaurarlo")
+        if (v < 2) throw BackupException("manifiesto", "Versión de manifiesto no válida (v$v)")
         val arch = m["archivos"] as? List<*> ?: throw BackupException("manifiesto", "El manifiesto no lista archivos")
         val declarados = HashMap<String, EntryInfo>()
         for (x in arch) {
@@ -557,22 +573,30 @@ object BackupValidator {
             if (ruta == null || b == null || s == null) throw BackupException("manifiesto", "Entrada de manifiesto incompleta")
             if (declarados.put(ruta, EntryInfo(b, s)) != null) throw BackupException("duplicado", "El manifiesto repite «$ruta»")
         }
+        val reales: Map<String, EntryInfo> = if (v >= 3) {
+            val aj = ajustes ?: throw BackupException("manifiesto", "Falta el dato de ajustes.json para verificarlo")
+            if ("ajustes.json" !in declarados) throw BackupException("faltante", "El manifiesto (v$v) no incluye ajustes.json: no se puede comprobar su integridad")
+            datos + ("ajustes.json" to aj)
+        } else datos
         for ((ruta, d) in declarados) {
-            val real = datos[ruta] ?: throw BackupException("faltante", "Falta en el respaldo: «$ruta»")
+            val real = reales[ruta] ?: throw BackupException("faltante", "Falta en el respaldo: «$ruta»")
             if (real.bytes != d.bytes || real.sha256 != d.sha256) throw BackupException("suma", "El archivo «$ruta» no coincide con su suma de verificación (dañado o modificado)")
         }
-        for (ruta in datos.keys) if (ruta !in declarados) throw BackupException("sobrante", "El respaldo contiene «$ruta», que el manifiesto no declara")
+        for (ruta in reales.keys) if (ruta !in declarados) throw BackupException("sobrante", "El respaldo contiene «$ruta», que el manifiesto no declara")
         val esperado = huellaManifiesto(declarados)
         val dado = m["sha256_manifiesto"] as? String
         if (dado != null && dado != esperado) throw BackupException("suma", "La suma global del manifiesto no coincide")
+        if (v >= 3 && dado == null) throw BackupException("manifiesto", "El manifiesto v$v no trae su suma global")
+        return v
     }
 
     fun huellaManifiesto(d: Map<String, EntryInfo>): String =
         AtomicFiles.sha256(d.toSortedMap().entries.joinToString("\n") { "${it.key}|${it.value.bytes}|${it.value.sha256}" }.toByteArray())
 
-    fun manifiesto(datos: Map<String, EntryInfo>, appVersion: String, conteos: Map<String, Any?>): String = MiniJson.write(
+    /** [datos] debe incluir «ajustes.json» cuando [version] = 3 (el formato actual). La versión 2 solo existe para pruebas de compatibilidad. */
+    fun manifiesto(datos: Map<String, EntryInfo>, appVersion: String, conteos: Map<String, Any?>, version: Int = BackupLimits.MANIFIESTO_ACTUAL): String = MiniJson.write(
         linkedMapOf(
-            "formato" to BackupLimits.FORMATO, "version" to 2, "creado" to System.currentTimeMillis(), "app" to appVersion,
+            "formato" to BackupLimits.FORMATO, "version" to version, "creado" to System.currentTimeMillis(), "app" to appVersion,
             "conteos" to conteos,
             "archivos" to datos.toSortedMap().map { linkedMapOf("ruta" to it.key, "bytes" to it.value.bytes, "sha256" to it.value.sha256) },
             "sha256_manifiesto" to huellaManifiesto(datos),
@@ -607,14 +631,17 @@ class RestoreEngine(
     private fun previo(id: String) = File(File(raiz, "previo"), id)
 
     class Resumen(val id: String, val archivos: Int, val ajustes: Int, val previo: File)
-    class Recuperacion(val huboInterrupcion: Boolean, val revertida: Boolean, val detalle: String)
+    /** [fallida] = había algo por deshacer y NO se pudo: nunca debe mostrarse como éxito ni permitir otra restauración. */
+    class Recuperacion(val huboInterrupcion: Boolean, val revertida: Boolean, val detalle: String, val fallida: Boolean = false)
 
     private fun leerDiario(): MutableMap<String, Any?>? =
         if (!diarioF.exists()) null else runCatching { MiniJson.obj(diarioF.readText()).toMutableMap() }.getOrNull()
     private fun guardarDiario(d: Map<String, Any?>) = AtomicFiles.write(diarioF, MiniJson.write(d, indent = true))
 
     // ----- Fase 1: extraer a una carpeta aparte (no toca nada vivo)
-    fun preparar(zipFile: File, v: ValidatedBackup, ajustesTxt: String): String {
+    fun preparar(zipFile: File, v: ValidatedBackup, ajustesTxt: String = v.ajustesTexto): String {
+        pendienteSinResolver()?.let { throw BackupException("recuperacion", it) }
+        if (AtomicFiles.sha256(ajustesTxt.toByteArray(Charsets.UTF_8)) != v.ajustesSha256) throw BackupException("suma", "Los ajustes que se iban a aplicar no son los que se validaron")
         val necesario = v.totalBytes * 2 + 16L * 1024 * 1024
         if (espacioLibre() < necesario) throw BackupException("espacio", "No hay espacio suficiente para restaurar con seguridad (hacen falta ${necesario / 1048576} MB libres)")
         var id = ahora().toString(); var n = 1
@@ -648,7 +675,13 @@ class RestoreEngine(
     fun aplicar(id: String, v: ValidatedBackup): Resumen {
         val st = staging(id)
         try { return aplicarInterno(id, v, st) }
-        catch (x: Exception) { runCatching { revertir(id) }; throw if (x is BackupException) x else BackupException("aplicar", "La restauración falló y se revirtió: ${x.message}") }
+        catch (x: Exception) {
+            val fallo = try { revertir(id); null } catch (y: Exception) { y }
+            if (fallo != null) throw BackupException("reversion_fallida",
+                "La restauración falló (${x.message}) y NO se pudo deshacer por completo (${fallo.message}). Tus datos pueden estar a medias. " +
+                    "No restaures ni respaldes nada más: al volver a abrir la app se intentará deshacer de nuevo.")
+            throw if (x is BackupException) BackupException(x.codigo, "${x.message} (todo se devolvió a como estaba)") else BackupException("aplicar", "La restauración falló y se revirtió: ${x.message}")
+        }
     }
 
     private fun aplicarInterno(id: String, v: ValidatedBackup, st: File): Resumen {
@@ -750,11 +783,34 @@ class RestoreEngine(
         runCatching { staging(id).deleteRecursively() }; runCatching { merge(id).deleteRecursively() }
     }
 
-    /** Al arrancar la app: si una restauración quedó a medias, se revierte; limpia lo antiguo. */
-    fun recuperar(): Recuperacion {
+    /**
+     * Si hay algo sin deshacer (restauración interrumpida cuya reversión falló, o un registro ilegible con restos),
+     * devuelve el texto que explica por qué no se debe restaurar, respaldar ni confirmar nada más. null = todo en orden.
+     */
+    fun pendienteSinResolver(): String? {
+        if (diarioF.exists()) {
+            val d = leerDiario() ?: return if (hayRestos()) MSG_ILEGIBLE else null
+            if (d["estado"] == "aplicando") return "Hay una restauración interrumpida que todavía no se pudo deshacer. Abre de nuevo la app para reintentarlo antes de restaurar o respaldar."
+        }
+        return null
+    }
+
+    private fun hayRestos(): Boolean = listOf("previo", "staging", "merge").any { n -> File(raiz, n).listFiles()?.isNotEmpty() == true }
+    private val MSG_ILEGIBLE = "El registro de la última restauración está dañado y hay datos anteriores guardados en restauracion/previo. No se puede saber si quedó algo a medias."
+
+    /** Al arrancar la app: si una restauración quedó a medias, se revierte; limpia lo antiguo. NUNCA lanza: un fallo se devuelve como [Recuperacion.fallida]. */
+    fun recuperar(): Recuperacion = try { recuperarInterno() } catch (x: Exception) {
+        Recuperacion(true, false, "No se pudo deshacer una restauración interrumpida (${x.message}). Tus datos pueden estar a medias.", fallida = true)
+    }
+
+    private fun recuperarInterno(): Recuperacion {
+        if (diarioF.exists() && leerDiario() == null) {
+            if (hayRestos()) return Recuperacion(true, false, MSG_ILEGIBLE, fallida = true)
+            diarioF.delete()
+        }
         val d = leerDiario()
         if (d == null) { runCatching { File(raiz, "staging").deleteRecursively(); File(raiz, "merge").deleteRecursively() }; return Recuperacion(false, false, "sin restauraciones pendientes") }
-        val id = d["id"]?.toString() ?: return Recuperacion(false, false, "diario sin id")
+        val id = d["id"]?.toString() ?: return Recuperacion(true, false, "El registro de restauración no tiene identificador", fallida = true)
         return when (d["estado"]) {
             "preparado" -> { runCatching { staging(id).deleteRecursively() }; guardarDiario(d.apply { put("estado", "cancelado") }); Recuperacion(true, false, "se canceló una restauración que no había empezado a aplicarse; tus datos no cambiaron") }
             "aplicando" -> { revertir(id); Recuperacion(true, true, "una restauración se interrumpió y se revirtió; tus datos anteriores están como antes") }
@@ -782,17 +838,16 @@ class Pendiente(
     val veredicto: Veredicto,          // CONFIRMAR (una candidata) o AMBIGUA (varias)
     val candidatas: List<Candidate>,
     val motivo: String,
+    val nivel: Nivel = Nivel.DUDOSA,   // cuánta evidencia respalda a la candidata (FUERTE = nombre + tamaño + huella parcial)
 )
 
-class PlanReconexion(
-    val doc: PlaylistDoc, val cambiado: Boolean,
-    val auto: Int, val perdidas: Int, val sospechosas: Int, val pendientes: List<Pendiente>,
-)
+/** Resultado de revisar una lista: NO trae una lista modificada, porque reconectar ya no cambia ninguna entrada por sí solo. */
+class PlanReconexion(val perdidas: Int, val sospechosas: Int, val pendientes: List<Pendiente>)
 
 object Reconectar {
     /**
-     * Decide qué hacer con cada canción de [doc]. NUNCA elimina entradas y NUNCA cambia una por otra salvo evidencia
-     * fuerte y única (TrackMatcher → AUTO). Lo demás conserva su URI anterior y se anota como pendiente o perdida.
+     * Revisa cada canción de [doc]. NUNCA elimina entradas y NUNCA cambia una por otra: la entrada conserva su URI
+     * anterior y, si hay candidatas, se anota como pendiente de confirmación (con su nivel de evidencia).
      *
      * [porNombre]: archivos de la carpeta elegida, por nombre en minúsculas. [legible]: ¿la URI se abre hoy?
      * [contradice]: ¿la URI legible apunta hoy a algo distinto de lo que el respaldo recuerda? [huella]: huella parcial
@@ -803,12 +858,11 @@ object Reconectar {
         legible: (String) -> Boolean, contradice: (TrackMeta, String) -> Boolean,
         huella: (Candidate) -> String?, nombreDe: (String) -> String?,
     ): PlanReconexion {
-        val uris = doc.uris.toMutableList()
-        val pistas = (doc.pistas ?: doc.uris.map { TrackMeta(it) }).toMutableList()
-        var auto = 0; var perdidas = 0; var sospechosas = 0; var cambiado = false
+        val pistas = doc.pistas ?: doc.uris.map { TrackMeta(it) }
+        var perdidas = 0; var sospechosas = 0
         val pend = ArrayList<Pendiente>()
-        for (i in uris.indices) {
-            val uri = uris[i]
+        for (i in doc.uris.indices) {
+            val uri = doc.uris[i]
             val meta0 = pistas[i]
             val ok = legible(uri)
             val choca = ok && contradice(meta0, uri)
@@ -820,19 +874,12 @@ object Reconectar {
             }
             val r = TrackMatcher.evaluar(meta, cands)
             when (r.veredicto) {
-                Veredicto.AUTO -> {
-                    val c = r.elegida!!
-                    uris[i] = c.uri
-                    pistas[i] = meta.copy(uri = c.uri, bytes = meta.bytes ?: c.bytes, huella = meta.huella ?: c.huella)
-                    auto++; cambiado = true
-                }
                 Veredicto.CONFIRMAR, Veredicto.AMBIGUA ->
-                    pend.add(Pendiente(lista, i, uri, meta.nombre, r.veredicto, r.candidatas, r.motivo))
+                    pend.add(Pendiente(lista, i, uri, meta.nombre, r.veredicto, r.candidatas, r.motivo, r.nivel ?: Nivel.DUDOSA))
                 Veredicto.PERDIDA -> if (choca) sospechosas++ else perdidas++
             }
         }
-        val nuevo = PlaylistDoc(doc.nombre, uris, doc.index, doc.positionMs, if (doc.pistas != null || cambiado) pistas else null, doc.extra)
-        return PlanReconexion(nuevo, cambiado, auto, perdidas, sospechosas, pend)
+        return PlanReconexion(perdidas, sospechosas, pend)
     }
 
     /** Aplica UNA decisión de la persona. Si la lista cambió desde entonces (otra URI en ese lugar) no hace nada: devuelve null. */
@@ -862,7 +909,8 @@ object PendientesStore {
             }
             val v = runCatching { Veredicto.valueOf(o["veredicto"] as String) }.getOrNull() ?: return@mapNotNull null
             Pendiente(o["lista"] as? String ?: return@mapNotNull null, (o["indice"] as? Number)?.toInt() ?: return@mapNotNull null,
-                o["uriOriginal"] as? String ?: return@mapNotNull null, o["nombre"] as? String, v, cands, o["motivo"] as? String ?: "")
+                o["uriOriginal"] as? String ?: return@mapNotNull null, o["nombre"] as? String, v, cands, o["motivo"] as? String ?: "",
+                runCatching { Nivel.valueOf(o["nivel"] as String) }.getOrDefault(Nivel.DUDOSA))
         }
     }
 
@@ -870,7 +918,7 @@ object PendientesStore {
         if (l.isEmpty()) { f(base).delete(); File(f(base).path + ".bak").delete(); return }
         val arr = l.map { p ->
             linkedMapOf<String, Any?>("lista" to p.lista, "indice" to p.indice, "uriOriginal" to p.uriOriginal, "nombre" to p.nombre,
-                "veredicto" to p.veredicto.name, "motivo" to p.motivo,
+                "veredicto" to p.veredicto.name, "motivo" to p.motivo, "nivel" to p.nivel.name,
                 "candidatas" to p.candidatas.map { c -> linkedMapOf<String, Any?>("uri" to c.uri, "nombre" to c.nombre, "bytes" to c.bytes, "duracionMs" to c.duracionMs, "huella" to c.huella) })
         }
         AtomicFiles.write(f(base), MiniJson.write(mapOf("version" to 1, "pendientes" to arr), indent = true), conCopia = true)
@@ -886,4 +934,53 @@ object PendientesStore {
         val k = resueltos.map { clave(it) }.toSet()
         guardar(base, cargar(base).filter { clave(it) !in k })
     }
+}
+
+// ---------------------------------------------------------------------------------------------- Compuerta de escritura de la cola
+
+/**
+ * Evita que algo escriba en `playlists/` mientras se intercambia esa carpeta, y que después de restaurar la cola
+ * EN MEMORIA del reproductor (la vieja) pise la cola restaurada. Quien escribe pregunta aquí; si está congelada, NO escribe.
+ *
+ * - [congelar] toma el candado exclusivo (espera a los que ya estaban escribiendo) y deja la compuerta cerrada al terminar,
+ *   hasta que la app recargue la cola restaurada y llame a [liberar].
+ * - Seguro de último recurso: si nadie llama a [liberar], la compuerta se abre sola tras [maxMs] (por defecto 30 min).
+ *   Es una válvula, no el camino normal.
+ * Solo vale dentro de un mismo proceso (el servicio de reproducción y la pantalla comparten proceso en esta app).
+ */
+object ColaGuard {
+    private val lock = java.util.concurrent.locks.ReentrantReadWriteLock()
+    @Volatile private var hasta = 0L
+    @Volatile var omitidas = 0
+        private set
+    @Volatile var reloj: () -> Long = { System.currentTimeMillis() }
+
+    fun congelada(): Boolean {
+        val h = hasta
+        if (h == 0L) return false
+        if (reloj() > h) { hasta = 0L; return false }
+        return true
+    }
+
+    /** Ejecuta [bloque] solo si la compuerta está abierta y no hay una restauración tomando el candado. Devuelve false si se omitió. */
+    fun intentarEscribir(bloque: () -> Unit): Boolean {
+        if (congelada()) { omitidas++; return false }
+        if (!lock.readLock().tryLock()) { omitidas++; return false }
+        try {
+            if (congelada()) { omitidas++; return false }
+            bloque()
+            return true
+        } finally { lock.readLock().unlock() }
+    }
+
+    fun <T> congelar(maxMs: Long = 30 * 60_000L, bloque: () -> T): T {
+        hasta = reloj() + maxMs                 // primero se cierra la puerta: los escritores nuevos ya no entran
+        lock.writeLock().lock()                 // luego se espera a los que ya estaban dentro
+        try { return bloque() } finally { lock.writeLock().unlock() }
+    }
+
+    fun liberar() { hasta = 0L }
+
+    /** Solo para pruebas. */
+    fun reiniciar() { hasta = 0L; omitidas = 0; reloj = { System.currentTimeMillis() } }
 }

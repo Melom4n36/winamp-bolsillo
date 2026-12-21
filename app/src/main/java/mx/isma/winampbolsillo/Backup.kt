@@ -16,8 +16,9 @@ import java.util.zip.ZipOutputStream
  * Respaldo de Kosmofonic en un solo .zip: ajustes (favoritos, ecualizador, skin, calidad…),
  * listas guardadas, la lista en curso, skins importados y presets importados.
  *
- * Formato v2: igual que el v1 (`ajustes.json` y las carpetas `playlists/`, `skins/`…) más `manifest.json` con el
- * tamaño y la suma SHA-256 de cada archivo, y datos de reconocimiento dentro de cada lista (`pistas`). Una versión
+ * Formato actual (manifiesto v3): igual que el v1 (`ajustes.json` y las carpetas `playlists/`, `skins/`…) más `manifest.json`
+ * con el tamaño y la suma SHA-256 de cada archivo Y del propio `ajustes.json`. (El manifiesto v2 de la primera versión del
+ * Encargo 03 no cubría `ajustes.json`: se sigue leyendo, pero sin marcarlo como verificado.) y datos de reconocimiento dentro de cada lista (`pistas`). Una versión
  * anterior puede leer un respaldo v2 (ignora lo que no conoce).
  *
  * Restaurar: primero se VALIDA todo el .zip sin tocar nada; luego se aplica por pasos con diario y copia de lo
@@ -115,15 +116,18 @@ object Backup {
     // ---------------------------------------------------------------- Exportar
 
     fun export(context: Context, dest: Uri): Result {
+        exigirSinPendiente(context)
         val omitidos = ArrayList<String>()
         val ajustes = SettingsCodec.file(leer(context), 2)
+        val ajustesBytes = ajustes.toByteArray()
         val datos = HashMap<String, EntryInfo>()
+        datos["ajustes.json"] = EntryInfo(ajustesBytes.size.toLong(), AtomicFiles.sha256(ajustesBytes))   // manifiesto v3: ajustes.json también lleva suma
         var files = 0
         val limite = System.currentTimeMillis() + TOPE_HUELLAS_MS
         val cache = HashMap<String, TrackMeta>()
         context.contentResolver.openOutputStream(dest)?.use { raw ->
             ZipOutputStream(raw.buffered()).use { zip ->
-                zip.putNextEntry(ZipEntry("ajustes.json")); zip.write(ajustes.toByteArray()); zip.closeEntry()
+                zip.putNextEntry(ZipEntry("ajustes.json")); zip.write(ajustesBytes); zip.closeEntry()
                 for (d in BackupLimits.DIRS) {
                     val dir = File(context.filesDir, d)
                     for (f in dir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()) {
@@ -158,65 +162,82 @@ object Backup {
 
     private fun motor(context: Context) = RestoreEngine(context.filesDir, PrefsAndroid(context))
 
+    /** Si quedó una restauración sin deshacer, NO se permite restaurar, respaldar ni confirmar canciones hasta resolverla. */
+    private fun exigirSinPendiente(context: Context) {
+        motor(context).pendienteSinResolver()?.let { throw BackupException("recuperacion", it) }
+    }
+
+    private val restaurando = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /**
      * Valida el respaldo ENTERO antes de tocar nada; si es válido lo aplica con diario y copia de lo anterior.
-     * Lanza BackupException (mensaje en español, listo para mostrar) si el archivo está incompleto, dañado o es inseguro.
+     * Mientras se aplica, la escritura de la cola y de las listas queda cerrada ([ColaGuard]) y SIGUE cerrada al terminar
+     * hasta que la pantalla recargue la cola restaurada y llame a [liberarCola]; así la cola vieja en memoria no pisa la restaurada.
+     * Lanza BackupException (mensaje en español, listo para mostrar) si el archivo está incompleto, dañado o es inseguro,
+     * o si una restauración anterior sigue sin resolverse.
      */
     fun restore(context: Context, src: Uri): Result {
+        if (!restaurando.compareAndSet(false, true)) throw BackupException("ocupado", "Ya hay una restauración en curso")
         val tmp = File(context.cacheDir, "respaldo_entrante.zip")
         try {
+            exigirSinPendiente(context)
             if (context.cacheDir.usableSpace < 32L * 1024 * 1024) throw BackupException("espacio", "Casi no queda espacio libre en el celular")
             context.contentResolver.openInputStream(src)?.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } } ?: throw BackupException("lectura", "No pude leer el respaldo")
             val v = BackupValidator.abrir(tmp).use { BackupValidator.validar(it) }
-            val ajustesTxt = ZipFile(tmp).use { z -> z.getInputStream(z.getEntry("ajustes.json")).use { it.readBytes() }.toString(Charsets.UTF_8) }
             val m = motor(context)
-            val id = m.preparar(tmp, v, ajustesTxt)
-            val r = m.aplicar(id, v)
+            val id = m.preparar(tmp, v)                  // usa el texto de ajustes ya validado, no vuelve a leer el zip
+            val r = try { ColaGuard.congelar { m.aplicar(id, v) } } catch (x: Throwable) { ColaGuard.liberar(); throw x }
             // Que los skins incluidos se vuelvan a copiar en esta instalación (igual que antes)
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { remove("bundledSkinsVersion") }
             return Result(r.archivos, r.ajustes, v.verificado, v.advertencias, v.ignoradas + v.ajustes.omitidas.map { "ajuste $it" } + v.ajustes.rechazadas.map { "ajuste rechazado: $it" }, r.previo)
-        } finally { tmp.delete() }
+        } finally { tmp.delete(); restaurando.set(false) }
     }
 
-    /** Al abrir la app: si una restauración quedó a medias, la revierte. Devuelve un aviso para mostrar, o null. */
-    fun recuperar(context: Context): String? {
-        val r = motor(context).recuperar()
-        return if (r.huboInterrupcion) r.detalle else null
-    }
+    /** La pantalla llama a esto cuando ya cargó en el reproductor la cola restaurada (o decidió no hacerlo). */
+    fun liberarCola() = ColaGuard.liberar()
+
+    /**
+     * Al abrir la app: si una restauración quedó a medias, la revierte. NUNCA lanza. El resultado trae [fallida] si algo
+     * no se pudo deshacer: la pantalla debe mostrarlo de forma bloqueante y no presentar nada como restaurado.
+     */
+    fun recuperar(context: Context): RestoreEngine.Recuperacion =
+        try { motor(context).recuperar() } catch (x: Exception) {
+            RestoreEngine.Recuperacion(true, false, "No se pudo comprobar si había una restauración interrumpida (${x.message}).", fallida = true)
+        }
 
     // ---------------------------------------------------------------- Reconectar música
 
-    class Reconnect(val fixed: Int, val missing: Int, val pending: Int = 0, val suspicious: Int = 0)
+    /** [missing]: sin archivos con ese nombre o contradichas. [pending]: propuestas que esperan confirmación. Ninguna entrada se cambió. */
+    class Reconnect(val missing: Int, val pending: Int, val fuertes: Int, val suspicious: Int)
 
     /**
-     * Busca, dentro de la carpeta que elige la persona, las canciones de las listas cuyo permiso ya no sirve.
-     * NUNCA cambia una canción por otra en silencio: solo lo hace con nombre + tamaño + huella parcial coincidentes
-     * y una sola candidata. Si hay dudas la entrada se queda como estaba y se anota en «pendientes» para confirmar.
+     * Busca, dentro de la carpeta que elige la persona, candidatas para las canciones de las listas cuyo permiso ya no sirve.
+     * NO cambia ninguna entrada: ni siquiera con nombre + tamaño + huella parcial coincidentes (eso es evidencia, no identidad).
+     * Todo lo que tiene candidatas queda en «pendientes» y solo se aplica cuando la persona lo confirma.
      */
     fun reconnect(context: Context, tree: Uri): Reconnect {
+        exigirSinPendiente(context)
         val porNombre = HashMap<String, MutableList<Candidate>>()
         for (e in FolderScanner.files(context, tree)) porNombre.getOrPut(e.name.lowercase()) { ArrayList() }.add(Candidate(e.uri.toString(), e.name, e.size))
-        var fixed = 0; var missing = 0; var susp = 0
+        var missing = 0; var susp = 0
         val pend = ArrayList<Pendiente>()
         val revisadas = HashSet<String>()
         val dir = File(context.filesDir, "playlists")
         val archivos = PlaylistStore.files(context) + File(dir, PlaylistStore.CURRENT)
         for (f in archivos) {
             val leido = runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) } }.getOrNull() ?: continue
-            val doc = leido.valor
             val plan = Reconectar.planificar(
-                f.name, doc, porNombre,
+                f.name, leido.valor, porNombre,
                 legible = { canRead(context, it) },
                 contradice = { meta, u -> identidadContradice(context, meta, u) },
                 huella = { c -> huella(context, c.uri.toUri(), c.bytes) },
                 nombreDe = { fileNameOf(it) },
             )
-            fixed += plan.auto; missing += plan.perdidas; susp += plan.sospechosas
+            missing += plan.perdidas; susp += plan.sospechosas
             pend.addAll(plan.pendientes); revisadas.add(f.name)
-            if (plan.cambiado) AtomicFiles.write(f, PlaylistCodec.write(plan.doc), conCopia = true)
         }
         PendientesStore.mezclar(context.filesDir, pend, revisadas)
-        return Reconnect(fixed, missing, pend.size, susp)
+        return Reconnect(missing, pend.size, pend.count { it.veredicto == Veredicto.CONFIRMAR && it.nivel == Nivel.FUERTE }, susp)
     }
 
     // ---------------------------------------------------------------- Pendientes (confirmación de la persona)
@@ -224,12 +245,13 @@ object Backup {
     fun pendientes(context: Context): List<Pendiente> = PendientesStore.cargar(context.filesDir)
 
     /**
-     * Aplica la confirmación de la persona SOLO a las canciones con una única candidata ya propuesta (CONFIRMAR).
-     * Las ambiguas no se tocan (la pantalla para resolverlas una por una está diseñada, no implementada).
-     * Devuelve cuántas se aplicaron.
+     * Aplica la confirmación de la persona a canciones con UNA sola candidata propuesta. [soloFuertes] = solo las que además
+     * coinciden en tamaño y huella parcial; con false también las que solo coinciden por nombre (el diálogo lo advierte).
+     * Las ambiguas no se tocan nunca aquí. Devuelve cuántas se aplicaron.
      */
-    fun confirmarUnicas(context: Context): Int {
-        val todas = pendientes(context).filter { it.veredicto == Veredicto.CONFIRMAR && it.candidatas.size == 1 }
+    fun confirmar(context: Context, soloFuertes: Boolean): Int {
+        exigirSinPendiente(context)
+        val todas = pendientes(context).filter { it.veredicto == Veredicto.CONFIRMAR && it.candidatas.size == 1 && (!soloFuertes || it.nivel == Nivel.FUERTE) }
         var n = 0
         val resueltos = ArrayList<Pendiente>()
         val dir = File(context.filesDir, "playlists")
@@ -241,7 +263,11 @@ object Backup {
                 val nuevo = Reconectar.aplicar(actual, p, p.candidatas[0]) ?: continue
                 actual = nuevo; n++; resueltos.add(p)
             }
-            if (actual !== doc) AtomicFiles.write(f, PlaylistCodec.write(actual), conCopia = true)
+            if (actual !== doc) {
+                // La cola en curso la escribe el servicio: se escribe bajo la compuerta; si está cerrada, no se toca y sigue pendiente.
+                val ok = ColaGuard.intentarEscribir { AtomicFiles.write(f, PlaylistCodec.write(actual), conCopia = true) }
+                if (!ok) { n -= resueltos.count { it.lista == lista }; resueltos.removeAll { it.lista == lista } }
+            }
         }
         PendientesStore.quitar(context.filesDir, resueltos)
         return n
