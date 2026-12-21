@@ -25,8 +25,8 @@ object QueueStore {
         if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
     }
 
-    /** Firma corta de la lista, para no aplicar una posición guardada de otra lista. */
-    fun signature(uris: List<String>): String = "${uris.size}:${uris.firstOrNull().hashCode()}:${uris.lastOrNull().hashCode()}"
+    /** Firma de la lista, para no aplicar una posición guardada de otra lista. Sensible a orden y a cambios en medio (AUD-01). */
+    fun signature(uris: List<String>): String = ColaFirma.de(uris)
 
     fun saveContent(c: Context, uris: List<String>, index: Int, positionMs: Long) {
         val app = c.applicationContext
