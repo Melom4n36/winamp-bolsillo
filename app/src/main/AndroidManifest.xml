@@ -47,6 +47,8 @@
         <activity android:name=".WelcomeActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro" />
         <activity android:name=".LibraryActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".PlaylistsActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro" />
+        <activity android:name=".PlaylistEditorActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro" />
 
         <service
             android:name=".PlaybackService"

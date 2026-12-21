@@ -135,6 +135,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Mis playlists: qué playlist reproducir y cómo (reemplazar la cola, añadir al final o una sola canción). Nada suena sin esta decisión explícita. */
+    private val openPlaylists = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val d = r.data
+        if (r.resultCode != RESULT_OK || d == null) return@registerForActivityResult
+        val name = d.getStringExtra(PlaylistsActivity.EXTRA_PLAYLIST) ?: return@registerForActivityResult
+        playPlaylist(name, d.getStringExtra(LibraryActivity.EXTRA_HOW), d.getIntExtra(LibraryActivity.EXTRA_START, 0), d.getIntExtra(PlaylistsActivity.EXTRA_ONLY, -1))
+    }
+
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     // ---------- Visualizar otra app (Spotify, YouTube…) ----------
@@ -899,14 +907,12 @@ class MainActivity : ComponentActivity() {
         override fun onLists(anchor: View) {
             val names = PlaylistStore.names(this@MainActivity)
             val m = PopupMenu(this@MainActivity, anchor)
-            m.menu.add(0, 1, 0, "💾 Guardar la lista actual con un nombre…")
-            names.forEachIndexed { i, n -> m.menu.add(0, 100 + i, 1 + i, "📂 Abrir \"$n\" (reemplaza la actual)") }
-            if (names.isNotEmpty()) m.menu.add(0, 2, 1000, "🗑 Borrar una lista…")
+            m.menu.add(0, 1, 0, "💾 Guardar la cola actual como playlist…")
+            m.menu.add(0, 2, 1, "🎶 Mis playlists…" + if (names.isEmpty()) "" else " (${names.size})")
             m.setOnMenuItemClickListener { item ->
-                when (val id = item.itemId) {
+                when (item.itemId) {
                     1 -> askSaveList()
-                    2 -> askDeleteList(anchor, names)
-                    else -> names.getOrNull(id - 100)?.let { openList(it) }
+                    2 -> openPlaylists.launch(Intent(this@MainActivity, PlaylistsActivity::class.java))
                 }
                 true
             }
@@ -966,28 +972,27 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
-    private fun askDeleteList(anchor: View, names: List<String>) {
-        val m = PopupMenu(this, anchor)
-        names.forEachIndexed { i, n -> m.menu.add(0, i, i, "Borrar \"$n\"") }
-        m.setOnMenuItemClickListener { item ->
-            val n = names[item.itemId]
-            android.app.AlertDialog.Builder(this)
-                .setMessage("¿Borrar la lista \"$n\"? Tus canciones no se borran, solo la lista.")
-                .setPositiveButton("Borrar") { _, _ -> toast(if (PlaylistStore.delete(this, n)) "Lista borrada" else "Hay una restauración en curso: espera a que termine") }
-                .setNegativeButton("Cancelar", null)
-                .show()
-            true
+    /**
+     * Reproduce una playlist guardada SOLO cuando la persona lo pidió en Mis playlists:
+     * PLAY reemplaza la cola (desde [start]); APPEND la suma al final; NEXT la pone después de la actual.
+     * [only] >= 0 usa una sola canción de la playlist (por posición). La cola actual no se toca en ningún otro caso.
+     */
+    private fun playPlaylist(name: String, how: String?, start: Int, only: Int) {
+        val c = controller ?: return toast("Conectando con el reproductor… vuelve a intentarlo en un momento")
+        val l = PlaylistStore.load(this, name) ?: return toast("No pude abrir esa playlist")
+        val uris = if (only in l.uris.indices) listOf(l.uris[only]) else l.uris
+        if (uris.isEmpty()) return toast("Esa playlist está vacía")
+        val items = uris.map { itemFor(it) }
+        val hayCola = c.mediaItemCount > 0
+        when {
+            how == LibraryActivity.APPEND && hayCola -> { c.addMediaItems(items); toast("${items.size} canción(es) de \"$name\" al final de la cola") }
+            how == LibraryActivity.NEXT && hayCola -> { c.addMediaItems(c.currentMediaItemIndex + 1, items); toast("Sonará después de la actual") }
+            else -> {
+                c.setMediaItems(items, start.coerceIn(0, items.size - 1), 0)
+                c.prepare(); stopped = false; c.play()
+                toast("Playlist \"$name\": ${items.size} canciones")
+            }
         }
-        m.show()
-    }
-
-    private fun openList(name: String) {
-        val c = controller ?: return
-        val l = PlaylistStore.load(this, name) ?: return toast("No pude abrir esa lista")
-        if (l.uris.isEmpty()) return toast("Esa lista está vacía")
-        c.setMediaItems(l.uris.map { itemFor(it) })
-        c.prepare(); stopped = false; c.play()
-        toast("Lista \"$name\": ${l.uris.size} canciones")
     }
 
     // ---------- Skins ----------

@@ -888,4 +888,31 @@ class BackupCoreTest {
         assertFalse(prefs.datos.containsKey("diagA") || prefs.datos.containsKey("bundledSkinsVersion"))
         assertEquals(140, arbol(base).size)
     }
+
+    // ================================================================= Playlists independientes y respaldos
+
+    @Test fun una_playlist_vacia_y_otra_con_repetidas_viajan_por_el_respaldo_y_no_pisan_las_existentes() {
+        val origen = tmp(); val rOrigen = PlaylistRepo(File(origen, "playlists"))
+        rOrigen.crear("Vacía"); rOrigen.crear("Mix"); rOrigen.save("Mix", listOf("a", "b", "a", "c"))
+        val archivos = rOrigen.files().associate { "playlists/${it.name}" to it.readBytes() }
+        val base = montarInstalacion(); val propiaAntes = File(base, "playlists/propia.json").readBytes()
+        val r = restaurar(base, FakePrefs(mutableMapOf()), zip(archivos))
+        assertEquals(2, r.archivos)
+        val repo = PlaylistRepo(File(base, "playlists"))
+        assertEquals(listOf("comun", "Mix", "propia", "Vacía"), repo.names())          // «propia» y «comun» (de la instalación) siguen ahí
+        assertEquals(listOf("a", "b", "a", "c"), repo.load("Mix")!!.uris)               // la repetida intencional se conserva
+        assertTrue(repo.load("Vacía")!!.uris.isEmpty())
+        org.junit.Assert.assertArrayEquals(propiaAntes, File(base, "playlists/propia.json").readBytes())
+    }
+
+    @Test fun un_respaldo_v1_con_una_lista_de_formato_antiguo_se_restaura_y_se_puede_editar_en_el_mismo_archivo() {
+        val base = montarInstalacion()
+        val vieja = """{"uris":["x","y"],"index":0,"position":0}""".toByteArray()
+        restaurar(base, FakePrefs(mutableMapOf()), zip(mapOf("playlists/antigua.json" to vieja), manifiesto = false))
+        val repo = PlaylistRepo(File(base, "playlists"))
+        assertTrue("antigua" in repo.names()); assertEquals(listOf("x", "y"), repo.load("antigua")!!.uris)
+        val e = PlaylistEditor(repo.load("antigua")!!.uris); e.anadir(listOf("x"), Repetidas.CONSERVAR); repo.save("antigua", e.uris)
+        assertEquals(listOf("x", "y", "x"), PlaylistRepo(File(base, "playlists")).load("antigua")!!.uris)
+        assertEquals(1, File(base, "playlists").listFiles()!!.count { it.name.startsWith("antigua") && it.name.endsWith(".json") })
+    }
 }

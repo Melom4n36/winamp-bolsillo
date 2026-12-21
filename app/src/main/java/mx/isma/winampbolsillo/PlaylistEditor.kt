@@ -1,0 +1,179 @@
+package mx.isma.winampbolsillo
+
+import java.io.File
+
+/*
+ * Playlists independientes de la cola (lógica pura: sin Android, para poder probarla en la JVM).
+ *
+ *  - PlaylistEditor: una sesión de edición sobre la lista de URIs de UNA playlist (añadir, quitar, mover, deshacer).
+ *    Nunca toca la cola de reproducción: solo produce la lista nueva, que quien llama guarda.
+ *  - PlaylistRepo: las playlists guardadas en una carpeta (mismo formato y mismas reglas de nombre que antes).
+ *  - CoverMath: cuenta de muestreo para decodificar portadas pequeñas sin gastar memoria.
+ */
+
+/** Qué hacer con una canción que ya está en la playlist cuando se vuelve a añadir. */
+enum class Repetidas { CONSERVAR, OMITIR }
+
+class ResultadoAnadir(val anadidas: Int, val omitidas: Int)
+
+class PlaylistEditor(inicial: List<String>) {
+    private var actual: List<String> = inicial.toList()
+    private val deshacer = ArrayDeque<List<String>>()
+    private val rehacer = ArrayDeque<List<String>>()
+
+    val uris: List<String> get() = actual
+    val size: Int get() = actual.size
+    val puedeDeshacer: Boolean get() = deshacer.isNotEmpty()
+    val puedeRehacer: Boolean get() = rehacer.isNotEmpty()
+
+    private fun cambiar(nueva: List<String>) {
+        deshacer.addLast(actual); if (deshacer.size > MAX_HISTORIAL) deshacer.removeFirst()
+        rehacer.clear()
+        actual = nueva
+    }
+
+    /** Cuántas de [candidatas] ya están en la lista (para avisar antes de duplicar). */
+    fun yaEstan(candidatas: Collection<String>): Int { val s = actual.toHashSet(); return candidatas.count { it in s } }
+
+    /**
+     * Añade [nuevas] al final (o en [posicion]). Una canción repetida DENTRO de [nuevas] se añade una sola vez (es una
+     * selección); las que ya estaban en la lista se conservan o se omiten según [repetidas]. Conservar es una decisión
+     * explícita de quien llama: así una repetida intencional no se pierde ni se crea por accidente.
+     */
+    fun anadir(nuevas: List<String>, repetidas: Repetidas, posicion: Int = actual.size): ResultadoAnadir {
+        val ya = actual.toHashSet(); val vistas = HashSet<String>(); val aAnadir = ArrayList<String>()
+        for (u in nuevas) {
+            if (u.isEmpty() || u.length > MAX_URI || !vistas.add(u)) continue
+            if (repetidas == Repetidas.OMITIR && u in ya) continue
+            aAnadir.add(u)
+        }
+        val omitidas = vistas.size - aAnadir.size
+        if (aAnadir.isEmpty()) return ResultadoAnadir(0, omitidas)
+        if (actual.size + aAnadir.size > PlaylistCodec.MAX_PISTAS) throw BackupException("lista", "Una playlist no puede pasar de ${PlaylistCodec.MAX_PISTAS} canciones")
+        val p = posicion.coerceIn(0, actual.size)
+        cambiar(actual.subList(0, p) + aAnadir + actual.subList(p, actual.size))
+        return ResultadoAnadir(aAnadir.size, omitidas)
+    }
+
+    /** Quita las posiciones indicadas (no «las canciones con esa URI»: si hay repetidas solo se quita la elegida). */
+    fun quitar(posiciones: Set<Int>): Int {
+        val validas = posiciones.filter { it in actual.indices }.toSet()
+        if (validas.isEmpty()) return 0
+        cambiar(actual.filterIndexed { i, _ -> i !in validas })
+        return validas.size
+    }
+
+    /** Mueve la canción de [desde] para que quede en la posición [hasta] (0-based, sobre la lista resultante). */
+    fun mover(desde: Int, hasta: Int): Boolean {
+        if (desde !in actual.indices || hasta !in actual.indices || desde == hasta) return false
+        val l = actual.toMutableList(); val x = l.removeAt(desde); l.add(hasta, x)
+        cambiar(l); return true
+    }
+
+    fun deshacer(): Boolean {
+        val a = deshacer.removeLastOrNull() ?: return false
+        rehacer.addLast(actual); actual = a; return true
+    }
+
+    fun rehacer(): Boolean {
+        val a = rehacer.removeLastOrNull() ?: return false
+        deshacer.addLast(actual); actual = a; return true
+    }
+
+    companion object { const val MAX_HISTORIAL = 50; const val MAX_URI = 4096 }
+}
+
+/** Resultado de crear o renombrar: el nombre validado o el motivo (texto para la persona). */
+class NombreValidado(val nombre: String?, val error: String?)
+
+class PlaylistRepo(private val dir: File) {
+    init { dir.mkdirs() }
+
+    class Cargada(val nombre: String?, val uris: List<String>, val index: Int, val positionMs: Long)
+
+    private fun doc(f: File): PlaylistDoc? = runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) }?.valor }.getOrNull()
+
+    private fun candidatas(): List<File> =
+        dir.listFiles { f -> f.isFile && f.name.endsWith(".json") && !f.name.startsWith("_") }.orEmpty().toList()
+
+    /** Nombre mostrado = el guardado dentro del archivo, o el del archivo en listas antiguas. */
+    private fun mostrado(f: File): String = doc(f)?.nombre ?: f.name.removeSuffix(".json")
+
+    private fun archivoDe(name: String): File? {
+        if (name == CURRENT) return File(dir, CURRENT)
+        val todas = candidatas()
+        todas.firstOrNull { mostrado(it) == name }?.let { return it }
+        return todas.firstOrNull { it.name == PlaylistNames.safe(name) + ".json" && doc(it)?.nombre == null }
+    }
+
+    fun files(): List<File> = candidatas()
+    fun names(): List<String> = candidatas().map { mostrado(it) }.sortedBy { it.lowercase() }
+    fun existe(name: String): Boolean = names().any { it.equals(name.trim(), ignoreCase = true) }
+
+    fun validarNombre(raw: String, ignorando: String? = null): NombreValidado {
+        val n = raw.trim()
+        return when {
+            n.isEmpty() -> NombreValidado(null, "Ponle un nombre a la playlist")
+            n.length > MAX_NOMBRE -> NombreValidado(null, "El nombre es demasiado largo (máximo $MAX_NOMBRE caracteres)")
+            n.any { it.isISOControl() } -> NombreValidado(null, "El nombre tiene caracteres no válidos")
+            names().any { it.equals(n, ignoreCase = true) && !it.equals(ignorando, ignoreCase = true) } -> NombreValidado(null, "Ya existe una playlist con ese nombre")
+            else -> NombreValidado(n, null)
+        }
+    }
+
+    /** Guarda (o actualiza) conservando los datos de reconocimiento de las canciones que siguen y los campos desconocidos. */
+    fun save(name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0) {
+        val existente = archivoDe(name)
+        val f = existente ?: File(dir, if (name == CURRENT) CURRENT else PlaylistNames.fileFor(name, candidatas().associate { it.name to doc(it)?.nombre }))
+        val previo = doc(f)
+        // Con repetidas, la metadata se busca por URI: todas las copias de una canción comparten sus datos de reconocimiento.
+        val meta = previo?.pistas?.associateBy { it.uri }
+        val pistas = if (meta.isNullOrEmpty()) null else uris.map { meta[it] ?: TrackMeta(it) }
+        val d = PlaylistDoc(if (name == CURRENT) null else name, uris, if (uris.isEmpty()) 0 else index.coerceIn(0, uris.size - 1), positionMs.coerceAtLeast(0), pistas, previo?.extra.orEmpty())
+        AtomicFiles.write(f, PlaylistCodec.write(d), conCopia = true)
+    }
+
+    /** Crea una playlist vacía. Nunca pisa una existente. Devuelve el error (texto) o null si se creó. */
+    fun crear(raw: String): String? {
+        val v = validarNombre(raw)
+        if (v.nombre == null) return v.error
+        save(v.nombre, emptyList())
+        return null
+    }
+
+    /** Cambia el nombre guardado dentro del archivo (el archivo conserva su nombre: no se rompen respaldos ni copias .bak). */
+    fun renombrar(actual: String, raw: String): String? {
+        val f = archivoDe(actual) ?: return "No encontré esa playlist"
+        val v = validarNombre(raw, ignorando = actual)
+        if (v.nombre == null) return v.error
+        val d = doc(f) ?: return "No pude leer esa playlist"
+        AtomicFiles.write(f, PlaylistCodec.write(PlaylistDoc(v.nombre, d.uris, d.index, d.positionMs, d.pistas, d.extra)), conCopia = true)
+        return null
+    }
+
+    fun load(name: String): Cargada? {
+        val f = archivoDe(name) ?: return null
+        val l = runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) } }.getOrNull() ?: return null
+        return Cargada(l.valor.nombre, l.valor.uris, l.valor.index, l.valor.positionMs)
+    }
+
+    fun borrar(name: String) {
+        val f = archivoDe(name) ?: return
+        f.delete(); File(f.path + ".bak").delete()
+    }
+
+    companion object { const val CURRENT = "_en_curso.json"; const val MAX_NOMBRE = 100 }
+}
+
+object CoverMath {
+    /** Potencia de 2 más grande tal que la imagen decodificada siga siendo ≥ [objetivoPx] por su lado menor. */
+    fun muestreo(ancho: Int, alto: Int, objetivoPx: Int): Int {
+        if (ancho <= 0 || alto <= 0 || objetivoPx <= 0) return 1
+        var s = 1; val menor = minOf(ancho, alto)
+        while (menor / (s * 2) >= objetivoPx) s *= 2
+        return s
+    }
+
+    /** Presupuesto de la caché de miniaturas: 1/16 de la memoria de la app, entre 2 y 8 MB. */
+    fun presupuestoBytes(memoriaMaxima: Long): Int = (memoriaMaxima / 16).coerceIn(2L * 1024 * 1024, 8L * 1024 * 1024).toInt()
+}

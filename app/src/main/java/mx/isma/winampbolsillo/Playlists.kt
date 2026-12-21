@@ -64,55 +64,45 @@ object TrackInfo {
  * Cada escritura es atómica y deja una copia `.bak`; si el archivo se daña, se lee la copia y el dañado se aparta
  * (nunca se borra). El nombre original se guarda dentro del archivo para que «a/b» y «a:b» no se pisen.
  * Formato compatible hacia atrás: sigue incluyendo `uris`, `index` y `position`.
+ * La lógica vive en [PlaylistRepo] (pura, probada en la JVM); aquí solo se añade Android y la compuerta de la cola.
  */
 object PlaylistStore {
-    private fun dir(context: Context) = File(context.filesDir, "playlists").apply { mkdirs() }
-
-    private fun candidates(context: Context): List<File> =
-        dir(context).listFiles { f -> f.isFile && f.name.endsWith(".json") && !f.name.startsWith("_") }.orEmpty().toList()
-
-    /** Nombre mostrado = el guardado dentro del archivo, o el del archivo en listas antiguas. */
-    private fun displayOf(f: File): String =
-        runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) }?.valor?.nombre }.getOrNull() ?: f.name.removeSuffix(".json")
-
-    private fun fileOf(context: Context, name: String): File? {
-        if (name == CURRENT) return File(dir(context), CURRENT)
-        val all = candidates(context)
-        all.firstOrNull { displayOf(it) == name }?.let { return it }
-        return all.firstOrNull { it.name == PlaylistNames.safe(name) + ".json" && runCatching { AtomicFiles.read(it) { x -> PlaylistCodec.parse(x) }?.valor?.nombre }.getOrNull() == null }
-    }
+    private fun repo(context: Context) = PlaylistRepo(File(context.filesDir, "playlists"))
 
     /** Archivos de lista visibles (sin la lista en curso), para respaldo y reconexión. */
-    fun files(context: Context): List<File> = candidates(context)
+    fun files(context: Context): List<File> = repo(context).files()
 
-    fun names(context: Context): List<String> = candidates(context).map { displayOf(it) }.sortedBy { it.lowercase() }
+    fun names(context: Context): List<String> = repo(context).names()
 
     /** false = no se guardó porque hay una restauración en curso (la compuerta está cerrada). Quien llama debe decírselo a la persona. */
-    fun save(context: Context, name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0): Boolean = ColaGuard.intentarEscribir {
-        val d = dir(context)
-        val existente = fileOf(context, name)
-        val f = existente ?: File(d, if (name == CURRENT) CURRENT else PlaylistNames.fileFor(name, candidates(context).associate { it.name to (runCatching { AtomicFiles.read(it) { x -> PlaylistCodec.parse(x) }?.valor?.nombre }.getOrNull()) }))
-        val previo = runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) }?.valor }.getOrNull()
-        // Se conservan los datos de reconocimiento (nombre, tamaño, huella) de las canciones que siguen en la lista
-        val meta = previo?.pistas?.associateBy { it.uri }
-        val pistas = if (meta.isNullOrEmpty()) null else uris.map { meta[it] ?: TrackMeta(it) }
-        val doc = PlaylistDoc(if (name == CURRENT) null else name, uris, index, positionMs, pistas, previo?.extra.orEmpty())
-        AtomicFiles.write(f, PlaylistCodec.write(doc), conCopia = true)
+    fun save(context: Context, name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0): Boolean =
+        ColaGuard.intentarEscribir { repo(context).save(name, uris, index, positionMs) }
+
+    /** Crea una playlist vacía. Devuelve el texto del problema, o null si se creó. */
+    fun create(context: Context, name: String): String? {
+        var err: String? = null
+        val ok = ColaGuard.intentarEscribir { err = repo(context).crear(name) }
+        return if (!ok) RESTAURANDO else err
     }
+
+    /** Cambia el nombre. Devuelve el texto del problema, o null si se cambió. */
+    fun rename(context: Context, name: String, newName: String): String? {
+        var err: String? = null
+        val ok = ColaGuard.intentarEscribir { err = repo(context).renombrar(name, newName) }
+        return if (!ok) RESTAURANDO else err
+    }
+
+    fun exists(context: Context, name: String): Boolean = repo(context).existe(name)
 
     class Loaded(val uris: List<String>, val index: Int, val positionMs: Long)
 
     fun load(context: Context, name: String): Loaded? = runCatching {
-        val f = fileOf(context, name) ?: return null
-        val l = AtomicFiles.read(f) { PlaylistCodec.parse(it) } ?: return null
-        val d = l.valor
-        Loaded(d.uris, d.index, d.positionMs)
+        val l = repo(context).load(name) ?: return null
+        Loaded(l.uris, l.index, l.positionMs)
     }.getOrNull()
 
-    fun delete(context: Context, name: String): Boolean = ColaGuard.intentarEscribir {
-        val f = fileOf(context, name)
-        if (f != null) { f.delete(); File(f.path + ".bak").delete() }
-    }
+    fun delete(context: Context, name: String): Boolean = ColaGuard.intentarEscribir { repo(context).borrar(name) }
 
-    const val CURRENT = "_en_curso.json"
+    const val CURRENT = PlaylistRepo.CURRENT
+    const val RESTAURANDO = "Hay una restauración en curso: espera a que termine y vuelve a intentarlo"
 }

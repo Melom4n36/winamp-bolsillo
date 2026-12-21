@@ -73,7 +73,7 @@ Cómo leer los resultados con honestidad: las pausas voluntarias (cambiar calida
 
 ### D.2 Probar la integridad en Kosmofonic EXP (Encargo 03, ≈20 min)
 
-Antes: `tools\comprobar.cmd` (debe correr también `BackupCoreTest`, 83 pruebas) y `tools\compilar.cmd`; instala EXP encima de EXP. No toques tu app original.
+Antes: `tools\comprobar.cmd` (debe correr también `BackupCoreTest`, 85 pruebas, y `PlaylistEditorTest`, 27) y `tools\compilar.cmd`; instala EXP encima de EXP. No toques tu app original.
 
 1. **Respaldo nuevo.** En EXP: *Respaldar configuración* → guarda `prueba-v2.zip` en Descargas. (Los respaldos hechos con la app original son v1; el formato actual lleva manifiesto v3, que también cubre `ajustes.json`.)
 2. **Restaurar un v1 real.** En EXP: *Restaurar un respaldo* con tu respaldo antiguo. Debe decir «Respaldo anterior… no trae sumas». Elige la carpeta de música: **ninguna canción se cambia sola**; saldrá «N por confirmar». El cuadro separa las que coinciden en nombre, tamaño y huella parcial de las que solo coinciden por nombre (esas piden una segunda confirmación con advertencia). Acepta, y revisa que suenen las que esperas. Si hay mismo nombre en dos carpetas, esas deben quedar como estaban.
@@ -101,3 +101,7 @@ La versión **estable** (`-Variante Release`) está bloqueada a propósito: no s
 ## F. Matriz mínima de formatos (opcional, para AUD-05)
 
 Un archivo de cada uno en el celular: `.mp3` VBR, `.flac` 16/44.1, `.flac` 24/96, `.m4a` AAC, `.ogg`, `.opus`, `.wav`. Reprodúcelos con el diagnóstico activo y dime cuáles no suenan, suenan raro o cortan al final.
+
+## Playlists independientes
+
+Los pasos para probar *Mis playlists* y las miniaturas están en `docs/informe-playlists-independientes.md`, sección 5.

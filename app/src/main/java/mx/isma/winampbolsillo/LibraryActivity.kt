@@ -43,6 +43,12 @@ class LibraryActivity : ComponentActivity() {
         const val PLAY = "play"
         const val NEXT = "next"
         const val APPEND = "append"
+        /** Modo «elegir canciones» para una playlist: selección múltiple; no reproduce nada. Devuelve [EXTRA_URIS]. */
+        const val EXTRA_PICK = "pick"
+        const val EXTRA_PICK_PLAYLIST = "pick_playlist"
+        const val PICK = "pick"
+        /** Tope por selección: el resultado viaja por un Intent (límite de ~1 MB). */
+        const val MAX_SELECCION = 3000
     }
 
     private enum class Tab(val label: String) { SONGS("Canciones"), ARTISTS("Artistas"), ALBUMS("Álbumes"), FOLDERS("Carpetas") }
@@ -55,6 +61,14 @@ class LibraryActivity : ComponentActivity() {
     private var opened: Group? = null
     private var query = ""
     private var rows: List<Row> = emptyList()
+
+    // Modo «elegir canciones»: lo elegido se conserva (en orden de elección) al cambiar de pestaña, buscar o abrir grupos.
+    private var pick = false
+    private val elegidas = LinkedHashSet<Long>()
+    private var yaEnLista: Set<String> = emptySet()
+    private lateinit var pickBar: LinearLayout
+    private lateinit var pickCount: TextView
+    private lateinit var pickAdd: android.widget.Button
 
     private lateinit var list: ListView
     private lateinit var search: EditText
@@ -101,7 +115,9 @@ class LibraryActivity : ComponentActivity() {
             root.setPadding(dp(16) + b.left, dp(12) + b.top, dp(16) + b.right, b.bottom); ins
         }
 
-        root.addView(K.title(this, "Biblioteca", 22f))
+        pick = intent.getBooleanExtra(EXTRA_PICK, false)
+        root.addView(K.title(this, if (pick) "Elegir canciones" else "Biblioteca", 22f))
+        if (pick) root.addView(K.hint(this, "Toca las canciones para marcarlas; puedes cambiar de pestaña y buscar sin perder lo marcado. Aún no se añade nada."))
         root.addView(K.stripes(this), LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(8); bottomMargin = dp(10) })
 
         search = EditText(this).apply {
@@ -139,12 +155,27 @@ class LibraryActivity : ComponentActivity() {
             divider = null; isFastScrollEnabled = true; clipToPadding = false
             adapter = rowsAdapter
             setOnItemClickListener { _, _, i, _ -> onRow(i) }
-            setOnItemLongClickListener { _, v, i, _ -> rows.getOrNull(i)?.song?.let { songMenu(v, i) }; true }
+            setOnItemLongClickListener { _, v, i, _ -> if (!pick) rows.getOrNull(i)?.song?.let { songMenu(v, i) }; true }
         }
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
 
+        if (pick) {
+            pickBar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+            pickCount = K.hint(this, "").apply { setPadding(0, 0, 0, dp(6)) }
+            pickBar.addView(pickCount)
+            val fila = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            fila.addView(K.button(this, "Cancelar", primary = false) { cancelarElegir() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+            pickAdd = K.button(this, "Añadir") { enviarElegidas() }
+            fila.addView(pickAdd, LinearLayout.LayoutParams(0, -2, 1.4f))
+            pickBar.addView(K.button(this, "☑ Marcar todas las que se ven", primary = false) { marcarVisibles() }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            pickBar.addView(fila)
+            root.addView(pickBar, LinearLayout.LayoutParams(-1, -2))
+            actualizarPick()
+            intent.getStringExtra(EXTRA_PICK_PLAYLIST)?.let { n -> Thread { val u = PlaylistStore.load(this, n)?.uris.orEmpty().toHashSet(); runOnUiThread { yaEnLista = u; rowsAdapter.notifyDataSetChanged() } }.start() }
+        }
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (opened != null) { opened = null; refresh() } else finish() }
+            override fun handleOnBackPressed() { if (opened != null) { opened = null; refresh() } else if (pick) cancelarElegir() else finish() }
         })
 
         if (MusicLibrary.hasPermission(this)) load() else askPermission.launch(MusicLibrary.permission)
@@ -238,10 +269,17 @@ class LibraryActivity : ComponentActivity() {
         header.addView(K.title(this, g.name, 18f))
         header.addView(K.hint(this, groupSubtitle(g)))
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        buttons.addView(K.button(this, "▶ Reproducir todo") { send(PLAY, filtered(g.songs), 0) },
-            LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
-        buttons.addView(K.button(this, "+ Sumar a la lista", primary = false) { send(APPEND, filtered(g.songs), 0) },
-            LinearLayout.LayoutParams(0, -2, 1f))
+        if (pick) {
+            val todas = filtered(g.songs)
+            val marcadas = todas.isNotEmpty() && todas.all { it.id in elegidas }
+            buttons.addView(K.button(this, if (marcadas) "Quitar las ${todas.size} marcadas" else "☑ Marcar las ${todas.size}", primary = false) { alternar(todas, !marcadas) },
+                LinearLayout.LayoutParams(-1, -2))
+        } else {
+            buttons.addView(K.button(this, "▶ Reproducir todo") { send(PLAY, filtered(g.songs), 0) },
+                LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+            buttons.addView(K.button(this, "+ Sumar a la lista", primary = false) { send(APPEND, filtered(g.songs), 0) },
+                LinearLayout.LayoutParams(0, -2, 1f))
+        }
         header.addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(6) })
     }
 
@@ -259,9 +297,49 @@ class LibraryActivity : ComponentActivity() {
     private fun onRow(i: Int) {
         val r = rows.getOrNull(i) ?: return
         r.group?.let { opened = it; search.setText(""); refresh(); return }
+        if (pick) { r.song?.let { alternar(listOf(it), it.id !in elegidas) }; return }
         // Tocar una canción: suena esa y las de su lista siguen después (como en el Winamp de escritorio).
         val songs = rows.mapNotNull { it.song }
         send(PLAY, songs, songs.indexOf(r.song).coerceAtLeast(0))
+    }
+
+    // ---------------- modo «elegir canciones»
+
+    private fun alternar(songs: List<Song>, marcar: Boolean) {
+        if (marcar) {
+            for (s in songs) {
+                if (s.id in elegidas) continue
+                if (elegidas.size >= MAX_SELECCION) { android.widget.Toast.makeText(this, "Máximo $MAX_SELECCION canciones por vez; añade estas y luego elige más.", android.widget.Toast.LENGTH_LONG).show(); break }
+                elegidas.add(s.id)
+            }
+        } else songs.forEach { elegidas.remove(it.id) }
+        actualizarPick()
+        if (opened != null) drawHeader()
+        rowsAdapter.notifyDataSetChanged()
+    }
+
+    private fun marcarVisibles() { alternar(rows.mapNotNull { it.song }, true) }
+
+    private fun actualizarPick() {
+        val n = elegidas.size
+        pickCount.text = if (n == 0) getString(R.string.pl_nada_marcado) else if (n == 1) getString(R.string.pl_una_marcada) else getString(R.string.pl_n_marcadas, n)
+        pickAdd.text = if (n == 0) getString(R.string.pl_anadir) else getString(R.string.pl_anadir_n, n)
+        pickAdd.isEnabled = n > 0; pickAdd.alpha = if (n > 0) 1f else 0.4f
+    }
+
+    private fun enviarElegidas() {
+        if (elegidas.isEmpty()) return
+        val porId = all.associateBy { it.id }
+        val uris = elegidas.mapNotNull { porId[it] }.map { MusicLibrary.uriOf(it).toString() }
+        if (uris.isEmpty()) { finish(); return }
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_HOW, PICK).putStringArrayListExtra(EXTRA_URIS, ArrayList(uris)))
+        finish()
+    }
+
+    private fun cancelarElegir() {
+        if (elegidas.isEmpty()) { finish(); return }
+        android.app.AlertDialog.Builder(this).setMessage("¿Descartar las ${elegidas.size} canciones marcadas? No se añadirá nada.")
+            .setPositiveButton("Descartar") { _, _ -> finish() }.setNegativeButton("Seguir eligiendo", null).show()
     }
 
     private fun songMenu(anchor: View, i: Int) {
@@ -321,10 +399,15 @@ class LibraryActivity : ComponentActivity() {
             val right = v.getChildAt(2) as TextView
             val r = rows[i]
             val s = r.song
+            v.setBackgroundColor(Color.TRANSPARENT)
             if (s != null) {
                 main.text = s.title
-                sub.text = if (opened != null && tab == Tab.ALBUMS) s.artist else "${s.artist} · ${s.album}"
-                right.text = time(s.durationMs)
+                val base = if (opened != null && tab == Tab.ALBUMS) s.artist else "${s.artist} · ${s.album}"
+                val repetida = pick && MusicLibrary.uriOf(s).toString() in yaEnLista
+                sub.text = if (repetida) getString(R.string.pl_ya_esta, base) else base
+                val marcada = pick && s.id in elegidas
+                right.text = if (marcada) getString(R.string.pl_marcada_tiempo, time(s.durationMs)) else time(s.durationMs)
+                if (marcada) v.setBackgroundColor(Color.argb(46, 62, 158, 154))
             } else {
                 val g = r.group!!
                 main.text = g.name
