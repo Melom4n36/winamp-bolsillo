@@ -99,6 +99,16 @@ class PlaybackService : MediaLibraryService() {
             player.setMediaItems(l.uris.map { itemFor(it) }, l.index, l.positionMs)
             player.prepare()
         }
+        // Restaurar aleatorio/repetición/volumen (AUD-08). No toca la cola ni inicia la reproducción.
+        val sp = getSharedPreferences("winamp", MODE_PRIVATE)
+        val e = EstadoReproductor.estado(
+            sp.getBoolean(EstadoReproductor.CLAVE_SHUFFLE, EstadoReproductor.PREDETERMINADO.shuffle),
+            sp.getBoolean(EstadoReproductor.CLAVE_REPEAT, EstadoReproductor.PREDETERMINADO.repeatAll),
+            sp.getFloat(EstadoReproductor.CLAVE_VOLUMEN, EstadoReproductor.PREDETERMINADO.volumen),
+        )
+        player.shuffleModeEnabled = e.shuffle
+        player.repeatMode = if (e.repeatAll) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+        player.volume = e.volumen
 
         val openApp = PendingIntent.getActivity(
             this, 0,
@@ -212,6 +222,18 @@ class PlaybackService : MediaLibraryService() {
             QueueStore.saveContent(this@PlaybackService, uris(), p.currentMediaItemIndex.coerceAtLeast(0), p.currentPosition.coerceAtLeast(0))
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = savePos()
+        // AUD-08: persistir el estado del reproductor cuando cambia, desde cualquier origen (app o controles del sistema).
+        override fun onShuffleModeEnabledChanged(enabled: Boolean) {
+            getSharedPreferences("winamp", MODE_PRIVATE).edit().putBoolean(EstadoReproductor.CLAVE_SHUFFLE, enabled).apply()
+        }
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            getSharedPreferences("winamp", MODE_PRIVATE).edit()
+                .putBoolean(EstadoReproductor.CLAVE_REPEAT, repeatMode != Player.REPEAT_MODE_OFF).apply()
+        }
+        override fun onVolumeChanged(volume: Float) {
+            if (SleepTimer.estaAtenuando) return   // no persistir el volumen atenuado del temporizador
+            getSharedPreferences("winamp", MODE_PRIVATE).edit().putFloat(EstadoReproductor.CLAVE_VOLUMEN, volume).apply()
+        }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             h.removeCallbacks(posTicker)
             if (isPlaying) {

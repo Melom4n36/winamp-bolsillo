@@ -535,7 +535,9 @@ class MainActivity : ComponentActivity() {
             controller = c
             c.addListener(playerListener)
             updateTitle(); updatePlayState()
-            if (pendingQueue == null && c.mediaItemCount == 0) restoreQueue(c)
+            // Fuente de verdad única: el servicio ya restauró la cola. La pantalla solo restaura como respaldo si el
+            // reproductor está vacío y no hay cola entrante pendiente (RestauracionCola; mismo comportamiento de antes).
+            if (RestauracionCola.pantallaDebeRestaurar(pendingQueue != null, c.mediaItemCount)) restoreQueue(c)
             finishQueueReload()   // si una restauración dejó la cola esperando (cancelaron el selector o se recreó la pantalla), se completa aquí
             // El servicio ya restauró la cola en su posición: no es un "stop", es una pausa.
             // Sin esto, Play reiniciaba la canción desde 0 (fallo #20 del build 42).

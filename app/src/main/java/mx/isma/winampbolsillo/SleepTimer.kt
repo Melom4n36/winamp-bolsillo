@@ -22,6 +22,9 @@ object SleepTimer {
     private var fading = false
     private var savedVolume = 1f
 
+    /** ¿El temporizador está bajando el volumen ahora? Para no persistir un volumen atenuado (AUD-08). */
+    val estaAtenuando: Boolean get() = fading
+
     /** Hora (reloj desde el arranque) en que se detiene; 0 = sin temporizador por minutos. */
     var endsAtMs = 0L
         private set
