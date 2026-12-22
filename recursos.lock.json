@@ -37,6 +37,7 @@
       "mx.isma.winampbolsillo.QueueDurabilidadTest": 4,
       "mx.isma.winampbolsillo.RestauracionColaTest": 5,
       "mx.isma.winampbolsillo.EstadoReproductorTest": 4,
+      "mx.isma.winampbolsillo.SeguidorVolumenTest": 6,
       "mx.isma.winampbolsillo.BeatBoostTest": 4,
       "mx.isma.winampbolsillo.LibraryIndexTest": 7,
       "mx.isma.winampbolsillo.ReplayGainTest": 7,

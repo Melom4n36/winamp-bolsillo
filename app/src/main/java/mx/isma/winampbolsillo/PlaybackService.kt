@@ -230,10 +230,10 @@ class PlaybackService : MediaLibraryService() {
             getSharedPreferences("winamp", MODE_PRIVATE).edit()
                 .putBoolean(EstadoReproductor.CLAVE_REPEAT, repeatMode != Player.REPEAT_MODE_OFF).apply()
         }
-        override fun onVolumeChanged(volume: Float) {
-            if (SleepTimer.estaAtenuando) return   // no persistir el volumen atenuado del temporizador
-            getSharedPreferences("winamp", MODE_PRIVATE).edit().putFloat(EstadoReproductor.CLAVE_VOLUMEN, volume).apply()
-        }
+        // El volumen NO se persiste aquí: el callback del reproductor se dispara también por la atenuación del
+        // temporizador (SleepTimer) y su entrega asíncrona haría que una guarda por bandera filtrara mal un tick
+        // atenuado. Se persiste en el origen de la intención del usuario (el deslizante del skin, MainActivity.onVolume),
+        // por donde la atenuación nunca pasa. (AUD-08)
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             h.removeCallbacks(posTicker)
             if (isPlaying) {

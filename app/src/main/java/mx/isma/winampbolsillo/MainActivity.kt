@@ -711,7 +711,12 @@ class MainActivity : ComponentActivity() {
         override fun onNext() { controller?.seekToNextMediaItem() }
         override fun onEject() { showAddMenu(mainWin, append = false) }
         override fun onSeek(fraction: Float) { controller?.let { if (it.duration > 0) it.seekTo((it.duration * fraction).toLong()) } }
-        override fun onVolume(v: Float) { controller?.volume = v }
+        override fun onVolume(v: Float) {
+            controller?.volume = v
+            // Persistir SOLO la intención del usuario (AUD-08). La atenuación del temporizador mueve el volumen del
+            // reproductor por otro camino y nunca llega aquí, así que no puede guardarse un volumen atenuado.
+            prefs.edit().putFloat(EstadoReproductor.CLAVE_VOLUMEN, EstadoReproductor.volumenValido(v)).apply()
+        }
         override fun onShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
         override fun onRepeat() {
             controller?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF }
