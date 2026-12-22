@@ -112,9 +112,14 @@ class BarraProgresoTest {
         assertTrue(BarraProgreso.marcaRecorrido("Kirby_Amp"))
         assertTrue(BarraProgreso.marcaRecorrido("v2_technics_white_resting_by_johnnyg0"))
         assertTrue(BarraProgreso.marcaRecorrido("MarioAmp_DX"))
-        // SFCommand (marco/canal) y XBOX2 (banda) ya muestran su recorrido → no reciben marca.
+        // PlayStation Amp (triángulo sobre panel liso): perilla propia que flota sin riel → sí marca.
+        assertTrue(BarraProgreso.marcaRecorrido("Playstation-Amp"))
+        // Ya muestran su recorrido (no marcan): SFCommand (canal), XBOX2 (banda), joc_nightfly (perilla metálica)
+        // y MetaCon (canal rayado + perilla metálica que se desplaza, revisado sobre el recurso).
         assertFalse(BarraProgreso.marcaRecorrido("SFCommandSkin"))
         assertFalse(BarraProgreso.marcaRecorrido("XBOX2"))
+        assertFalse(BarraProgreso.marcaRecorrido("joc_nightfly"))
+        assertFalse(BarraProgreso.marcaRecorrido("MetaCon_v1_2"))
         // Las conservadas con pista evidente (relleno/canal) tampoco; ni las normales.
         assertFalse(BarraProgreso.marcaRecorrido("Doritos_NachoAmp"))
         assertFalse(BarraProgreso.marcaRecorrido("Purple Glow"))

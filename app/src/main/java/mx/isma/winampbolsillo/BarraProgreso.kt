@@ -57,11 +57,16 @@ internal object BarraProgreso {
     //   kirbyamp  → pez sobre campo blanco decorado (Isma lo señaló)
     //   v2technics… → cartucho sobre cromo texturizado (Isma lo señaló, "Technics")
     //   marioampdx → bola de fuego sobre cielo abierto, sin riel a su altura
-    // SFCommand (marco/canal azul) y XBOX2 (banda) NO entran: su recorrido ya es claro.
+    //   playstationamp → triángulo gris que flota sobre un panel liso, sin riel visible (EXP 60)
+    // NO entran, su recorrido ya es claro: SFCommand (marco/canal azul), XBOX2 (banda), Zelda/WinXP/Intolerant/
+    // Bionica (riel propio), joc_nightfly (perilla metálica legible) y MetaCon (canal rayado visible + perilla
+    // metálica que se desplaza; revisado sobre el recurso). La geometría del hueco por skin la da GeometriaBarra
+    // (p. ej. el fueguito de Mario mide 8px, no 29), para que la línea quede alineada con la figura.
     private val marcaRecorrido = setOf(
         "kirbyamp",
         "v2technicswhiterestingbyjohnnyg0",
-        "marioampdx"
+        "marioampdx",
+        "playstationamp"
     )
 
     private fun normalizar(nombre: String) = nombre.lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }

@@ -1147,10 +1147,12 @@ class MainActivity : ComponentActivity() {
         visibility = View.GONE
         isEnabled = false
         contentDescription = "Posición de la canción"
-        setBackgroundColor(Color.rgb(15, 22, 31))
-        progressTintList = ColorStateList.valueOf(Color.rgb(177, 190, 199))
-        progressBackgroundTintList = ColorStateList.valueOf(Color.rgb(73, 84, 94))
-        thumbTintList = ColorStateList.valueOf(Color.rgb(221, 229, 232))
+        ColorFranja.DEFECTO.let {
+            setBackgroundColor(it.fondo)
+            progressTintList = ColorStateList.valueOf(it.progreso)
+            progressBackgroundTintList = ColorStateList.valueOf(it.fondoProgreso)
+            thumbTintList = ColorStateList.valueOf(it.thumb)
+        }
         splitTrack = false
         minimumHeight = 0
         setPadding(dp(12), 0, dp(12), 0)
@@ -1173,6 +1175,16 @@ class MainActivity : ComponentActivity() {
                 actualizarProgresoExterno()
             }
         })
+    }
+
+    /** Tiñe la franja externa con los colores propios de la skin (discretos). Ver [ColorFranja]. */
+    private fun aplicarColorFranja(nombre: String) {
+        if (!::progresoExterno.isInitialized) return
+        val col = ColorFranja.de(nombre)
+        progresoExterno.setBackgroundColor(col.fondo)
+        progresoExterno.progressTintList = ColorStateList.valueOf(col.progreso)
+        progresoExterno.progressBackgroundTintList = ColorStateList.valueOf(col.fondoProgreso)
+        progresoExterno.thumbTintList = ColorStateList.valueOf(col.thumb)
     }
 
     private fun buscarConProgresoExterno(valor: Int) {
@@ -1214,6 +1226,7 @@ class MainActivity : ComponentActivity() {
                         val sk = s!!
                         mainWin.skin = sk
                         progresoExterno.visibility = if (BarraProgreso.usaBarraExterna(sk.name)) View.VISIBLE else View.GONE
+                        aplicarColorFranja(sk.name)
                         arrastrandoProgreso = false
                         actualizarProgresoExterno()
                         eqWin.skin = sk

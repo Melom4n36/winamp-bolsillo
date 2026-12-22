@@ -189,7 +189,9 @@ class MainWindowView(context: Context) : View(context) {
                 // recorrido ya es claro no reciben nada (BarraProgreso.marcaRecorrido == false).
                 if (BarraProgreso.marcaRecorrido(s.name)) drawRecorridoConHueco(s, hayPos, f)
                 if (hayPos) {
-                    blit(pb, if (pressed == "pos") 278 else 248, 0, 29, 10, 16 + (f * (248 - 29)).roundToInt(), 72)
+                    // El sprite se coloca con la geometría por skin (tramo de pista + ancho de perilla), de modo que
+                    // la perilla permanezca dentro de la pista de principio a fin y coincida con la zona táctil.
+                    blit(pb, if (pressed == "pos") 278 else 248, 0, 29, 10, GeometriaBarra.perillaX(s.name, f), 72)
                 }
             }
         }
@@ -202,10 +204,12 @@ class MainWindowView(context: Context) : View(context) {
      */
     private fun drawRecorridoConHueco(s: Skin, hayPos: Boolean, f: Float) {
         val color = colorGuia(s)
-        val left = 30.5f * k
-        val right = 249.5f * k
-        val y = 77f * k
-        val hueco = 17f * k // medio ancho de la perilla (29/2) + margen, para que la línea no toque su figura
+        // La línea sigue el recorrido REAL de la figura de la perilla (no el centro del sprite de 29px) y deja un
+        // hueco a su alrededor proporcional al ancho de la figura, de modo que quede alineada y cercana sin tocarla.
+        val left = GeometriaBarra.centroIzq(s.name) * k
+        val right = GeometriaBarra.centroDer(s.name) * k
+        val y = GeometriaBarra.centroY(s.name) * k
+        val hueco = GeometriaBarra.huecoMedio(s.name) * k
         fun seg(x0: Float, x1: Float) {
             if (x1 <= x0) return
             seekGuide.color = Color.BLACK; seekGuide.alpha = 70; seekGuide.strokeWidth = 2f * k
@@ -216,7 +220,7 @@ class MainWindowView(context: Context) : View(context) {
         if (!hayPos) {
             seg(left, right)
         } else {
-            val cx = left + f * (right - left)
+            val cx = GeometriaBarra.centroFigura(s.name, f) * k
             seg(left, cx - hueco)
             seg(cx + hueco, right)
         }
@@ -238,9 +242,9 @@ class MainWindowView(context: Context) : View(context) {
     /** Guía fina sobre el fondo original cuando el recurso no permite conservar la perilla; el área táctil no cambia. */
     private fun drawSeekGuide(s: Skin) {
         val color = colorGuia(s)
-        val left = 30.5f * k
-        val right = 249.5f * k
-        val y = 77f * k
+        val left = GeometriaBarra.centroIzq(s.name) * k
+        val right = GeometriaBarra.centroDer(s.name) * k
+        val y = GeometriaBarra.centroY(s.name) * k
         seekGuide.color = Color.BLACK
         seekGuide.alpha = 170
         seekGuide.strokeWidth = 2.2f * k
@@ -251,7 +255,7 @@ class MainWindowView(context: Context) : View(context) {
         oc.drawLine(left, y, right, y, seekGuide)
         if (durationMs > 0) {
             val f = if (dragPos >= 0) dragPos else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
-            val x = left + f * (right - left)
+            val x = GeometriaBarra.centroFigura(s.name, f) * k
             seekGuide.color = Color.BLACK
             seekGuide.alpha = 220
             oc.drawCircle(x, y, 2.2f * k, seekGuide)
@@ -449,13 +453,13 @@ class MainWindowView(context: Context) : View(context) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 pressed = hit(sx, sy)
-                if (pressed == "pos") dragPos = ((sx - 16 - 14.5f) / (248 - 29)).coerceIn(0f, 1f)
+                if (pressed == "pos") dragPos = GeometriaBarra.fraccionDeToque(skin?.name ?: "", sx)
                 if (pressed == "volume") dragVol = ((sx - 107 - 7) / 51f).coerceIn(0f, 1f)
                 if (pressed == "balance") dragBal = balFrom(sx)
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
-                if (pressed == "pos") dragPos = ((sx - 16 - 14.5f) / (248 - 29)).coerceIn(0f, 1f)
+                if (pressed == "pos") dragPos = GeometriaBarra.fraccionDeToque(skin?.name ?: "", sx)
                 if (pressed == "volume") { dragVol = ((sx - 107 - 7) / 51f).coerceIn(0f, 1f); listener?.onVolume(dragVol) }
                 if (pressed == "balance") { dragBal = balFrom(sx); listener?.onBalance(dragBal) }
                 invalidate()
