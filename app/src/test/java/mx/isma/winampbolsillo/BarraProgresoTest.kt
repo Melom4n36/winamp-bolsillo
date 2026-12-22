@@ -78,6 +78,15 @@ class BarraProgresoTest {
 
     // --- intervención: qué dibuja la ventana según el recurso real de la skin
 
+    @Test fun pip_boy_oculta_el_analizador_y_el_resto_no() {
+        assertTrue(BarraProgreso.sinAnalizador("Fallout_Pip-Boy_3000_Green_v4"))
+        assertTrue(BarraProgreso.sinAnalizador("Fallout_Pip-Boy_3000_Amber_v4"))
+        // Cualquier otra skin conserva su analizador.
+        assertFalse(BarraProgreso.sinAnalizador("Purple Glow"))
+        assertFalse(BarraProgreso.sinAnalizador("music-forever"))
+        assertFalse(BarraProgreso.sinAnalizador("Fallout - Pip Boy 2000 1.2"))
+    }
+
     @Test fun una_integrada_con_posbar_completo_conserva_su_perilla() {
         // Todas con posbar 307x10 (medido): conservan su indicador propio, sin línea añadida.
         for (n in listOf("Cold-Pak", "Doritos_NachoAmp", "Fallout_Pip-Boy_3000_Amber_v4", "MetaCon_v1_2",

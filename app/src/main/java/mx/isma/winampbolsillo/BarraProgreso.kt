@@ -69,7 +69,17 @@ internal object BarraProgreso {
         "playstationamp"
     )
 
+    /** Skins que ocultan el analizador de espectro de la ventana principal (su display usa ese espacio para otra
+     * cosa). Pip-Boy 3000: el recuadro bajo el tiempo lo ocupa el rótulo VAULT-TEC, así que el analizador se apaga. */
+    private val sinAnalizador = setOf(
+        "falloutpipboy3000greenv4",
+        "falloutpipboy3000amberv4"
+    )
+
     private fun normalizar(nombre: String) = nombre.lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
+
+    /** ¿Esta skin oculta el analizador de espectro de la ventana principal? */
+    fun sinAnalizador(nombre: String): Boolean = normalizar(nombre) in sinAnalizador
 
     /** Esta skin conserva su perilla pero su recorrido no es evidente → marca fina interrumpida bajo la perilla. */
     fun marcaRecorrido(nombre: String): Boolean = normalizar(nombre) in marcaRecorrido

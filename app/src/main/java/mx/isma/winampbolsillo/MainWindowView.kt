@@ -361,6 +361,8 @@ class MainWindowView(context: Context) : View(context) {
 
     // ---------- Analizador de espectro ----------
     private fun drawSpectrum(s: Skin) {
+        // Algunas skins apagan el analizador: su display usa ese recuadro para otra cosa (p. ej. Pip-Boy: VAULT-TEC).
+        if (BarraProgreso.sinAnalizador(s.name)) return
         val c = s.visColors
         // Las muestras se leen directamente del grifo (sampleMono), independiente del dibujo de MilkDrop: las barras
         // siguen vivas con la lista abierta o el visual apagado. Si no hay datos frescos (pausa/seek), decaen.
