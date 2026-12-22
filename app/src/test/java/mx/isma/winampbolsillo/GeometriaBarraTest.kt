@@ -1,6 +1,7 @@
 package mx.isma.winampbolsillo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.roundToInt
@@ -80,6 +81,21 @@ class GeometriaBarraTest {
         assertEquals(1f, GeometriaBarra.fraccionDeToque(mf, 999f), 0f)
         val xIzq = GeometriaBarra.perillaX(mf, GeometriaBarra.fraccionDeToque(mf, 0f))
         assertEquals(GeometriaBarra.OFF + 91, xIzq)
+    }
+
+    @Test fun la_zona_de_inicio_del_gesto_se_acota_a_la_pista() {
+        // Estándar: zona genérica (10..270), como antes.
+        assertEquals(10, GeometriaBarra.zonaX0(estandar))
+        assertEquals(270, GeometriaBarra.zonaX1(estandar))
+        // Music Forever: la zona NO abarca el panel gris izquierdo (ventana x16..107). Empieza con margen cómodo.
+        assertEquals(16 + 91 - GeometriaBarra.TOQUE_MARGEN, GeometriaBarra.zonaX0(mf)) // 93
+        assertTrue("el panel gris queda fuera", GeometriaBarra.zonaX0(mf) > 16)
+        // Dentro/fuera de la zona (y en banda vertical correcta):
+        assertTrue(GeometriaBarra.enZonaPos(mf, 120f, 74f))   // sobre la pista
+        assertFalse("tocar el panel gris no inicia búsqueda", GeometriaBarra.enZonaPos(mf, 50f, 74f))
+        assertFalse("fuera de la banda vertical", GeometriaBarra.enZonaPos(mf, 120f, 90f))
+        // Tolerancia cómoda: un toque justo al borde de la pista sí inicia.
+        assertTrue(GeometriaBarra.enZonaPos(mf, (16 + 91 - 10).toFloat(), 74f))
     }
 
     @Test fun la_figura_por_defecto_ocupa_el_sprite_completo_centrado() {

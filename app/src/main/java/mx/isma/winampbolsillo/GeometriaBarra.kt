@@ -30,6 +30,16 @@ internal object GeometriaBarra {
     const val ANCHO_FONDO = 248   // ancho del fondo del posbar
     const val ANCHO_SPRITE = 29   // ancho del sprite de la perilla
 
+    // Zona que INICIA el gesto de búsqueda (coords de ventana). Por skin: acotada a la pista con una tolerancia
+    // cómoda a cada lado, para que tocar fuera de la pista (p. ej. el panel gris de Music Forever) NO empiece una
+    // búsqueda. Una vez iniciado el arrastre, el movimiento NO re-exige la zona (fraccionDeToque topa en 0/1), así
+    // ambos extremos siguen siendo alcanzables aunque el dedo salga de la pista.
+    const val TOQUE_Y = 68        // y de inicio de la zona (algo por encima del posbar: el dedo es grande)
+    const val TOQUE_ALTO = 16
+    const val TOQUE_MARGEN = 14   // tolerancia a cada lado de la pista
+    const val TOQUE_X_MIN = 10    // límites generales para no invadir otros controles
+    const val TOQUE_X_MAX = 270
+
     /** Tramo visible de pista dentro del fondo (izq..der, en 0..248). Por defecto, todo el fondo. */
     data class Tramo(val izq: Int, val der: Int)
 
@@ -93,4 +103,13 @@ internal object GeometriaBarra {
         if (r <= 0) return 0f
         return ((sx - centroIzq(nombre)) / r).coerceIn(0f, 1f)
     }
+
+    /** Borde izquierdo de la zona de inicio del gesto (ventana), acotado a los límites generales. */
+    fun zonaX0(nombre: String): Int = (OFF + tramo(nombre).izq - TOQUE_MARGEN).coerceIn(TOQUE_X_MIN, TOQUE_X_MAX)
+    /** Borde derecho (exclusivo) de la zona de inicio del gesto (ventana). */
+    fun zonaX1(nombre: String): Int = (OFF + tramo(nombre).der + TOQUE_MARGEN).coerceIn(TOQUE_X_MIN, TOQUE_X_MAX)
+
+    /** ¿Un toque en (sx,sy) de ventana debe INICIAR el gesto de búsqueda de esta skin? Zona acotada a la pista. */
+    fun enZonaPos(nombre: String, sx: Float, sy: Float): Boolean =
+        sx >= zonaX0(nombre) && sx < zonaX1(nombre) && sy >= TOQUE_Y && sy < TOQUE_Y + TOQUE_ALTO
 }

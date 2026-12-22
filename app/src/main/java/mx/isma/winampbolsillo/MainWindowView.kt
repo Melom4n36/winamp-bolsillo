@@ -92,7 +92,7 @@ class MainWindowView(context: Context) : View(context) {
 
     // Toque
     private var pressed: String? = null
-    private var dragPos = -1f
+    private val arrastre = ArrastreBarra()
     private var dragVol = -1f
     private var dragBal = -2f
     private fun balFrom(sx: Float): Float {
@@ -112,7 +112,7 @@ class MainWindowView(context: Context) : View(context) {
     private var lastSkin: Skin? = null
 
     private fun staticSig(): String =
-        "$pressed|$playState|$volume|$balance|$shuffle|$repeat|$kbps|$khz|$stereo|$eqOn|$plOn|$showRemaining|$dragVol|$dragBal|${dragPos >= 0}|$width"
+        "$pressed|$playState|$volume|$balance|$shuffle|$repeat|$kbps|$khz|$stereo|$eqOn|$plOn|$showRemaining|$dragVol|$dragBal|${arrastre.arrastrando}|$width"
 
     override fun onDraw(canvas: Canvas) {
         val s = skin ?: return
@@ -181,18 +181,18 @@ class MainWindowView(context: Context) : View(context) {
                 // Se CONSERVA el indicador propio (fondo + perilla), tal cual lo diseñó la skin.
                 blit(pb, 0, 0, 248, 10, 16, 72)
                 val hayPos = durationMs > 0
-                val f = if (dragPos >= 0) dragPos
+                val f = if (arrastre.arrastrando) arrastre.fraccion
                         else if (hayPos) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-                // Solo unas pocas skins conservadas cuyo indicador flota sobre un campo abierto sin riel visible
-                // reciben una marca discreta del recorrido. Se dibuja ANTES de la perilla y se INTERRUMPE a su
-                // alrededor, de modo que nunca la atraviesa ni le añade un segundo indicador. Las skins cuyo
-                // recorrido ya es claro no reciben nada (BarraProgreso.marcaRecorrido == false).
-                if (BarraProgreso.marcaRecorrido(s.name)) drawRecorridoConHueco(s, hayPos, f)
                 if (hayPos) {
                     // El sprite se coloca con la geometría por skin (tramo de pista + ancho de perilla), de modo que
                     // la perilla permanezca dentro de la pista de principio a fin y coincida con la zona táctil.
                     blit(pb, if (pressed == "pos") 278 else 248, 0, 29, 10, GeometriaBarra.perillaX(s.name, f), 72)
                 }
+                // Solo unas pocas skins conservadas cuyo indicador flota sin riel visible reciben una marca discreta.
+                // Se dibuja DESPUÉS de la perilla (el sprite de 29px taparía la línea si fuera al revés) y se INTERRUMPE
+                // con un hueco alrededor de la FIGURA real, de modo que nunca la atraviesa ni le añade un segundo
+                // indicador. Las skins cuyo recorrido ya es claro no reciben nada (marcaRecorrido == false).
+                if (BarraProgreso.marcaRecorrido(s.name)) drawRecorridoConHueco(s, hayPos, f)
             }
         }
     }
@@ -254,7 +254,7 @@ class MainWindowView(context: Context) : View(context) {
         seekGuide.strokeWidth = 0.65f * k
         oc.drawLine(left, y, right, y, seekGuide)
         if (durationMs > 0) {
-            val f = if (dragPos >= 0) dragPos else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+            val f = if (arrastre.arrastrando) arrastre.fraccion else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
             val x = GeometriaBarra.centroFigura(s.name, f) * k
             seekGuide.color = Color.BLACK
             seekGuide.alpha = 220
@@ -439,8 +439,14 @@ class MainWindowView(context: Context) : View(context) {
 
     // ---------- Toque ----------
     private fun hit(x: Float, y: Float): String? {
+        val nombre = skin?.name ?: ""
         for ((id, r) in HITS) {
-            if (id == "pos" && skin?.let { BarraProgreso.usaBarraExterna(it.name) } == true) continue
+            if (id == "pos") {
+                // La barra de posición usa una zona por skin (acotada a la pista), no el rectángulo genérico.
+                if (BarraProgreso.usaBarraExterna(nombre)) continue
+                if (GeometriaBarra.enZonaPos(nombre, x, y)) return "pos"
+                continue
+            }
             if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]) return id
         }
         return null
@@ -453,13 +459,13 @@ class MainWindowView(context: Context) : View(context) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 pressed = hit(sx, sy)
-                if (pressed == "pos") dragPos = GeometriaBarra.fraccionDeToque(skin?.name ?: "", sx)
+                if (pressed == "pos") arrastre.inicio(skin?.name ?: "", sx, sy)
                 if (pressed == "volume") dragVol = ((sx - 107 - 7) / 51f).coerceIn(0f, 1f)
                 if (pressed == "balance") dragBal = balFrom(sx)
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
-                if (pressed == "pos") dragPos = GeometriaBarra.fraccionDeToque(skin?.name ?: "", sx)
+                if (pressed == "pos") arrastre.mover(skin?.name ?: "", sx)
                 if (pressed == "volume") { dragVol = ((sx - 107 - 7) / 51f).coerceIn(0f, 1f); listener?.onVolume(dragVol) }
                 if (pressed == "balance") { dragBal = balFrom(sx); listener?.onBalance(dragBal) }
                 invalidate()
@@ -468,7 +474,7 @@ class MainWindowView(context: Context) : View(context) {
                 val id = pressed
                 val inside = hit(sx, sy) == id
                 when (id) {
-                    "pos" -> listener?.onSeek(dragPos)
+                    "pos" -> { val f = arrastre.soltar(); if (f >= 0f) listener?.onSeek(f) }
                     "volume" -> { volume = dragVol; listener?.onVolume(dragVol) }
                     "balance" -> { balance = dragBal; listener?.onBalance(dragBal) }
                     else -> if (inside) when (id) {
@@ -480,10 +486,10 @@ class MainWindowView(context: Context) : View(context) {
                         "title", "titlebar" -> listener?.onTitleTap()
                     }
                 }
-                pressed = null; dragPos = -1f; dragVol = -1f; dragBal = -2f
+                pressed = null; arrastre.cancelar(); dragVol = -1f; dragBal = -2f
                 invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> { pressed = null; dragPos = -1f; dragVol = -1f; dragBal = -2f; invalidate() }
+            MotionEvent.ACTION_CANCEL -> { pressed = null; arrastre.cancelar(); dragVol = -1f; dragBal = -2f; invalidate() }
         }
         return true
     }

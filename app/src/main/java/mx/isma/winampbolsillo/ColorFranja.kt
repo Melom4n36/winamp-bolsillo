@@ -29,7 +29,7 @@ internal object ColorFranja {
         "usagesacrificiel" to Colores(c(14, 20, 16), c(56, 70, 60), c(118, 170, 132), c(188, 200, 188)), // metálico/verde
         // Derivados de la paleta de cada skin (discretos, nunca morado genérico):
         "necromech" to Colores(c(26, 16, 26), c(72, 50, 64), c(182, 124, 148), c(208, 168, 184)),     // malva biomecánico
-        "expensivehifi11" to Colores(c(18, 16, 14), c(70, 62, 50), c(190, 170, 120), c(220, 205, 170)), // ámbar hi-fi
+        "expensivehifi11" to Colores(c(24, 24, 24), c(88, 88, 90), c(190, 190, 192), c(222, 222, 224)), // plateado cepillado neutro (frente Sony); distinto del gris frío por defecto
         "carnivalnight" to Colores(c(10, 20, 26), c(44, 74, 86), c(120, 176, 184), c(224, 196, 120)),  // turquesa/oro
         "commanderkeen4" to Colores(c(20, 14, 10), c(80, 52, 30), c(200, 110, 40), c(230, 150, 70)),   // naranja Keen
         "microchip2" to Colores(c(8, 28, 18), c(28, 70, 44), c(120, 200, 90), c(210, 220, 90)),        // verde placa
