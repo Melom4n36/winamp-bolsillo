@@ -66,17 +66,28 @@ def emblema(px, cx, ytop, color):
 def redisenar(m, hue):
     """Analizador fuera (solo esta skin): VAULT-TEC usa su PROPIA letra original, movida al recuadro bajo el tiempo
     (zona despejada x24-105, y44-52), a tamaño nativo (sin escalar). Emblema completo abajo."""
+    from collections import Counter
     m = m.convert("RGB").copy(); px = m.load(); w, h = m.size
     fondo, claro = colores(hue)
-    # 1) VAULT-TEC DIBUJADO COMPLETO (fuente bold 6x9) en la zona despejada bajo el tiempo (x24-105, y43-51)
-    for y in range(43, 53):
-        for x in range(20, 119):
-            px[x, y] = fondo
-    texto_bold(px, "VAULT-TEC", 24, 43, claro, esp=1)   # 9 glifos x7 = 63px (x24-86), alto 9 (y43-51)
-    # 2) retirar el VAULT-TEC cortado del borde y dejar SOLO el emblema completo, con margen
+
+    def brillante(c):
+        r, g, b = c; lum = 0.3 * r + 0.59 * g + 0.11 * b
+        return (g > 120 and g > r and lum > 85) if hue == "g" else (r > 140 and g > 110 and b < 120 and lum > 85)
+
+    def fondo_fila(y):
+        cnt = Counter(px[x, y] for x in range(4, w - 4) if not brillante(px[x, y]))
+        return cnt.most_common(1)[0][0] if cnt else fondo
+
+    # 1) VAULT-TEC COMPLETO (fuente bold 6x9) dibujado DIRECTAMENTE sobre el fondo real del display (sin rellenar,
+    #    para no crear un parche de color distinto). La zona del analizador es fondo vacío del display.
+    texto_bold(px, "VAULT-TEC", 24, 43, claro, esp=1)   # x24-86, y43-51
+    # 2) borde inferior: borrar SOLO lo brillante (VAULT-TEC cortado + emblema viejo) usando el fondo REAL de cada
+    #    fila (no un color plano), para conservar la textura del display; luego dibujar el emblema nuevo completo.
     for y in range(103, 116):
+        rb = fondo_fila(y)
         for x in range(4, w - 4):
-            px[x, y] = fondo
+            if brillante(px[x, y]):
+                px[x, y] = rb
     emblema(px, w // 2, 104, claro)
     return m
 
