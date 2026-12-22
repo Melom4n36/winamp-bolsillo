@@ -64,23 +64,26 @@ class Skin private constructor(
             var plTxt: String? = null
             val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inScaled = false }
             ZipInputStream(input.buffered()).use { zip ->
+                var cuenta = 0
                 while (true) {
                     val e = runCatching { zip.nextEntry }.getOrNull() ?: break
+                    if (LimitesZip.demasiadasEntradas(++cuenta)) break   // SEG-05: corta un ZIP con demasiadas entradas
                     if (e.isDirectory) continue
                     val path = e.name.replace('\\', '/').lowercase()
                     val base = path.substringAfterLast('/')
                     if (base.isEmpty()) continue
                     val target = if (path.contains("kosmofonic-hd/")) hd else bitmaps
+                    // SEG-05: lectura acotada por entrada; una entrada enorme (ZIP bomba) se omite y la skin cae al respaldo.
                     when {
                         base.endsWith(".bmp") || base.endsWith(".png") || base.endsWith(".webp") -> {
                             val key = base.substringBeforeLast('.') + ".bmp"
                             if (key !in target) {
-                                val bytes = zip.readBytes()
+                                val bytes = LimitesZip.leerEntrada(zip) ?: continue
                                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.let { target[key] = it }
                             }
                         }
-                        base == "viscolor.txt" -> visTxt = zip.readBytes().toString(Charsets.ISO_8859_1)
-                        base == "pledit.txt" -> plTxt = zip.readBytes().toString(Charsets.ISO_8859_1)
+                        base == "viscolor.txt" -> visTxt = (LimitesZip.leerEntrada(zip) ?: continue).toString(Charsets.ISO_8859_1)
+                        base == "pledit.txt" -> plTxt = (LimitesZip.leerEntrada(zip) ?: continue).toString(Charsets.ISO_8859_1)
                     }
                 }
             }

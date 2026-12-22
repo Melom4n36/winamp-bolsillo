@@ -32,11 +32,14 @@ object SkinArchivo {
     fun validar(input: InputStream, decodifica: (ByteArray) -> Boolean): Boolean {
         return try {
             ZipInputStream(input.buffered()).use { zip ->
+                var cuenta = 0
                 while (true) {
                     val e = runCatching { zip.nextEntry }.getOrNull() ?: break
+                    if (LimitesZip.demasiadasEntradas(++cuenta)) break   // SEG-05: ZIP con demasiadas entradas
                     if (e.isDirectory) continue
                     if (claveBmp(e.name) == "main.bmp") {
-                        val bytes = runCatching { zip.readBytes() }.getOrDefault(ByteArray(0))
+                        // SEG-05: lectura acotada; una entrada que exceda el tope (ZIP bomba) se descarta.
+                        val bytes = LimitesZip.leerEntrada(zip) ?: continue
                         if (bytes.isNotEmpty() && runCatching { decodifica(bytes) }.getOrDefault(false)) return true
                         // main presente pero no decodificable: seguimos por si otra variante (respaldo) sí decodifica.
                     }
