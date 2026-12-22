@@ -31,7 +31,7 @@ FILAS = [  # (archivo, nombre mostrado, indicacion)
     ("SoundLair_v1_21.wsz", "Sound Lair", "marrón/verde (indicado)"),
     ("Usage_Sacrificiel.wsz", "Usage Sacrificiel", "metálico/verde (indicado)"),
     ("Necromech.wsz", "Necromech", "malva biomecánico"),
-    ("Sony CDX-MP3.wsz", "Expensive Hi-Fi / Sony", "ámbar hi-fi*"),
+    ("expensivehifi11.wsz", "Expensive Hi-Fi", "ámbar hi-fi"),
     ("CarnivalNight.wsz", "Carnival Night", "turquesa/oro"),
     ("Commander_Keen_4.wsz", "Commander Keen 4", "naranja"),
     ("Microchip_2.wsz", "Microchip 2", "verde placa"),
@@ -39,10 +39,7 @@ FILAS = [  # (archivo, nombre mostrado, indicacion)
     ("Super_Mario_Land_First_GB_Model.wsz", "Super Mario Land (GB)", "verde Game Boy"),
     ("VGACHIP.wsz", "VGA Chip", "oliva placa"),
 ]
-# nota: la franja real se asigna por nombre de skin; Sony comparte color con expensivehifi11 vía su propio arte.
-COLOR_POR_FILA = {
-    "Expensive Hi-Fi / Sony": colores("expensivehifi11"),
-}
+COLOR_POR_FILA = {}  # cada fila toma el color por su propio nombre de skin
 
 def thumb_window(fn):
     sk = skinlib.load(f"{A}/{fn}")
@@ -70,7 +67,7 @@ W = pad + TW + pad + max(BW, 300) + pad + 170 + pad
 sheet = Image.new("RGB", (860, head + len(FILAS) * rowh + pad), (20, 20, 24))
 d = ImageDraw.Draw(sheet)
 d.text((12, 8), "Franja externa por skin — EXP 60 (gris) vs propuesto (color de la skin)", fill=(255, 225, 160), font=FB)
-d.text((12, 28), "Reconstrucción; la franja va bajo la ventana. *Sony/Expensive comparten tono cálido.", fill=(170, 170, 176), font=FS)
+d.text((12, 28), "Reconstrucción; la franja va bajo la ventana. Las 10 skins = conjunto barraExterna.", fill=(170, 170, 176), font=FS)
 for i, (fn, name, desc) in enumerate(FILAS):
     y = head + i * rowh
     # thumbnail ventana
