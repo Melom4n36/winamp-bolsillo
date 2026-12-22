@@ -19,8 +19,8 @@ object SleepTimer {
     private const val FADE_MS = 20_000L
     private val h = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
-    private var fading = false
-    private var savedVolume = 1f
+    // Lógica de atenuación (AUD-08): la base es la intención del usuario y se respeta durante y después del fade.
+    private val calc = ControlFade(FADE_MS)
 
     /** Hora (reloj desde el arranque) en que se detiene; 0 = sin temporizador por minutos. */
     var endsAtMs = 0L
@@ -68,26 +68,33 @@ object SleepTimer {
 
     fun cancel() {
         h.removeCallbacks(fade)
-        if (fading) player?.volume = savedVolume
-        fading = false
+        if (calc.atenuando) player?.volume = calc.volumenRestaurar()   // restaura la última intención del usuario
+        calc.terminar()
         if (endOfTrack) player?.pauseAtEndOfMediaItems = false
         endOfTrack = false
         endsAtMs = 0
     }
 
+    /**
+     * Cambio de volumen del reproductor observado por el servicio (listener de Media3). Si el usuario mueve el
+     * deslizante durante la atenuación, actualiza la base; el eco del propio fade se ignora (ControlFade). No afecta
+     * al volumen del sistema. (AUD-08)
+     */
+    fun alCambiarVolumen(v: Float) { calc.observarCambio(v) }
+
     private val fade = object : Runnable {
         override fun run() {
             val p = player ?: return
-            if (!fading) { fading = true; savedVolume = p.volume }
+            if (!calc.atenuando) calc.iniciar(p.volume)
             val left = endsAtMs - now()
             if (left <= 0) {
                 p.pause()
-                p.volume = savedVolume
-                fading = false
+                p.volume = calc.volumenRestaurar()   // última intención del usuario, no la base congelada al inicio
+                calc.terminar()
                 endsAtMs = 0
                 return
             }
-            p.volume = savedVolume * (left.toFloat() / FADE_MS).coerceIn(0f, 1f)
+            p.volume = calc.volumenPaso(left)
             h.postDelayed(this, 250)
         }
     }
