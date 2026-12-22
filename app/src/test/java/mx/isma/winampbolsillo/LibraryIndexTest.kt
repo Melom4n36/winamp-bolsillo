@@ -55,4 +55,33 @@ class LibraryIndexTest {
         assertEquals("Music/Rock/", LibraryIndex.legacyFolder("/storage/emulated/0/Music/Rock/a.mp3"))
         assertEquals("", LibraryIndex.legacyFolder("/storage/emulated/0/a.mp3"))
     }
+
+    // ---- REN-07: las claves precalculadas equivalen a norm(); el orden y la búsqueda no cambian ----
+
+    @Test fun lasClavesPrecalculadasIgualanANorm() {
+        val s = song(1, "  Canción   ÑANDÚ ", artist = "Café Tacvba", album = "Re", folder = "Music/Rock/")
+        assertEquals(LibraryIndex.norm(s.title), s.tituloClave)
+        assertEquals(LibraryIndex.norm(s.artist), s.artistaClave)
+        assertEquals(LibraryIndex.norm(s.album), s.albumClave)
+        assertEquals(LibraryIndex.norm("${s.title} ${s.artist} ${s.album} ${s.folder}"), s.busquedaClave)
+    }
+
+    @Test fun elOrdenDeSongsEsElMismoQueNormalizandoEnLinea() {
+        val all = listOf(
+            song(1, "Zorro", "beta"), song(2, "árbol", "alfa"), song(3, "Árbol", "ALFA"), song(4, "banana", "alfa"),
+        )
+        val referencia = all.sortedWith(compareBy({ LibraryIndex.norm(it.title) }, { LibraryIndex.norm(it.artist) })).map { it.id }
+        assertEquals(referencia, LibraryIndex.songs(all).map { it.id })
+    }
+
+    @Test fun laBusquedaEsLaMismaQueNormalizandoEnLinea() {
+        val all = listOf(song(1, "Déjate Caer", "Café Tacvba"), song(2, "Eres", "Café Tacvba"), song(3, "Caer", "Otro"))
+        val query = "cafe caer"
+        val words = LibraryIndex.norm(query).split(' ').filter { it.isNotEmpty() }
+        val referencia = all.filter { s ->
+            val hay = LibraryIndex.norm("${s.title} ${s.artist} ${s.album} ${s.folder}")
+            words.all { it in hay }
+        }.map { it.id }
+        assertEquals(referencia, LibraryIndex.search(all, query).map { it.id })
+    }
 }

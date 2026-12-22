@@ -26,7 +26,15 @@ data class Song(
     val folder: String,
     /** Número de pista tal como lo da Android: disco × 1000 + pista. 0 si no tiene. */
     val track: Int,
-)
+) {
+    // REN-07: claves normalizadas precalculadas UNA vez al construir la canción (en load(), fuera del hilo de pantalla).
+    // Evitan recomputar norm() —NFD + 2 regex— dentro de los comparadores O(n log n) y del filtro de búsqueda. No forman
+    // parte de equals/hashCode/copy (solo los parámetros del constructor), así que el comportamiento de igualdad no cambia.
+    val tituloClave: String = LibraryIndex.norm(title)
+    val artistaClave: String = LibraryIndex.norm(artist)
+    val albumClave: String = LibraryIndex.norm(album)
+    val busquedaClave: String = LibraryIndex.norm("$title $artist $album $folder")
+}
 
 class Group(val key: String, val name: String, val songs: List<Song>, val albums: Int = 0)
 
@@ -49,12 +57,12 @@ object LibraryIndex {
         return if (t.isEmpty() || t == "<unknown>") fallback else t
     }
 
-    private val bySong = compareBy<Song>({ norm(it.title) }, { norm(it.artist) })
+    private val bySong = compareBy<Song>({ it.tituloClave }, { it.artistaClave })
 
     fun songs(all: List<Song>): List<Song> = all.sortedWith(bySong)
 
     fun artists(all: List<Song>): List<Group> =
-        all.groupBy { norm(it.artist) }
+        all.groupBy { it.artistaClave }
             .map { (k, s) -> Group(k, s.first().artist, s.sortedWith(albumOrder), s.map { it.albumId }.distinct().size) }
             .sortedWith(compareBy<Group> { it.name == UNKNOWN_ARTIST }.thenBy { it.key })
 
@@ -77,7 +85,7 @@ object LibraryIndex {
         val words = norm(query).split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return songs(all)
         return all.filter { s ->
-            val hay = norm("${s.title} ${s.artist} ${s.album} ${s.folder}")
+            val hay = s.busquedaClave
             words.all { it in hay }
         }.sortedWith(bySong)
     }
@@ -90,8 +98,8 @@ object LibraryIndex {
         return if (rel.isEmpty()) "" else "$rel/"
     }
 
-    private val trackOrder = compareBy<Song>({ if (it.track > 0) it.track else Int.MAX_VALUE }, { norm(it.title) })
-    private val albumOrder = compareBy<Song>({ norm(it.album) }).then(trackOrder)
+    private val trackOrder = compareBy<Song>({ if (it.track > 0) it.track else Int.MAX_VALUE }, { it.tituloClave })
+    private val albumOrder = compareBy<Song>({ it.albumClave }).then(trackOrder)
 }
 
 object MusicLibrary {

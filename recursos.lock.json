@@ -39,7 +39,7 @@
       "mx.isma.winampbolsillo.EstadoReproductorTest": 4,
       "mx.isma.winampbolsillo.SeguidorVolumenTest": 6,
       "mx.isma.winampbolsillo.BeatBoostTest": 4,
-      "mx.isma.winampbolsillo.LibraryIndexTest": 7,
+      "mx.isma.winampbolsillo.LibraryIndexTest": 10,
       "mx.isma.winampbolsillo.ReplayGainTest": 7,
       "mx.isma.winampbolsillo.TombstoneTest": 7,
       "mx.isma.winampbolsillo.BackupCoreTest": 85,
