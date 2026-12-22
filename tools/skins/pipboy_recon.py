@@ -1,7 +1,12 @@
-"""Reconstrucción de la zona inferior de Pip-Boy 3000 (verde/ámbar): VAULT-TEC + emblema redibujados a menor tamaño,
-completos y con margen, en el color de cada versión. Solo se reescribe y103-115 (debajo de los controles visibles
-y91-102). No toca barra ni controles. Reconstrucción, no arte original; no se aplica al .wsz."""
+"""Pip-Boy 3000 (verde/ámbar): VAULT-TEC completo y visible en la zona bajo el tiempo (el recuadro que marcó Isma =
+zona del analizador de espectro, x24-99 y43-58), COMPARTIDO con el analizador: el nombre va arriba (y43-48) y las
+barras abajo (y50-58), sin taparse y sin perder la animación. El emblema y el borde inferior se resuelven completos.
+Barra de progreso y controles intactos; tamaño de la skin sin cambios. Reconstrucción, NO aplicada.
+
+La integración implica un ajuste pequeño en drawSpectrum (dibujar las barras en y50-58 en vez de y43-59); aquí se
+MUESTRA el resultado, no se aplica."""
 import sys; sys.path.insert(0, "/home/claude/winamp-bolsillo/tools/skins")
+import random
 import skinlib
 from PIL import Image, ImageDraw, ImageFont
 
@@ -9,28 +14,41 @@ A = "/home/claude/winamp-bolsillo/app/src/main/assets/skins_bundled"
 DOCS = "/home/claude/winamp-bolsillo/docs"
 BASE = skinlib.load("/home/claude/winamp-bolsillo/app/src/main/assets/skins/base.wsz")
 
-# Fuente 3x5 (1=encendido) para VAULT-TEC
+# Fuente 5x6 para VAULT-TEC (más visible que la 3x5)
 FONT = {
-    "V": ["101", "101", "101", "101", "010"],
-    "A": ["010", "101", "111", "101", "101"],
-    "U": ["101", "101", "101", "101", "111"],
-    "L": ["100", "100", "100", "100", "111"],
-    "T": ["111", "010", "010", "010", "010"],
-    "E": ["111", "100", "110", "100", "111"],
-    "C": ["111", "100", "100", "100", "111"],
-    "-": ["000", "000", "111", "000", "000"],
-    " ": ["000", "000", "000", "000", "000"],
+    "V": ["10001", "10001", "10001", "10001", "01010", "00100"],
+    "A": ["01110", "10001", "10001", "11111", "10001", "10001"],
+    "U": ["10001", "10001", "10001", "10001", "10001", "01110"],
+    "L": ["10000", "10000", "10000", "10000", "10000", "11111"],
+    "T": ["11111", "00100", "00100", "00100", "00100", "00100"],
+    "E": ["11111", "10000", "11110", "10000", "10000", "11111"],
+    "C": ["01111", "10000", "10000", "10000", "10000", "01111"],
+    "-": ["00000", "00000", "00000", "11111", "00000", "00000"],
+    " ": ["00000"] * 6,
 }
-# Emblema Vault-Tec: arco redondeado con alas horizontales y patas (reconocible, simétrico). 17x8.
-EMBLEMA = [
-    "........X........",   # 0 pico
-    ".......XXX.......",   # 1
-    "......XX.XX......",   # 2 cúpula (arco abierto por abajo)
-    ".....XX...XX.....",   # 3
-    "XXXXX.......XXXXX",   # 4 alas superiores
-    ".....XX...XX.....",   # 5 patas de la cúpula
-    "XXXXX.......XXXXX",   # 6 alas inferiores
-]
+def emblema(px, cx, ytop, color):
+    """Emblema Vault-Tec reconstruido a menor tamaño y simétrico: cúpula central + alas + patas + barra base.
+    ~25 de ancho (cx±12) x 9 de alto. Relleno (no contorno), para que se lea como el logo y no como '{ }'."""
+    def p(x, y):
+        px[cx + x, ytop + y] = color
+    # cúpula (filas 0-2, ensanchando)
+    for i, wn in enumerate((3, 7, 11)):
+        for dx in range(-(wn // 2), wn // 2 + 1):
+            p(dx, i)
+    # alas (filas 3-4): barras desde el exterior hacia el centro, con hueco
+    for r in (3, 4):
+        for dx in range(-12, -4):
+            p(dx, r)
+        for dx in range(5, 13):
+            p(dx, r)
+    # patas/cuerpo (filas 5-6)
+    for dx in (-3, -2, 2, 3):
+        p(dx, 5); p(dx, 6)
+    p(0, 6)
+    # barra base (filas 7-8)
+    for r in (7, 8):
+        for dx in range(-12, 13):
+            p(dx, r)
 
 def dibujar(px, patron, x0, y0, color):
     for dy, fila in enumerate(patron):
@@ -45,58 +63,83 @@ def texto(px, s, x0, y0, color, esp=1):
         dibujar(px, g, x, y0, color)
         x += len(g[0]) + esp
 
+def colores(hue):
+    if hue == "g":
+        return (16, 64, 16), (96, 240, 48)   # fondo oscuro, claro
+    return (56, 44, 14), (240, 208, 16)
+
 def redisenar(m, hue):
     m = m.convert("RGB").copy(); px = m.load(); w, h = m.size
-    if hue == "g":
-        fondo = (16, 64, 16); claro = (96, 240, 48)
-    else:
-        fondo = (56, 44, 14); claro = (240, 208, 16)
-    # 1) limpiar la zona inferior y103-115 (debajo de los controles visibles y91-102)
+    fondo, claro = colores(hue)
+    # 1) ZONA ALTA (recuadro del analizador x24-99, y43-58): VAULT-TEC arriba (y43-48). Las barras irán en y50-58.
+    #    Limpiamos solo la franja del nombre (y43-49) para no borrar el fondo del display.
+    for y in range(43, 49):
+        for x in range(23, 100):
+            px[x, y] = fondo
+    texto(px, "VAULT-TEC", 25, 43, claro, esp=1)   # 9 glifos x6 = 54px, x25..79
+    # 2) ZONA BAJA (y103-115): quitar el VAULT-TEC cortado y dejar SOLO el emblema completo, con margen.
     for y in range(103, 116):
         for x in range(4, w - 4):
             px[x, y] = fondo
-    # 2) VAULT-TEC a la izquierda, 3x5 -> alto 5, en y106-110; margen y111-115
-    texto(px, "VAULT-TEC", 10, 106, claro, esp=1)
-    # 3) emblema a la derecha, 17x8, en y104-111; margen y112-115
-    dibujar(px, EMBLEMA, w - 4 - 17 - 10, 104, claro)
+    emblema(px, w // 2, 104, claro)   # emblema centrado, y104-112; margen y113-115
     return m
 
+def render_analizador(sk_mod, hue, activo):
+    """Render con el analizador en la posición propuesta (y50-58): barras si activo, plano si sin señal."""
+    img = skinlib.render(sk_mod, BASE, k=1, state=dict(pos=0.5, title="")).convert("RGB")
+    _, claro = colores(hue)
+    d = ImageDraw.Draw(img); random.seed(5)
+    for b in range(19):
+        x = 24 + b * 4
+        h = random.randint(2, 9) if activo else 0
+        for row in range(9 - h, 9):
+            d.rectangle([x, 50 + row, x + 2, 50 + row], fill=claro)
+        if activo:
+            py = 50 + 9 - max(1, h)
+            d.rectangle([x, py, x + 2, py], fill=(255, 255, 255))
+    return img
+
 def montar():
-    import importlib
-    rows = []
-    for fn, lab, hue in [("Fallout_Pip-Boy_3000_Green_v4.wsz", "Pip-Boy 3000 Green", "g"),
-                         ("Fallout_Pip-Boy_3000_Amber_v4.wsz", "Pip-Boy 3000 Amber", "ry")]:
-        sk = dict(skinlib.load(f"{A}/{fn}"))
-        antes = skinlib.render(sk, BASE, k=1, state=dict(pos=0.5, title=lab.upper())).convert("RGB")
-        sk2 = dict(sk); sk2["main.bmp"] = redisenar(sk["main.bmp"], hue)
-        desp = skinlib.render(sk2, BASE, k=1, state=dict(pos=0.5, title=lab.upper())).convert("RGB")
-        rows.append((lab, hue, antes, desp, sk, sk2))
     FB = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14)
     FN = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 12)
-    # Comparativa skin completa a tamaño normal (x2, legible sin exagerar)
-    SC = 2; cw = 275 * SC; ch = 116 * SC; pad = 14; lab = 18; head = 30
-    sheet = Image.new("RGB", (2 * cw + 3 * pad, head + len(rows) * (ch + lab) + pad), (20, 20, 24))
-    d = ImageDraw.Draw(sheet)
-    d.text((12, 8), "Pip-Boy 3000 — zona inferior rediseñada (VAULT-TEC y emblema completos, con margen). Reconstrucción, NO aplicada.", fill=(255, 225, 160), font=FB)
-    for i, (name, hue, antes, desp, _, _) in enumerate(rows):
+    variantes = [("Fallout_Pip-Boy_3000_Green_v4.wsz", "Pip-Boy 3000 Green", "g"),
+                 ("Fallout_Pip-Boy_3000_Amber_v4.wsz", "Pip-Boy 3000 Amber", "ry")]
+    # Comparativa skin completa: ANTES vs DESPUÉS (analizador ACTIVO)
+    SC = 2; cw = 275 * SC; ch = 116 * SC; pad = 14; lab = 18; head = 46
+    full = Image.new("RGB", (2 * cw + 3 * pad, head + len(variantes) * (ch + lab) + pad), (20, 20, 24))
+    d = ImageDraw.Draw(full)
+    d.text((12, 6), "Pip-Boy 3000 — VAULT-TEC movido bajo el tiempo (rótulo) + analizador abajo; emblema completo. Reconstrucción, NO aplicada.", fill=(255, 225, 160), font=FB)
+    d.text((12, 26), "DESPUÉS con el analizador ACTIVO. El nombre (y43-48) y las barras (y50-58) comparten el recuadro sin taparse.", fill=(170, 180, 180), font=FN)
+    for i, (fn, name, hue) in enumerate(variantes):
+        sk = dict(skinlib.load(f"{A}/{fn}"))
+        antes = skinlib.render(sk, BASE, k=1, state=dict(pos=0.5, title=name.upper())).convert("RGB")
+        sk2 = dict(sk); sk2["main.bmp"] = redisenar(sk["main.bmp"], hue)
+        desp = render_analizador(sk2, hue, True)
         y = head + i * (ch + lab)
         d.text((pad, y - 1), f"{name} · ANTES (cortado)", fill=(255, 160, 160), font=FN)
-        sheet.paste(antes.resize((cw, ch), Image.NEAREST), (pad, y + lab - 3))
-        d.text((pad + cw + pad, y - 1), f"{name} · DESPUÉS (reconstrucción)", fill=(150, 230, 150), font=FN)
-        sheet.paste(desp.resize((cw, ch), Image.NEAREST), (pad + cw + pad, y + lab - 3))
-    sheet.save(f"{DOCS}/s6_pipboy_borde.png"); print("ok s6", sheet.size)
-    # Acercamiento del remate (y96-116) ANTES vs DESPUÉS
-    SC2 = 6; cw2 = 275 * SC2; ch2 = 20 * SC2
-    z = Image.new("RGB", (2 * cw2 + 3 * pad, head + len(rows) * (ch2 + lab) + pad), (20, 20, 24))
-    dz = ImageDraw.Draw(z)
-    dz.text((12, 8), "Pip-Boy 3000 — acercamiento del remate inferior (y96-116). ANTES cortado vs DESPUÉS completo.", fill=(255, 225, 160), font=FB)
-    for i, (name, hue, antes, desp, _, _) in enumerate(rows):
-        y = head + i * (ch2 + lab)
-        dz.text((pad, y - 1), f"{name} · ANTES", fill=(255, 160, 160), font=FN)
-        z.paste(antes.crop((0, 96, 275, 116)).resize((cw2, ch2), Image.NEAREST), (pad, y + lab - 3))
-        dz.text((pad + cw2 + pad, y - 1), f"{name} · DESPUÉS", fill=(150, 230, 150), font=FN)
-        z.paste(desp.crop((0, 96, 275, 116)).resize((cw2, ch2), Image.NEAREST), (pad + cw2 + pad, y + lab - 3))
-    z.save(f"{DOCS}/s6b_pipboy_remate.png"); print("ok s6b", z.size)
+        full.paste(antes.resize((cw, ch), Image.NEAREST), (pad, y + lab - 3))
+        d.text((pad + cw + pad, y - 1), f"{name} · DESPUÉS (analizador activo)", fill=(150, 230, 150), font=FN)
+        full.paste(desp.resize((cw, ch), Image.NEAREST), (pad + cw + pad, y + lab - 3))
+    full.save(f"{DOCS}/s6_pipboy_borde.png"); print("ok s6", full.size)
+    # Acercamiento: zona del nombre+analizador (y40-60) ACTIVO vs SIN SEÑAL, y el remate inferior (y100-116)
+    SC2 = 7
+    def crop_scale(im, box):
+        return im.crop(box).resize(((box[2]-box[0])*SC2, (box[3]-box[1])*SC2), Image.NEAREST)
+    cols = []
+    for fn, name, hue in variantes:
+        sk2 = dict(skinlib.load(f"{A}/{fn}")); sk2["main.bmp"] = redisenar(sk2["main.bmp"], hue)
+        act = render_analizador(sk2, hue, True); sin = render_analizador(sk2, hue, False)
+        cols.append((name, act, sin))
+    bw = (100-20)*SC2; bh=(60-40)*SC2; rw=(275)*0  # ancho zona nombre
+    pad=14; lab=16; head=44
+    zona = Image.new("RGB", (3*bw+4*pad, head+len(cols)*(bh+lab)+pad), (20,20,24)); dz=ImageDraw.Draw(zona)
+    dz.text((10,6),"Acercamiento zona nombre+analizador (x20-100, y40-60): ACTIVO vs SIN SEÑAL. VAULT-TEC siempre visible.",fill=(255,225,160),font=FB)
+    for i,(name,act,sin) in enumerate(cols):
+        y=head+i*(bh+lab)
+        dz.text((pad,y-1),f"{name} · ACTIVO",fill=(150,230,150),font=FN); zona.paste(crop_scale(act,(20,40,100,60)),(pad,y+lab-3))
+        dz.text((pad+bw+pad,y-1),f"{name} · SIN SEÑAL",fill=(200,200,160),font=FN); zona.paste(crop_scale(sin,(20,40,100,60)),(pad+bw+pad,y+lab-3))
+        dz.text((pad+2*(bw+pad),y-1),f"{name} · remate",fill=(170,210,170),font=FN); zona.paste(crop_scale(act,(0,100,80,116) if False else (100,100,180,116)),(pad+2*(bw+pad),y+lab-3))
+    zona.save(f"{DOCS}/s6b_pipboy_remate.png"); print("ok s6b", zona.size)
 
 if __name__ == "__main__":
     montar()
