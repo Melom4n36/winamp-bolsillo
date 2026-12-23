@@ -134,7 +134,13 @@ class Skin private constructor(
         // el selector, y no se aplican solas. Una copia que el usuario ya tuviera instalada NO se borra.
         fun retirada(nombre: String) = SkinRetiro.retirada(nombre)
 
-        /** Copia los skins que vienen dentro del APK (assets/skins_bundled) la primera vez. */
+        /**
+         * Copia/actualiza los skins empaquetados (assets/skins_bundled). Decide por **firma de contenido** (SHA-256,
+         * ver [InstalacionSkins]): instala los nuevos, actualiza los que el usuario no tocó (coinciden con la versión
+         * empaquetada anterior, de prefs o del manifiesto baseline) y **CONSERVA** los que el usuario modificó. Las
+         * skins importadas tienen otro nombre, así que este flujo no las toca ni las borra. La copia es atómica
+         * (temporal + rename); si alguna copia falla, NO se marca la versión como procesada, para reintentar.
+         */
         fun installBundled(context: Context) {
             val prefs = context.getSharedPreferences("winamp", Context.MODE_PRIVATE)
             val version = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(
@@ -142,16 +148,41 @@ class Skin private constructor(
             )
             if (prefs.getLong("bundledSkinsVersion", -1) == version) return
             val d = dir(context)
+            val baseline = InstalacionSkins.parseBaseline(
+                runCatching { context.assets.open("skins_bundled_baseline.txt").use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+            )
+            var todoOk = true
             for (n in runCatching { context.assets.list("skins_bundled") }.getOrNull().orEmpty()) {
                 if (!n.endsWith(".wsz", true)) continue
+                val assetBytes = runCatching { context.assets.open("skins_bundled/$n").use { it.readBytes() } }.getOrNull()
+                if (assetBytes == null) { todoOk = false; continue }   // no se pudo leer el asset → reintentar luego
+                val firmaAsset = InstalacionSkins.firma(assetBytes)
                 val out = File(d, n)
-                // Si el skin incluido cambió (p. ej. una versión con botones claros y HD), se reemplaza.
-                val size = runCatching { context.assets.openFd("skins_bundled/$n").use { it.length } }
-                    .getOrElse { runCatching { context.assets.open("skins_bundled/$n").use { it.available().toLong() } }.getOrDefault(-1L) }
-                if (out.exists() && out.length() == size) continue
-                runCatching { context.assets.open("skins_bundled/$n").use { i -> out.outputStream().use { i.copyTo(it) } } }
+                val firmaDisp = if (out.exists()) runCatching { InstalacionSkins.firma(out.readBytes()) }.getOrNull() else null
+                val firmaReg = prefs.getString("skinFirma/$n", null) ?: baseline[n]
+                when (InstalacionSkins.decidir(firmaAsset, firmaDisp, firmaReg)) {
+                    InstalacionSkins.Accion.COPIAR ->
+                        if (copiaAtomica(assetBytes, out, d)) prefs.edit().putString("skinFirma/$n", firmaAsset).apply()
+                        else todoOk = false
+                    InstalacionSkins.Accion.OMITIR ->
+                        prefs.edit().putString("skinFirma/$n", firmaAsset).apply()      // ya está al día: registrar firma
+                    InstalacionSkins.Accion.CONSERVAR_USUARIO -> { /* modificada/importada por el usuario: no tocar ni borrar */ }
+                }
             }
-            prefs.edit().putLong("bundledSkinsVersion", version).apply()
+            // Solo marcar la versión como procesada si no hubo fallos (para reintentar una copia fallida).
+            if (todoOk) prefs.edit().putLong("bundledSkinsVersion", version).apply()
+        }
+
+        /** Escribe [bytes] en [destino] de forma atómica (temporal + rename), para no dejar un archivo parcial. */
+        private fun copiaAtomica(bytes: ByteArray, destino: File, dir: File): Boolean = runCatching {
+            val tmp = File(dir, destino.name + ".tmp")
+            tmp.outputStream().use { it.write(bytes); it.flush() }
+            if (destino.exists()) destino.delete()
+            if (!tmp.renameTo(destino)) { tmp.copyTo(destino, overwrite = true); tmp.delete() }
+            true
+        }.getOrElse {
+            runCatching { File(dir, destino.name + ".tmp").delete() }
+            false
         }
     }
 }

@@ -31,7 +31,7 @@ class VisualizerView(
     @Volatile private var pendingSmooth = true
     @Volatile var presetSeconds = 25.0
         set(v) { field = v; queueEvent { if (handle != 0L) ProjectM.nSetPresetDuration(handle, v) } }
-    @Volatile var hardCuts = false
+    @Volatile var hardCuts = PrefHardCuts.DEFECTO
         set(v) { field = v; queueEvent { if (handle != 0L) ProjectM.nSetHardCuts(handle, v) } }
     @Volatile var locked = false
         set(v) { field = v; queueEvent { if (handle != 0L) ProjectM.nSetLocked(handle, v) } }

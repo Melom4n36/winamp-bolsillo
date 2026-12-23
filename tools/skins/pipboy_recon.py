@@ -32,21 +32,31 @@ BOLD = {
 }
 
 
-def texto_bold(px, s, x0, y0, color, esp=1):
+def bloque(px, x1, y1, color, k, w, h):
+    """Pinta el píxel 1x (x1,y1) como un bloque k×k en el lienzo destino."""
+    for yy in range(y1 * k, (y1 + 1) * k):
+        if 0 <= yy < h:
+            for xx in range(x1 * k, (x1 + 1) * k):
+                if 0 <= xx < w:
+                    px[xx, yy] = color
+
+
+def texto_bold(px, s, x0, y0, color, k, w, h, esp=1):
+    """Dibuja texto con la fuente bold en coords 1x, escalado a k (cada píxel = bloque k×k)."""
     x = x0
     for ch in s:
         g = BOLD.get(ch, BOLD[" "])
         for dy, fila in enumerate(g):
             for dx, c in enumerate(fila):
                 if c == "1":
-                    px[x + dx, y0 + dy] = color
+                    bloque(px, x + dx, y0 + dy, color, k, w, h)
         x += len(g[0]) + esp
 
 
-def emblema(px, cx, ytop, color):
-    """Emblema Vault-Tec reconstruido a menor tamaño y simétrico: cúpula + alas + patas + barra base (~25x9)."""
+def emblema(px, cx, ytop, color, k, w, h):
+    """Emblema Vault-Tec simétrico (cúpula + alas + patas + barra base, ~25x9 en 1x), escalado a k."""
     def p(x, y):
-        px[cx + x, ytop + y] = color
+        bloque(px, cx + x, ytop + y, color, k, w, h)
     for i, wn in enumerate((3, 7, 11)):
         for dx in range(-(wn // 2), wn // 2 + 1):
             p(dx, i)
@@ -63,32 +73,33 @@ def emblema(px, cx, ytop, color):
             p(dx, r)
 
 
-def redisenar(m, hue):
+def redisenar(m, hue, k=1):
     """Analizador fuera (solo esta skin): VAULT-TEC usa su PROPIA letra original, movida al recuadro bajo el tiempo
     (zona despejada x24-105, y44-52), a tamaño nativo (sin escalar). Emblema completo abajo."""
     from collections import Counter
-    m = m.convert("RGB").copy(); px = m.load(); w, h = m.size
+    m = m.convert("RGB").copy(); px = m.load(); w, h = m.size   # w=275*k, h=116*k
     fondo, claro = colores(hue)
 
     def brillante(c):
         r, g, b = c; lum = 0.3 * r + 0.59 * g + 0.11 * b
-        return (g > 120 and g > r and lum > 85) if hue == "g" else (r > 140 and g > 110 and b < 120 and lum > 85)
+        # umbral bajo para capturar también el halo/glow de la capa HD al borrar el texto/emblema viejos
+        return (g > 78 and g >= r - 8 and lum > 44) if hue == "g" else (r > 92 and g > 64 and b < 130 and lum > 44)
 
     def fondo_fila(y):
-        cnt = Counter(px[x, y] for x in range(4, w - 4) if not brillante(px[x, y]))
+        cnt = Counter(px[x, y] for x in range(4 * k, w - 4 * k) if not brillante(px[x, y]))
         return cnt.most_common(1)[0][0] if cnt else fondo
 
     # 1) VAULT-TEC COMPLETO (fuente bold 6x9) dibujado DIRECTAMENTE sobre el fondo real del display (sin rellenar,
-    #    para no crear un parche de color distinto). La zona del analizador es fondo vacío del display.
-    texto_bold(px, "VAULT-TEC", 24, 43, claro, esp=1)   # x24-86, y43-51
+    #    para no crear un parche de color distinto). La zona del analizador es fondo vacío del display. Coords 1x → k.
+    texto_bold(px, "VAULT-TEC", 24, 43, claro, k, w, h, esp=1)   # 1x x24-86, y43-51
     # 2) borde inferior: borrar SOLO lo brillante (VAULT-TEC cortado + emblema viejo) usando el fondo REAL de cada
-    #    fila (no un color plano), para conservar la textura del display; luego dibujar el emblema nuevo completo.
-    for y in range(103, 116):
+    #    fila (no un color plano), para conservar la textura; luego dibujar el emblema nuevo completo.
+    for y in range(103 * k, 116 * k):
         rb = fondo_fila(y)
-        for x in range(4, w - 4):
+        for x in range(4 * k, w - 4 * k):
             if brillante(px[x, y]):
                 px[x, y] = rb
-    emblema(px, w // 2, 104, claro)
+    emblema(px, 275 // 2, 104, claro, k, w, h)   # cx en 1x = 137
     return m
 
 

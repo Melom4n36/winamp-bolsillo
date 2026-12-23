@@ -288,7 +288,7 @@ class MainActivity : ComponentActivity() {
         viz = VisualizerView(this, library, textures, { i -> showPreset(i) }) {
             flash("♻ MilkDrop se trabó y se reinició solo")
         }
-        viz.hardCuts = prefs.getBoolean("hardCuts", false)
+        viz.hardCuts = prefs.getBoolean(PrefHardCuts.CLAVE, PrefHardCuts.DEFECTO)
         viz.boost.amount = prefs.getFloat("beatBoost", 0f)
         viz.quality = chosenQuality()
         vizFrame.addView(viz, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -436,7 +436,7 @@ class MainActivity : ComponentActivity() {
         applyQuality(announce = false)
         ReplayGain.load(this)
         viz.presetSeconds = prefs.getFloat("presetSeconds", 25f).toDouble()
-        viz.hardCuts = prefs.getBoolean("hardCuts", false)
+        viz.hardCuts = prefs.getBoolean(PrefHardCuts.CLAVE, PrefHardCuts.DEFECTO)
         viz.boost.amount = prefs.getFloat("beatBoost", 0f)
         library.shuffle = prefs.getBoolean("shuffle", true)
         mainWin.showRemaining = prefs.getBoolean("remaining", false)

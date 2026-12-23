@@ -1,0 +1,6 @@
+# Firmas SHA-256 de la versión EMPAQUETADA ANTERIOR (EXP 60) de los skins que cambian de contenido.
+# Permite actualizar desde EXP 60/61 sin sobrescribir una skin que el usuario haya modificado en el dispositivo:
+# si el archivo instalado coincide con esta firma, es la versión empaquetada anterior sin tocar -> se actualiza.
+# Formato: nombre.wsz=firma
+Fallout_Pip-Boy_3000_Green_v4.wsz=6922eda5d634393fff7056909a5fab87236e4d539671e144d77fadad19b1044e
+Fallout_Pip-Boy_3000_Amber_v4.wsz=cb380f481c869e8d7325b37ce444752394f96c70067904c43263127063f31ee7

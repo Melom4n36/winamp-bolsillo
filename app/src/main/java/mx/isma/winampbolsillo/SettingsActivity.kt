@@ -56,7 +56,7 @@ class SettingsActivity : ComponentActivity() {
             "Hace que el visual responda con más fuerza a los golpes de la música. No cambia lo que escuchas.") {
             when (it) { 0f -> "Normal"; 0.6f -> "Más"; else -> "Mucha" }
         }
-        switch("Cortes al ritmo", "Cambia de visual de golpe con los bajos fuertes, como el MilkDrop original.", "hardCuts", false)
+        switch("Cortes al ritmo", "Cambia de visual de golpe con los bajos fuertes, como el MilkDrop original.", PrefHardCuts.CLAVE, PrefHardCuts.DEFECTO)
         switch("Visuales al azar", "Si lo apagas, avanzan en orden alfabético.", "shuffle", true)
         switch("Cuidar el celular", "Si hay poca batería, ahorro de energía o el celular se calienta, MilkDrop baja el ritmo solo " +
             "y vuelve a la normalidad cuando pasa. Mientras actúa verás ⚡ en el botón de calidad.", "autoSaver", true)
