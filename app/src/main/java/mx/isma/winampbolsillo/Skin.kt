@@ -125,9 +125,11 @@ class Skin private constructor(
 
         fun installed(context: Context): List<File> {
             installBundled(context)
-            // Se retiran del selector Diablo II y Doom, conservando cualquier copia ya instalada en el dispositivo.
-            return dir(context).listFiles { f -> SkinRetiro.visibleEnSelector(f.name) }.orEmpty()
-                .sortedBy { it.name.lowercase() }
+            // Solo .wsz; se retiran del selector Diablo II y Doom, conservando cualquier copia ya instalada. Los
+            // temporales (.wsz.tmp) de un reemplazo interrumpido nunca se listan como skins.
+            return dir(context).listFiles { f ->
+                f.name.endsWith(".wsz", true) && SkinRetiro.visibleEnSelector(f.name)
+            }.orEmpty().sortedBy { it.name.lowercase() }
         }
 
         // Skins retiradas de la colección (ver SkinRetiro, lógica pura y probada): ya no se empaquetan ni aparecen en
@@ -136,18 +138,29 @@ class Skin private constructor(
 
         /**
          * Copia/actualiza los skins empaquetados (assets/skins_bundled). Decide por **firma de contenido** (SHA-256,
-         * ver [InstalacionSkins]): instala los nuevos, actualiza los que el usuario no tocó (coinciden con la versión
-         * empaquetada anterior, de prefs o del manifiesto baseline) y **CONSERVA** los que el usuario modificó. Las
-         * skins importadas tienen otro nombre, así que este flujo no las toca ni las borra. La copia es atómica
-         * (temporal + rename); si alguna copia falla, NO se marca la versión como procesada, para reintentar.
+         * ver [InstalacionSkins]): instala los nuevos, actualiza los que el usuario no tocó (coinciden con ALGUNA
+         * versión empaquetada anterior conocida —de prefs y/o del manifiesto baseline, que admite varias por skin— p.
+         * ej. EXP 60 y 0ec0b62) y **CONSERVA** los que el usuario modificó. Las skins importadas tienen otro nombre,
+         * así que este flujo no las toca ni las borra.
+         *
+         * Reemplazo **recuperable** (ver [Reemplazo]): escribe un temporal con fsync y lo renombra sobre el destino
+         * con `Os.rename` (= rename(2), reemplazo atómico en el mismo sistema de archivos). El original nunca se
+         * pierde ni queda parcial; ante fallo de escritura o de reemplazo, el destino queda intacto. Al arrancar se
+         * limpian temporales huérfanos de un reemplazo interrumpido.
+         *
+         * Casos que NO marcan la versión como procesada (se reintenta en el próximo arranque): no se pudo leer un
+         * asset; un archivo instalado existe pero NO se pudo leer (se conserva, no se trata como inexistente ni se
+         * reemplaza); una copia falló. Un CONSERVAR_USUARIO NO es fallo y NO registra firma (no se marca como
+         * actualizado), pero tampoco bloquea la versión.
          */
         fun installBundled(context: Context) {
             val prefs = context.getSharedPreferences("winamp", Context.MODE_PRIVATE)
+            val d = dir(context)
+            recuperarPendientes(d)     // antes de la compuerta de versión: limpiar reemplazos interrumpidos
             val version = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(
                 context.packageManager.getPackageInfo(context.packageName, 0)
             )
             if (prefs.getLong("bundledSkinsVersion", -1) == version) return
-            val d = dir(context)
             val baseline = InstalacionSkins.parseBaseline(
                 runCatching { context.assets.open("skins_bundled_baseline.txt").use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
             )
@@ -158,31 +171,54 @@ class Skin private constructor(
                 if (assetBytes == null) { todoOk = false; continue }   // no se pudo leer el asset → reintentar luego
                 val firmaAsset = InstalacionSkins.firma(assetBytes)
                 val out = File(d, n)
-                val firmaDisp = if (out.exists()) runCatching { InstalacionSkins.firma(out.readBytes()) }.getOrNull() else null
-                val firmaReg = prefs.getString("skinFirma/$n", null) ?: baseline[n]
-                when (InstalacionSkins.decidir(firmaAsset, firmaDisp, firmaReg)) {
-                    InstalacionSkins.Accion.COPIAR ->
-                        if (copiaAtomica(assetBytes, out, d)) prefs.edit().putString("skinFirma/$n", firmaAsset).apply()
-                        else todoOk = false
-                    InstalacionSkins.Accion.OMITIR ->
-                        prefs.edit().putString("skinFirma/$n", firmaAsset).apply()      // ya está al día: registrar firma
-                    InstalacionSkins.Accion.CONSERVAR_USUARIO -> { /* modificada/importada por el usuario: no tocar ni borrar */ }
+                val existe = out.exists()
+                val firmaDisp = if (existe) runCatching { InstalacionSkins.firma(out.readBytes()) }.getOrNull() else null
+                if (existe && firmaDisp == null) {   // existe pero ilegible: conservar, NO reemplazar, reintentar
+                    todoOk = false
+                    continue
                 }
+                // Todas las versiones empaquetadas anteriores conocidas (registro propio + baseline con varias firmas).
+                val anteriores = buildSet {
+                    prefs.getString("skinFirma/$n", null)?.let { add(it) }
+                    baseline[n]?.let { addAll(it) }
+                }
+                val accion = InstalacionSkins.decidir(firmaAsset, firmaDisp, anteriores)
+                val copiaOk = if (accion == InstalacionSkins.Accion.COPIAR) instalarArchivo(assetBytes, out, d) else true
+                val r = InstalacionSkins.resultado(accion, firmaAsset, copiaOk)
+                r.registrar?.let { prefs.edit().putString("skinFirma/$n", it).apply() }
+                if (r.fallo) todoOk = false
             }
-            // Solo marcar la versión como procesada si no hubo fallos (para reintentar una copia fallida).
+            // Solo marcar la versión como procesada si no hubo fallos (para reintentar lo que quedó pendiente).
             if (todoOk) prefs.edit().putLong("bundledSkinsVersion", version).apply()
         }
 
-        /** Escribe [bytes] en [destino] de forma atómica (temporal + rename), para no dejar un archivo parcial. */
-        private fun copiaAtomica(bytes: ByteArray, destino: File, dir: File): Boolean = runCatching {
+        /**
+         * Instala [bytes] en [destino] preservando el original: escribe un temporal con fsync y lo renombra sobre el
+         * destino con `Os.rename` (rename(2), reemplazo atómico en el mismo FS). Devuelve si el contenido nuevo quedó.
+         */
+        private fun instalarArchivo(bytes: ByteArray, destino: File, dir: File): Boolean {
             val tmp = File(dir, destino.name + ".tmp")
-            tmp.outputStream().use { it.write(bytes); it.flush() }
-            if (destino.exists()) destino.delete()
-            if (!tmp.renameTo(destino)) { tmp.copyTo(destino, overwrite = true); tmp.delete() }
-            true
-        }.getOrElse {
-            runCatching { File(dir, destino.name + ".tmp").delete() }
-            false
+            return Reemplazo.reemplazar(
+                escribirTemporal = {
+                    runCatching {
+                        java.io.FileOutputStream(tmp).use { o -> o.write(bytes); o.flush(); o.fd.sync() }
+                    }.isSuccess
+                },
+                renombrarAtomico = {
+                    runCatching { android.system.Os.rename(tmp.absolutePath, destino.absolutePath) }.isSuccess
+                },
+                limpiarTemporal = { runCatching { tmp.delete() } }
+            )
+        }
+
+        /** Limpia temporales huérfanos de un reemplazo interrumpido. El original no se toca antes del rename atómico. */
+        private fun recuperarPendientes(dir: File) {
+            Reemplazo.recuperar(
+                temporalesHuerfanos = {
+                    dir.listFiles { f -> f.isFile && f.name.endsWith(".wsz.tmp") }?.map { it.absolutePath } ?: emptyList()
+                },
+                borrar = { runCatching { File(it).delete() } }
+            )
         }
     }
 }

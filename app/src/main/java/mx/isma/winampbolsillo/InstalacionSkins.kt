@@ -37,28 +37,51 @@ object InstalacionSkins {
     }
 
     /**
-     * @param firmaAsset      firma del skin que trae el APK
+     * @param firmaAsset       firma del skin que trae el APK
      * @param firmaDispositivo firma del archivo ya instalado, o null si no existe
-     * @param firmaRegistrada firma de la última versión empaquetada que escribió la app (de prefs o del baseline),
-     *                        o null si no se tiene registro
+     * @param firmasAnteriores firmas de versiones EMPAQUETADAS anteriores conocidas (de prefs y/o del baseline);
+     *                         puede haber varias por skin (p. ej. EXP 60 y 0ec0b62). Si el archivo coincide con
+     *                         cualquiera, es una versión empaquetada sin modificar → se puede actualizar.
      */
-    fun decidir(firmaAsset: String, firmaDispositivo: String?, firmaRegistrada: String?): Accion = when {
+    fun decidir(firmaAsset: String, firmaDispositivo: String?, firmasAnteriores: Set<String>): Accion = when {
         firmaDispositivo == null -> Accion.COPIAR
         firmaDispositivo == firmaAsset -> Accion.OMITIR
-        firmaRegistrada != null && firmaDispositivo == firmaRegistrada -> Accion.COPIAR
+        firmaDispositivo in firmasAnteriores -> Accion.COPIAR
         else -> Accion.CONSERVAR_USUARIO
     }
 
-    /** Manifiesto baseline (assets/skins_bundled_baseline.txt): líneas `nombre.wsz=firma`, '#' comenta. */
-    fun parseBaseline(texto: String?): Map<String, String> {
+    /** Resultado de contabilidad por skin: qué firma registrar (o null) y si hubo un fallo que obliga a reintentar. */
+    data class Resultado(val registrar: String?, val fallo: Boolean)
+
+    /**
+     * Contabilidad tras decidir y, si tocaba, copiar:
+     *  - COPIAR con copiaOk → registrar la firma del asset; sin fallo.
+     *  - COPIAR con copia fallida → NO registrar; fallo = true (se reintenta en el próximo arranque).
+     *  - OMITIR → registrar la firma del asset (ya está al día); sin fallo.
+     *  - CONSERVAR_USUARIO → NO registrar (no se marca como actualizada); sin fallo.
+     */
+    fun resultado(accion: Accion, firmaAsset: String, copiaOk: Boolean): Resultado = when (accion) {
+        Accion.COPIAR -> if (copiaOk) Resultado(firmaAsset, false) else Resultado(null, true)
+        Accion.OMITIR -> Resultado(firmaAsset, false)
+        Accion.CONSERVAR_USUARIO -> Resultado(null, false)
+    }
+
+    /**
+     * Manifiesto baseline (assets/skins_bundled_baseline.txt): líneas `nombre.wsz=firma1,firma2,...`, '#' comenta.
+     * Permite VARIAS firmas por skin (versiones empaquetadas anteriores). Devuelve nombre → conjunto de firmas.
+     */
+    fun parseBaseline(texto: String?): Map<String, Set<String>> {
         if (texto.isNullOrBlank()) return emptyMap()
-        val m = LinkedHashMap<String, String>()
+        val m = LinkedHashMap<String, MutableSet<String>>()
         for (linea in texto.lineSequence()) {
             val t = linea.trim()
             if (t.isEmpty() || t.startsWith("#")) continue
             val i = t.indexOf('=')
             if (i <= 0 || i == t.length - 1) continue
-            m[t.substring(0, i).trim()] = t.substring(i + 1).trim()
+            val nombre = t.substring(0, i).trim()
+            val firmas = t.substring(i + 1).split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            if (firmas.isEmpty()) continue
+            m.getOrPut(nombre) { LinkedHashSet() }.addAll(firmas)
         }
         return m
     }
