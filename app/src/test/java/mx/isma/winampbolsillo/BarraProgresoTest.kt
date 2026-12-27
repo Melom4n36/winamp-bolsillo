@@ -133,4 +133,14 @@ class BarraProgresoTest {
         assertFalse(BarraProgreso.marcaRecorrido("Doritos_NachoAmp"))
         assertFalse(BarraProgreso.marcaRecorrido("Purple Glow"))
     }
+    @Test fun xpamp_conserva_perilla_y_recorrido_interno_reforzado() {
+        for (n in listOf("Windows_XP", "Windows XP")) {
+            assertTrue(BarraProgreso.marcaRecorrido(n))
+            assertTrue(BarraProgreso.recorridoXp(n))
+            assertFalse(BarraProgreso.usaBarraExterna(n))
+            assertEquals(Intervencion.NORMAL, BarraProgreso.intervencion(n, true))
+        }
+        assertFalse(BarraProgreso.recorridoXp("Playstation-Amp"))
+        assertFalse(BarraProgreso.recorridoXp("Super_Mario_Land"))
+    }
 }

@@ -58,7 +58,8 @@ internal object BarraProgreso {
     //   v2technics… → cartucho sobre cromo texturizado (Isma lo señaló, "Technics")
     //   marioampdx → bola de fuego sobre cielo abierto, sin riel a su altura
     //   playstationamp → triángulo gris que flota sobre un panel liso, sin riel visible (EXP 60)
-    // NO entran, su recorrido ya es claro: SFCommand (marco/canal azul), XBOX2 (banda), Zelda/WinXP/Intolerant/
+    //   windowsxp → posbar de fondo idéntico a MAIN, riel invisible (EXP 62); mantiene perilla original.
+    // NO entran, su recorrido ya es claro: SFCommand (marco/canal azul), XBOX2 (banda), Zelda/Intolerant/
     // Bionica (riel propio), joc_nightfly (perilla metálica legible) y MetaCon (canal rayado visible + perilla
     // metálica que se desplaza; revisado sobre el recurso). La geometría del hueco por skin la da GeometriaBarra
     // (p. ej. el fueguito de Mario mide 8px, no 29), para que la línea quede alineada con la figura.
@@ -66,7 +67,8 @@ internal object BarraProgreso {
         "kirbyamp",
         "v2technicswhiterestingbyjohnnyg0",
         "marioampdx",
-        "playstationamp"
+        "playstationamp",
+        "windowsxp"
     )
 
     /** Skins que ocultan el analizador de espectro de la ventana principal (su display usa ese espacio para otra
@@ -83,6 +85,9 @@ internal object BarraProgreso {
 
     /** Esta skin conserva su perilla pero su recorrido no es evidente → marca fina interrumpida bajo la perilla. */
     fun marcaRecorrido(nombre: String): Boolean = normalizar(nombre) in marcaRecorrido
+
+    /** XPamp necesita contraste reforzado sobre el fondo azul; no se añade otra zona táctil. */
+    fun recorridoXp(nombre: String): Boolean = normalizar(nombre) == "windowsxp"
 
     /** Qué control de progreso usar para esta skin. [recursoCompleto] = su posbar.bmp trae fondo y perilla. */
     fun modo(nombre: String, recursoCompleto: Boolean): ModoBarra {

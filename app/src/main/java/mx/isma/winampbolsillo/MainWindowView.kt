@@ -212,6 +212,15 @@ class MainWindowView(context: Context) : View(context) {
         val hueco = GeometriaBarra.huecoMedio(s.name) * k
         fun seg(x0: Float, x1: Float) {
             if (x1 <= x0) return
+            if (BarraProgreso.recorridoXp(s.name)) {
+                seekGuide.color = Color.rgb(37, 51, 107)
+                seekGuide.strokeWidth = 2.3f * k
+                oc.drawLine(x0, y, x1, y, seekGuide)
+                seekGuide.color = Color.rgb(220, 233, 255)
+                seekGuide.strokeWidth = 0.7f * k
+                oc.drawLine(x0, y - 0.45f * k, x1, y - 0.45f * k, seekGuide)
+                return
+            }
             seekGuide.color = Color.BLACK; seekGuide.alpha = 70; seekGuide.strokeWidth = 2f * k
             oc.drawLine(x0, y, x1, y, seekGuide)
             seekGuide.color = color; seekGuide.alpha = 140; seekGuide.strokeWidth = 0.9f * k

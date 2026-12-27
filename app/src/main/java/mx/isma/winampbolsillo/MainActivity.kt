@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var vizFrameRef: FrameLayout
     private lateinit var eqWin: EqWindowView
     private lateinit var mainWin: MainWindowView
-    private lateinit var progresoExterno: SeekBar
+    private lateinit var progresoExterno: FranjaProgresoView
     private var arrastrandoProgreso = false
     private var indiceAlArrastrar = -1
     private var mediaAlArrastrar: String? = null
@@ -1141,8 +1141,8 @@ class MainActivity : ComponentActivity() {
         tmp.delete(); return null
     }
 
-    /** Prototipo independiente de la skin: conserva sus proporciones y su zona de botones. */
-    private fun crearProgresoExterno() = SeekBar(this).apply {
+    /** Franja con recursos propios de cada skin; conserva las proporciones y botones de la ventana. */
+    private fun crearProgresoExterno() = FranjaProgresoView(this).apply {
         max = 10_000
         visibility = View.GONE
         isEnabled = false
@@ -1164,20 +1164,24 @@ class MainActivity : ComponentActivity() {
             }
             override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
                 // Un lector de pantalla puede cambiar el valor sin iniciar un arrastre.
-                if (fromUser && !arrastrandoProgreso) buscarConProgresoExterno(value)
+                bar.invalidate() // el dibujo personalizado ocupa toda la franja
+                if (fromUser && !arrastrandoProgreso && !progresoExterno.cancelandoGesto) buscarConProgresoExterno(value)
             }
             override fun onStopTrackingTouch(bar: SeekBar) {
                 val c = controller
-                val mismaCancion = c != null && c.currentMediaItemIndex == indiceAlArrastrar &&
+                val mismaCancion = arrastrandoProgreso && !progresoExterno.cancelandoGesto &&
+                    c != null && c.currentMediaItemIndex == indiceAlArrastrar &&
                     c.currentMediaItem?.mediaId == mediaAlArrastrar
                 arrastrandoProgreso = false
+                indiceAlArrastrar = -1
+                mediaAlArrastrar = null
                 if (mismaCancion) buscarConProgresoExterno(bar.progress)
                 actualizarProgresoExterno()
             }
         })
     }
 
-    /** Tiñe la franja externa con los colores propios de la skin (discretos). Ver [ColorFranja]. */
+    /** Selecciona el atlas propio y mantiene los colores nativos como respaldo si falta el recurso. */
     private fun aplicarColorFranja(nombre: String) {
         if (!::progresoExterno.isInitialized) return
         val col = ColorFranja.de(nombre)
@@ -1185,6 +1189,7 @@ class MainActivity : ComponentActivity() {
         progresoExterno.progressTintList = ColorStateList.valueOf(col.progreso)
         progresoExterno.progressBackgroundTintList = ColorStateList.valueOf(col.fondoProgreso)
         progresoExterno.thumbTintList = ColorStateList.valueOf(col.thumb)
+        progresoExterno.aplicarSkin(nombre)
     }
 
     private fun buscarConProgresoExterno(valor: Int) {
@@ -1200,6 +1205,13 @@ class MainActivity : ComponentActivity() {
         val c = controller
         val disponible = c != null && !CaptureService.active && c.mediaItemCount > 0 && c.duration > 0 &&
             c.isCurrentMediaItemSeekable && c.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        if (arrastrandoProgreso && (!disponible || c?.currentMediaItemIndex != indiceAlArrastrar ||
+                c?.currentMediaItem?.mediaId != mediaAlArrastrar)) {
+            progresoExterno.cancelarGesto()
+            arrastrandoProgreso = false
+            indiceAlArrastrar = -1
+            mediaAlArrastrar = null
+        }
         progresoExterno.isEnabled = disponible
         if (!arrastrandoProgreso) {
             progresoExterno.progress = if (disponible && c != null)
@@ -1224,10 +1236,13 @@ class MainActivity : ComponentActivity() {
                     SkinSwitch.Accion.REPORTAR_FALLO -> { toast("Ese skin no se pudo cargar"); return@runOnUiThread }
                     SkinSwitch.Accion.APLICAR -> {
                         val sk = s!!
+                        progresoExterno.cancelarGesto()
+                        arrastrandoProgreso = false
+                        indiceAlArrastrar = -1
+                        mediaAlArrastrar = null
                         mainWin.skin = sk
                         progresoExterno.visibility = if (BarraProgreso.usaBarraExterna(sk.name)) View.VISIBLE else View.GONE
                         aplicarColorFranja(sk.name)
-                        arrastrandoProgreso = false
                         actualizarProgresoExterno()
                         eqWin.skin = sk
                         plPanel.setSkin(sk)
