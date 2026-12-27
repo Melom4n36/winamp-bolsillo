@@ -168,7 +168,8 @@ class PlaylistsActivity : ComponentActivity() {
             PlaylistCovers.enlazar(v.getChildAt(0) as ImageView, f.primera, dp(52) * 2)
             val t = v.getChildAt(1) as LinearLayout
             (t.getChildAt(0) as TextView).text = f.nombre
-            (t.getChildAt(1) as TextView).text = when (f.canciones) { 0 -> getString(R.string.pl_vacia); 1 -> getString(R.string.pl_una_cancion); else -> getString(R.string.pl_n_canciones, f.canciones) }
+            (t.getChildAt(1) as TextView).text = if (f.canciones == 0) getString(R.string.pl_vacia)
+                else resources.getQuantityString(R.plurals.pl_n_canciones, f.canciones, f.canciones)
             v.getChildAt(2).setOnClickListener { menu(it, f) }
             return v
         }

@@ -275,8 +275,7 @@ class PlaylistEditorActivity : ComponentActivity() {
             coord.recuperando -> "Recuperando la playlist…"
             !cargada -> getString(R.string.pl_leyendo)
             editor.size == 0 -> getString(R.string.pl_vacia)
-            editor.size == 1 -> getString(R.string.pl_una_cancion)
-            else -> getString(R.string.pl_n_canciones, editor.size)
+            else -> resources.getQuantityString(R.plurals.pl_n_canciones, editor.size, editor.size)
         }
         vacio.text = getString(R.string.pl_editor_vacio)
         vacio.visibility = if (cargada && !coord.recuperando && editor.size == 0) View.VISIBLE else View.GONE

@@ -643,10 +643,14 @@ interface PrefsPort {
 /** Solo para pruebas: simula que el proceso muere en un punto (no la atrapa ningún rollback propio). */
 class SimulatedCrash(m: String) : Error(m)
 
+/** Nunca cuenta más bytes que los libres físicamente ni que los asignables a la app. */
+internal fun espacioConservador(disponible: Long, asignable: Long): Long =
+    minOf(disponible, asignable).coerceAtLeast(0L)
+
 class RestoreEngine(
     private val base: File,
     private val prefs: PrefsPort,
-    private val espacioLibre: () -> Long = { base.usableSpace },
+    private val espacioLibre: () -> Long,          // plataforma o prueba: inyectar bytes efectivamente disponibles
     private val punto: (String) -> Unit = {},      // gancho de pasos (pruebas de interrupción)
     private val ahora: () -> Long = { System.currentTimeMillis() },
 ) {

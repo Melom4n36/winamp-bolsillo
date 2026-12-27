@@ -2,11 +2,15 @@ package mx.isma.winampbolsillo
 
 import android.content.Context
 import android.net.Uri
+import android.os.StatFs
+import android.os.storage.StorageManager
 import android.provider.OpenableColumns
 import androidx.core.content.edit
+import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -162,7 +166,22 @@ object Backup {
 
     // ---------------------------------------------------------------- Restaurar
 
-    private fun motor(context: Context) = RestoreEngine(context.filesDir, PrefsAndroid(context))
+    /**
+     * Preflight conservador: nunca cuenta caché que tendría que desalojar el sistema.
+     * Si no se puede consultar el volumen, se considera insuficiente; no se toca el respaldo vivo.
+     */
+    private fun espacioDisponible(context: Context, dir: File): Long = try {
+        val gestor = context.getSystemService<StorageManager>()
+        if (gestor == null) 0L else espacioConservador(
+            StatFs(dir.absolutePath).availableBytes,
+            gestor.getAllocatableBytes(gestor.getUuidForPath(dir))
+        )
+    } catch (_: IOException) { 0L } catch (_: RuntimeException) { 0L }
+
+    private fun motor(context: Context) = RestoreEngine(
+        context.filesDir, PrefsAndroid(context),
+        espacioLibre = { espacioDisponible(context, context.filesDir) }
+    )
 
     /** Si quedó una restauración sin deshacer, NO se permite restaurar, respaldar ni confirmar canciones hasta resolverla. */
     private fun exigirSinPendiente(context: Context) {
@@ -185,7 +204,7 @@ object Backup {
         var congelado = false
         try {
             exigirSinPendiente(context)
-            if (context.cacheDir.usableSpace < 32L * 1024 * 1024) throw BackupException("espacio", "Casi no queda espacio libre en el celular")
+            if (espacioDisponible(context, context.cacheDir) < 32L * 1024 * 1024) throw BackupException("espacio", "Casi no queda espacio libre en el celular")
             context.contentResolver.openInputStream(src)?.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } } ?: throw BackupException("lectura", "No pude leer el respaldo")
             val v = BackupValidator.abrir(tmp).use { BackupValidator.validar(it) }
             val m = motor(context)

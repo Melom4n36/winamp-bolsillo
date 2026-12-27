@@ -32,10 +32,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.isVisible
 import androidx.documentfile.provider.DocumentFile
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -715,7 +717,7 @@ class MainActivity : ComponentActivity() {
             controller?.volume = v
             // Persistir SOLO la intención del usuario (AUD-08). La atenuación del temporizador mueve el volumen del
             // reproductor por otro camino y nunca llega aquí, así que no puede guardarse un volumen atenuado.
-            prefs.edit().putFloat(EstadoReproductor.CLAVE_VOLUMEN, EstadoReproductor.volumenValido(v)).apply()
+            prefs.edit { putFloat(EstadoReproductor.CLAVE_VOLUMEN, EstadoReproductor.volumenValido(v)) }
         }
         override fun onShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
         override fun onRepeat() {
@@ -885,7 +887,7 @@ class MainActivity : ComponentActivity() {
     // ---------- Lista de reproducción ----------
     /** Habilitado solo mientras la lista está encima de MilkDrop; cierra reusando [togglePlaylist] (la misma vía que la «✕»). */
     private val cerrarListaAtras = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() { if (plPanel.visibility == View.VISIBLE) togglePlaylist() }
+        override fun handleOnBackPressed() { if (plPanel.isVisible) togglePlaylist() }
     }
 
     private fun togglePlaylist() {
@@ -1246,7 +1248,7 @@ class MainActivity : ComponentActivity() {
                         actualizarProgresoExterno()
                         eqWin.skin = sk
                         plPanel.setSkin(sk)
-                        prefs.edit().putString("skin", target?.name ?: "").apply()
+                        prefs.edit { putString("skin", target?.name ?: "") }
                     }
                 }
             }

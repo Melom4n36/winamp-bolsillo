@@ -14,6 +14,8 @@ import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.widget.SeekBar
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withScale
 import java.io.IOException
 
 /**
@@ -82,31 +84,29 @@ internal class FranjaProgresoView(context: Context) : SeekBar(context) {
         val fraccion = if (max > 0) (progress.toFloat() / max).coerceIn(0f, 1f) else 0f
         // Se usa la misma geometría de padding que AbsSeekBar para que el dedo y el indicador coincidan.
         val x = spec.centroPx(width, fraccion) / sx
-        val save = canvas.save()
-        canvas.scale(sx, sy)
-        art.alpha = if (isEnabled) 255 else 135
-        source.set(0, 0, spec.ANCHO_ATLAS, spec.ALTO_FILA)
-        target.set(0f, 0f, spec.ANCHO.toFloat(), spec.ALTO.toFloat())
-        canvas.drawBitmap(bmp, source, target, art)
-
-        if (isEnabled) {
-            if (fraccion > 0f) {
-                val clip = canvas.save()
-                canvas.clipRect(0f, 0f, if (fraccion >= 1f) spec.ANCHO.toFloat() else x, spec.ALTO.toFloat())
-                source.set(0, spec.ALTO_FILA, spec.ANCHO_ATLAS, spec.ALTO_FILA * 2)
-                canvas.drawBitmap(bmp, source, target, art)
-                canvas.restoreToCount(clip)
-            }
-            val thumbL = if (isPressed) spec.ANCHO_THUMB else 0
-            source.set(thumbL, spec.ALTO_FILA * 2, thumbL + spec.ANCHO_THUMB, spec.ALTO_ATLAS)
-            target.set(x - spec.MEDIO_THUMB, 0f, x + spec.MEDIO_THUMB, spec.ALTO.toFloat())
+        canvas.withScale(sx, sy) {
+            art.alpha = if (isEnabled) 255 else 135
+            source.set(0, 0, spec.ANCHO_ATLAS, spec.ALTO_FILA)
+            target.set(0f, 0f, spec.ANCHO.toFloat(), spec.ALTO.toFloat())
             canvas.drawBitmap(bmp, source, target, art)
-            if (hasFocus() && !isInTouchMode) {
-                focus.strokeWidth = 0.7f
-                canvas.drawRect(0.6f, 0.6f, spec.ANCHO - 0.6f, spec.ALTO - 0.6f, focus)
+
+            if (isEnabled) {
+                if (fraccion > 0f) {
+                    canvas.withClip(0f, 0f, if (fraccion >= 1f) spec.ANCHO.toFloat() else x, spec.ALTO.toFloat()) {
+                        source.set(0, spec.ALTO_FILA, spec.ANCHO_ATLAS, spec.ALTO_FILA * 2)
+                        canvas.drawBitmap(bmp, source, target, art)
+                    }
+                }
+                val thumbL = if (isPressed) spec.ANCHO_THUMB else 0
+                source.set(thumbL, spec.ALTO_FILA * 2, thumbL + spec.ANCHO_THUMB, spec.ALTO_ATLAS)
+                target.set(x - spec.MEDIO_THUMB, 0f, x + spec.MEDIO_THUMB, spec.ALTO.toFloat())
+                canvas.drawBitmap(bmp, source, target, art)
+                if (hasFocus() && !isInTouchMode) {
+                    focus.strokeWidth = 0.7f
+                    canvas.drawRect(0.6f, 0.6f, spec.ANCHO - 0.6f, spec.ALTO - 0.6f, focus)
+                }
             }
         }
-        canvas.restoreToCount(save)
     }
 
     override fun drawableStateChanged() {

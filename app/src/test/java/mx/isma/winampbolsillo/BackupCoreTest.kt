@@ -385,6 +385,13 @@ class BackupCoreTest {
         assertEquals(antes, arbol(base)); assertEquals(prefsOriginales, prefs.datos)
     }
 
+    @Test fun espacio_conservador_no_cuenta_cache_recuperable_ni_ignora_cuota() {
+        assertEquals(100L, espacioConservador(100L, 200L))
+        assertEquals(100L, espacioConservador(200L, 100L))
+        assertEquals(0L, espacioConservador(0L, 200L))
+        assertEquals(0L, espacioConservador(100L, -1L))
+    }
+
     @Test fun sin_espacio_no_se_toca_nada() {
         val base = montarInstalacion(); val prefs = FakePrefs(prefsOriginales); val antes = arbol(base)
         assertEquals("espacio", codigo { restaurar(base, prefs, respaldoNuevo(), libre = { 1000L }) })
@@ -415,7 +422,7 @@ class BackupCoreTest {
         val r = restaurar(base, prefs, respaldoNuevo())
         assertTrue(r.previo.exists())
         assertTrue(nuevoMotor(base, prefs).recuperar().let { !it.huboInterrupcion }); assertTrue(r.previo.exists())
-        val tarde = RestoreEngine(base, prefs, ahora = { 1_000_000L + RestoreEngine.RETENCION_MS + 1 })
+        val tarde = RestoreEngine(base, prefs, espacioLibre = { Long.MAX_VALUE }, ahora = { 1_000_000L + RestoreEngine.RETENCION_MS + 1 })
         tarde.recuperar()
         assertFalse(r.previo.exists())
         assertEquals(Pref.S("AHORRO"), prefs.datos["quality"])

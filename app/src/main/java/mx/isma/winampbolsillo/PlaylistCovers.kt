@@ -12,7 +12,6 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +19,7 @@ import android.util.LruCache
 import android.util.Size
 import android.view.View
 import android.widget.ImageView
+import androidx.core.net.toUri
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
@@ -85,7 +85,7 @@ object PlaylistCovers {
     }
 
     private fun decodificar(app: Context, uri: String, px: Int): Bitmap? = try {
-        val u = Uri.parse(uri)
+        val u = uri.toUri()
         var r: Bitmap? = null
         if (Build.VERSION.SDK_INT >= 29 && u.authority == "media")
             r = runCatching { app.contentResolver.loadThumbnail(u, Size(px, px), null) }.getOrNull()

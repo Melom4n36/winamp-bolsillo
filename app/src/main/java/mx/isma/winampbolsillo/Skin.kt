@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import androidx.core.content.edit
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
@@ -185,11 +186,11 @@ class Skin private constructor(
                 val accion = InstalacionSkins.decidir(firmaAsset, firmaDisp, anteriores)
                 val copiaOk = if (accion == InstalacionSkins.Accion.COPIAR) instalarArchivo(assetBytes, out, d) else true
                 val r = InstalacionSkins.resultado(accion, firmaAsset, copiaOk)
-                r.registrar?.let { prefs.edit().putString("skinFirma/$n", it).apply() }
+                r.registrar?.let { firma -> prefs.edit { putString("skinFirma/$n", firma) } }
                 if (r.fallo) todoOk = false
             }
             // Solo marcar la versión como procesada si no hubo fallos (para reintentar lo que quedó pendiente).
-            if (todoOk) prefs.edit().putLong("bundledSkinsVersion", version).apply()
+            if (todoOk) prefs.edit { putLong("bundledSkinsVersion", version) }
         }
 
         /**

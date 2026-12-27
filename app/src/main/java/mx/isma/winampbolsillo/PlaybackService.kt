@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
+import androidx.core.content.edit
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -224,11 +225,12 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = savePos()
         // AUD-08: persistir el estado del reproductor cuando cambia, desde cualquier origen (app o controles del sistema).
         override fun onShuffleModeEnabledChanged(enabled: Boolean) {
-            getSharedPreferences("winamp", MODE_PRIVATE).edit().putBoolean(EstadoReproductor.CLAVE_SHUFFLE, enabled).apply()
+            getSharedPreferences("winamp", MODE_PRIVATE).edit { putBoolean(EstadoReproductor.CLAVE_SHUFFLE, enabled) }
         }
         override fun onRepeatModeChanged(repeatMode: Int) {
-            getSharedPreferences("winamp", MODE_PRIVATE).edit()
-                .putBoolean(EstadoReproductor.CLAVE_REPEAT, repeatMode != Player.REPEAT_MODE_OFF).apply()
+            getSharedPreferences("winamp", MODE_PRIVATE).edit {
+                putBoolean(EstadoReproductor.CLAVE_REPEAT, repeatMode != Player.REPEAT_MODE_OFF)
+            }
         }
         // El volumen NO se persiste aquí (se persiste en el deslizante del usuario, MainActivity.onVolume, por donde la
         // atenuación nunca pasa). Pero sí se reenvía a SleepTimer para que, si el usuario mueve el volumen durante el

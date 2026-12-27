@@ -9,16 +9,20 @@
     <string name="pl_sin_playlists">Todavía no tienes playlists. Toca «Nueva playlist» para crear la primera.</string>
     <string name="pl_mas">⋮</string>
     <string name="pl_vacia">Vacía</string>
-    <string name="pl_una_cancion">1 canción</string>
-    <string name="pl_n_canciones">%1$d canciones</string>
+    <plurals name="pl_n_canciones">
+        <item quantity="one">%1$d canción</item>
+        <item quantity="other">%1$d canciones</item>
+    </plurals>
     <string name="pl_volver">‹ Mis playlists</string>
     <string name="pl_leyendo">Leyendo la playlist…</string>
     <string name="pl_editor_vacio">Esta playlist está vacía. Toca «Añadir canciones» para buscar en tu música y elegir varias.</string>
     <string name="pl_posicion">%1$d</string>
     <string name="pl_no_legible">No se puede leer ahora (¿falta permiso o el archivo?)</string>
     <string name="pl_nada_marcado">Nada marcado todavía</string>
-    <string name="pl_una_marcada">1 canción marcada</string>
-    <string name="pl_n_marcadas">%1$d canciones marcadas</string>
+    <plurals name="pl_n_marcadas">
+        <item quantity="one">%1$d canción marcada</item>
+        <item quantity="other">%1$d canciones marcadas</item>
+    </plurals>
     <string name="pl_anadir">Añadir</string>
     <string name="pl_anadir_n">Añadir %1$d</string>
     <string name="pl_marcada_tiempo">✓ %1$s</string>

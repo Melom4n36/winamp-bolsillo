@@ -322,7 +322,8 @@ class LibraryActivity : ComponentActivity() {
 
     private fun actualizarPick() {
         val n = elegidas.size
-        pickCount.text = if (n == 0) getString(R.string.pl_nada_marcado) else if (n == 1) getString(R.string.pl_una_marcada) else getString(R.string.pl_n_marcadas, n)
+        pickCount.text = if (n == 0) getString(R.string.pl_nada_marcado)
+            else resources.getQuantityString(R.plurals.pl_n_marcadas, n, n)
         pickAdd.text = if (n == 0) getString(R.string.pl_anadir) else getString(R.string.pl_anadir_n, n)
         pickAdd.isEnabled = n > 0; pickAdd.alpha = if (n > 0) 1f else 0.4f
     }
