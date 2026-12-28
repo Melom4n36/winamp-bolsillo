@@ -35,7 +35,9 @@ internal object ColorFranja {
         "microchip2" to Colores(c(8, 28, 18), c(28, 70, 44), c(120, 200, 90), c(210, 220, 90)),        // verde placa
         "supermarioland" to Colores(c(10, 14, 30), c(48, 60, 110), c(130, 160, 230), c(240, 216, 96)), // cielo/moneda
         "supermariolandfirstgbmodel" to Colores(c(8, 28, 20), c(40, 78, 36), c(150, 196, 70), c(196, 224, 96)), // verde Game Boy
-        "vgachip" to Colores(c(16, 16, 16), c(52, 52, 44), c(150, 150, 70), c(176, 184, 120))          // oliva placa
+        "vgachip" to Colores(c(16, 16, 16), c(52, 52, 44), c(150, 150, 70), c(176, 184, 120)),         // oliva placa
+        "bionicav2classicgreen" to Colores(c(34, 40, 45), c(48, 51, 35), c(216, 209, 61), c(239, 215, 89)),
+        "snessimcitybyhankola" to Colores(c(3, 21, 31), c(12, 48, 67), c(91, 204, 249), c(255, 204, 37))
     )
 
     private fun norm(n: String) = n.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }

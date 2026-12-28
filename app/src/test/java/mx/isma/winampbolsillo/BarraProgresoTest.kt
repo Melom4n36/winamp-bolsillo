@@ -9,11 +9,11 @@ import org.junit.Test
 class BarraProgresoTest {
 
     // Clasificación provisional basada en reconstrucciones de render (ver matriz). Se prueba la LÓGICA, no el aspecto.
-    // Franja: posbar incompleto (sin perilla, medido) + banda ocupada. 9 + Expensive.
+    // Franja: posbar incompleto (sin perilla, medido) + banda ocupada. 9 + Expensive; EXP 64 añade dos por carril discontinuo.
     private val externas = listOf(
         "expensivehifi11", "CarnivalNight", "Commander_Keen_4", "Microchip_2", "Necromech",
         "Super_Mario_Land", "Super_Mario_Land_First_GB_Model", "Usage_Sacrificiel",
-        "VGACHIP", "SoundLair_v1_21"
+        "VGACHIP", "SoundLair_v1_21", "Bionica_v2_classic_green", "snes_sim_city_by_hankola"
     )
     // Integradas: traen una barra interna usable (posbar 307×10) o banda despejada. Incluye las 7 con perilla propia
     // que antes estaban mal puestas en franja (Kirby, SFCommand, Technics, MarioAmp DX, joc_nightfly, music-forever, XBOX2).
@@ -42,12 +42,12 @@ class BarraProgresoTest {
         }
     }
 
-    @Test fun ninguna_skin_senalada_queda_en_dos_cubos_y_suman_27() {
-        // 10 externas (incl. Expensive) + 18 integradas = 28 nombres distintos; sin Expensive son las 27 señaladas.
+    @Test fun ninguna_skin_senalada_queda_en_dos_cubos() {
+        // 12 externas (incl. Expensive) + 18 integradas = 30 nombres distintos.
         assertEquals(externas.size + integradas.size, (externas + integradas).toSet().size)
         for (n in externas) assertFalse("$n no debe ser integrada", BarraProgreso.necesitaGuia(n, true))
-        assertEquals(27, (externas + integradas).size - 1)   // menos Expensive Hi-Fi
-        assertEquals(10, externas.size)
+        assertEquals(30, (externas + integradas).size)
+        assertEquals(12, externas.size)
         assertEquals(18, integradas.size)
     }
 
@@ -123,7 +123,7 @@ class BarraProgresoTest {
         assertTrue(BarraProgreso.marcaRecorrido("MarioAmp_DX"))
         // PlayStation Amp (triángulo sobre panel liso): perilla propia que flota sin riel → sí marca.
         assertTrue(BarraProgreso.marcaRecorrido("Playstation-Amp"))
-        // Ya muestran su recorrido (no marcan): SFCommand (canal), XBOX2 (banda), joc_nightfly (perilla metálica)
+        // SFCommand usa carril específico, no marca genérica; XBOX2 (banda), joc_nightfly (perilla metálica)
         // y MetaCon (canal rayado + perilla metálica que se desplaza, revisado sobre el recurso).
         assertFalse(BarraProgreso.marcaRecorrido("SFCommandSkin"))
         assertFalse(BarraProgreso.marcaRecorrido("XBOX2"))
@@ -133,6 +133,24 @@ class BarraProgresoTest {
         assertFalse(BarraProgreso.marcaRecorrido("Doritos_NachoAmp"))
         assertFalse(BarraProgreso.marcaRecorrido("Purple Glow"))
     }
+    @Test fun exp64_separa_dos_franjas_de_tres_carriles_sin_duplicar_control() {
+        for (n in listOf("Bionica_v2_classic_green", "snes_sim_city_by_hankola")) {
+            assertEquals(Intervencion.FRANJA_EXTERNA, BarraProgreso.intervencion(n, true))
+            assertEquals(null, BarraProgreso.carrilReforzado(n))
+            assertFalse(BarraProgreso.marcaRecorrido(n))
+        }
+        for ((n, estilo) in listOf(
+            "music-forever" to BarraProgreso.Carril.MORADO,
+            "New_Idea_3_-_Alien_Metalloid_" to BarraProgreso.Carril.CROMO,
+            "SFCommandSkin" to BarraProgreso.Carril.ESTELAR
+        )) {
+            assertEquals(estilo, BarraProgreso.carrilReforzado(n))
+            assertFalse(BarraProgreso.usaBarraExterna(n))
+            assertFalse(BarraProgreso.marcaRecorrido(n))
+        }
+        assertEquals(null, BarraProgreso.carrilReforzado("Windows_XP"))
+    }
+
     @Test fun xpamp_conserva_perilla_y_recorrido_interno_reforzado() {
         for (n in listOf("Windows_XP", "Windows XP")) {
             assertTrue(BarraProgreso.marcaRecorrido(n))

@@ -48,12 +48,17 @@ internal object GeometriaBarra {
 
     // Solo skins cuya pista no ocupa todo el fondo (medido por color sobre el recurso).
     private val tramos = mapOf(
-        "musicforever" to Tramo(91, 247)   // pista morada con ranura blanca: fondo x91..247 (x0..90 = panel gris)
+        "musicforever" to Tramo(96, 247), // ranura efectiva: ventana x112..263; no el borde del panel x107
+        "newidea3alienmetalloid" to Tramo(3, 247), // carril metálico: ventana x19..263
+        "sfcommandskin" to Tramo(4, 224) // campo despejado de POSBAR: ventana x20..240; deja fuera la galaxia
     )
 
     // Solo skins cuya figura de perilla no ocupa los 29px centrados (medido sobre el sprite del posbar).
     private val figuras = mapOf(
-        "marioampdx" to Figura(1, 8, 5.5f) // bola de fuego: posbar x249..256 (offset 1, ancho 8), centro y≈5.5
+        "marioampdx" to Figura(1, 8, 5.5f), // bola de fuego: posbar x249..256 (offset 1, ancho 8)
+        "musicforever" to Figura(0, 29, 4.5f), // ranura oscura en y76..78
+        "newidea3alienmetalloid" to Figura(0, 29, 5.5f), // canal oscuro bajo el labio cromado
+        "sfcommandskin" to Figura(0, 29, 5f)
     )
 
     private fun norm(n: String) = n.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
@@ -104,12 +109,16 @@ internal object GeometriaBarra {
         return ((sx - centroIzq(nombre)) / r).coerceIn(0f, 1f)
     }
 
+    /** Los tres carriles reforzados tienen una zona acotada, sin invadir volumen/balance (terminan y=70). */
+    private fun margen(nombre: String): Int = if (BarraProgreso.carrilReforzado(nombre) != null) 5 else TOQUE_MARGEN
+    private fun inicioY(nombre: String): Int = if (BarraProgreso.carrilReforzado(nombre) != null) 70 else TOQUE_Y
+
     /** Borde izquierdo de la zona de inicio del gesto (ventana), acotado a los límites generales. */
-    fun zonaX0(nombre: String): Int = (OFF + tramo(nombre).izq - TOQUE_MARGEN).coerceIn(TOQUE_X_MIN, TOQUE_X_MAX)
+    fun zonaX0(nombre: String): Int = (OFF + tramo(nombre).izq - margen(nombre)).coerceIn(TOQUE_X_MIN, TOQUE_X_MAX)
     /** Borde derecho (exclusivo) de la zona de inicio del gesto (ventana). */
-    fun zonaX1(nombre: String): Int = (OFF + tramo(nombre).der + TOQUE_MARGEN).coerceIn(TOQUE_X_MIN, TOQUE_X_MAX)
+    fun zonaX1(nombre: String): Int = (OFF + tramo(nombre).der + margen(nombre)).coerceIn(TOQUE_X_MIN, TOQUE_X_MAX)
 
     /** ¿Un toque en (sx,sy) de ventana debe INICIAR el gesto de búsqueda de esta skin? Zona acotada a la pista. */
     fun enZonaPos(nombre: String, sx: Float, sy: Float): Boolean =
-        sx >= zonaX0(nombre) && sx < zonaX1(nombre) && sy >= TOQUE_Y && sy < TOQUE_Y + TOQUE_ALTO
+        sx >= zonaX0(nombre) && sx < zonaX1(nombre) && sy >= inicioY(nombre) && sy < TOQUE_Y + TOQUE_ALTO
 }

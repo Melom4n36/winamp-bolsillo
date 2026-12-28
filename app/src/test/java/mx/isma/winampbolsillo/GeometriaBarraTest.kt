@@ -32,8 +32,8 @@ class GeometriaBarraTest {
     }
 
     @Test fun music_forever_mantiene_la_perilla_dentro_de_la_pista_morada() {
-        // Pista morada medida: fondo x91..247 → ventana x107..263. La perilla (29px) no debe salirse por ningún extremo.
-        val pistaIzq = GeometriaBarra.OFF + 91          // 107
+        // Ranura morada medida: fondo x96..247 → ventana x112..263. La perilla (29px) no debe salirse por ningún extremo.
+        val pistaIzq = GeometriaBarra.OFF + 96          // 112
         val pistaDer = GeometriaBarra.OFF + 247         // 263
         for (f in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
             val x = GeometriaBarra.perillaX(mf, f)
@@ -44,7 +44,7 @@ class GeometriaBarraTest {
         assertEquals("inicio: borde izq en el arranque de la pista", pistaIzq, GeometriaBarra.perillaX(mf, 0f))
         assertEquals("fin: borde der en el final de la pista", pistaDer,
             GeometriaBarra.perillaX(mf, 1f) + GeometriaBarra.ANCHO_SPRITE)
-        assertEquals(127, GeometriaBarra.recorrido(mf))  // (247-91)-29
+        assertEquals(122, GeometriaBarra.recorrido(mf))  // (247-96)-29
     }
 
     @Test fun mario_centra_el_hueco_en_el_fueguito_de_8px_no_en_el_sprite() {
@@ -80,7 +80,7 @@ class GeometriaBarraTest {
         assertEquals(0f, GeometriaBarra.fraccionDeToque(mf, 0f), 0f)
         assertEquals(1f, GeometriaBarra.fraccionDeToque(mf, 999f), 0f)
         val xIzq = GeometriaBarra.perillaX(mf, GeometriaBarra.fraccionDeToque(mf, 0f))
-        assertEquals(GeometriaBarra.OFF + 91, xIzq)
+        assertEquals(GeometriaBarra.OFF + 96, xIzq)
     }
 
     @Test fun la_zona_de_inicio_del_gesto_se_acota_a_la_pista() {
@@ -88,14 +88,36 @@ class GeometriaBarraTest {
         assertEquals(10, GeometriaBarra.zonaX0(estandar))
         assertEquals(270, GeometriaBarra.zonaX1(estandar))
         // Music Forever: la zona NO abarca el panel gris izquierdo (ventana x16..107). Empieza con margen cómodo.
-        assertEquals(16 + 91 - GeometriaBarra.TOQUE_MARGEN, GeometriaBarra.zonaX0(mf)) // 93
+        assertEquals(107, GeometriaBarra.zonaX0(mf)) // x112 menos 5
         assertTrue("el panel gris queda fuera", GeometriaBarra.zonaX0(mf) > 16)
         // Dentro/fuera de la zona (y en banda vertical correcta):
         assertTrue(GeometriaBarra.enZonaPos(mf, 120f, 74f))   // sobre la pista
         assertFalse("tocar el panel gris no inicia búsqueda", GeometriaBarra.enZonaPos(mf, 50f, 74f))
         assertFalse("fuera de la banda vertical", GeometriaBarra.enZonaPos(mf, 120f, 90f))
         // Tolerancia cómoda: un toque justo al borde de la pista sí inicia.
-        assertTrue(GeometriaBarra.enZonaPos(mf, (16 + 91 - 10).toFloat(), 74f))
+        assertTrue(GeometriaBarra.enZonaPos(mf, 108f, 74f))
+    }
+
+    @Test fun carriles_exp64_confinan_sprite_y_toque_en_cinco_posiciones() {
+        for ((nombre, izq, der) in listOf(
+            Triple(mf, 112, 263),
+            Triple("New_Idea_3_-_Alien_Metalloid_", 19, 263),
+            Triple("SFCommandSkin", 20, 240)
+        )) {
+            assertEquals(izq, GeometriaBarra.perillaX(nombre, 0f))
+            assertEquals(der, GeometriaBarra.perillaX(nombre, 1f) + GeometriaBarra.ANCHO_SPRITE)
+            for (f in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+                val x = GeometriaBarra.perillaX(nombre, f)
+                assertTrue(x >= izq && x + GeometriaBarra.ANCHO_SPRITE <= der)
+                val centro = x + GeometriaBarra.ANCHO_SPRITE / 2f
+                assertEquals(f, GeometriaBarra.fraccionDeToque(nombre, centro), 0.5f / GeometriaBarra.recorrido(nombre) + 0.0001f)
+                assertTrue(GeometriaBarra.enZonaPos(nombre, centro, 77f))
+                assertFalse(GeometriaBarra.enZonaPos(nombre, centro, 69f))
+                assertFalse(GeometriaBarra.enZonaPos(nombre, centro, 84f))
+            }
+            assertFalse(GeometriaBarra.enZonaPos(nombre, (izq - 6).toFloat(), 77f))
+            assertFalse(GeometriaBarra.enZonaPos(nombre, (der + 6).toFloat(), 77f))
+        }
     }
 
     @Test fun la_figura_por_defecto_ocupa_el_sprite_completo_centrado() {

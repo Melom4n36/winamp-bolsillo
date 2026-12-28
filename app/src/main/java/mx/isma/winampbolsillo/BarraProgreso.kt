@@ -30,7 +30,7 @@ internal object BarraProgreso {
     /**
      * Franja EXTERNA: solo las skins cuya barra interna NO es usable y cuya banda está ocupada, de modo que ni la
      * perilla propia (posbar incompleto) ni una guía (cruzaría la ilustración) sirven dentro de la skin.
-     * Todas estas tienen el posbar demasiado corto/estrecho para dibujar la perilla (medido, R) Y la banda ocupada (C).
+     * Las primeras diez tienen el posbar corto/estrecho. Bionica y SimCity sí traen sprite, pero no un carril continuo: se conserva su arte en la franja externa, no sobre las ilustraciones.
      * Clasificación PROVISIONAL; NINGUNA probada en Android. (Isma probó EXP 59 con la guía superpuesta, no este
      * prototipo de franja, que aún no se ha compilado ni probado en el teléfono.)
      *
@@ -48,7 +48,9 @@ internal object BarraProgreso {
         "supermariolandfirstgbmodel",   // posbar 308×5 (sin perilla) + paisaje Game Boy
         "usagesacrificiel",             // posbar 307×3 (sin perilla) + riel mecánico
         "vgachip",                      // posbar 307×9 (sin perilla) + placa de circuito
-        "soundlairv121"                 // posbar 307×5 (sin perilla) + arte biomecánico
+        "soundlairv121",                // posbar 307×5 (sin perilla) + arte biomecánico
+        "bionicav2classicgreen",         // chasis y emblema central interrumpen toda la banda
+        "snessimcitybyhankola"           // edificios y personaje; hueco libre demasiado corto para 29px
     )
 
     // Skins conservadas (perilla propia usable) cuyo INDICADOR flota sobre un campo abierto sin riel visible, de modo
@@ -59,8 +61,8 @@ internal object BarraProgreso {
     //   marioampdx → bola de fuego sobre cielo abierto, sin riel a su altura
     //   playstationamp → triángulo gris que flota sobre un panel liso, sin riel visible (EXP 60)
     //   windowsxp → posbar de fondo idéntico a MAIN, riel invisible (EXP 62); mantiene perilla original.
-    // NO entran, su recorrido ya es claro: SFCommand (marco/canal azul), XBOX2 (banda), Zelda/Intolerant/
-    // Bionica (riel propio), joc_nightfly (perilla metálica legible) y MetaCon (canal rayado visible + perilla
+    // NO entran en esta marca genérica: SFCommand, Music Forever y Alien Metalloid usan un carril específico;
+    // XBOX2 (banda), Zelda/Intolerant, joc_nightfly (perilla metálica legible) y MetaCon (canal rayado visible + perilla
     // metálica que se desplaza; revisado sobre el recurso). La geometría del hueco por skin la da GeometriaBarra
     // (p. ej. el fueguito de Mario mide 8px, no 29), para que la línea quede alineada con la figura.
     private val marcaRecorrido = setOf(
@@ -85,6 +87,16 @@ internal object BarraProgreso {
 
     /** Esta skin conserva su perilla pero su recorrido no es evidente → marca fina interrumpida bajo la perilla. */
     fun marcaRecorrido(nombre: String): Boolean = normalizar(nombre) in marcaRecorrido
+
+    /** Carriles medidos EXP 64: no se trata de una marca genérica sobre cualquier ilustración. */
+    enum class Carril { MORADO, CROMO, ESTELAR }
+
+    fun carrilReforzado(nombre: String): Carril? = when (normalizar(nombre)) {
+        "musicforever" -> Carril.MORADO
+        "newidea3alienmetalloid" -> Carril.CROMO
+        "sfcommandskin" -> Carril.ESTELAR
+        else -> null
+    }
 
     /** XPamp necesita contraste reforzado sobre el fondo azul; no se añade otra zona táctil. */
     fun recorridoXp(nombre: String): Boolean = normalizar(nombre) == "windowsxp"

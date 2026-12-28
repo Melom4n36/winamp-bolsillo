@@ -13,7 +13,8 @@ class ColorFranjaTest {
 
     private val skinsFranja = listOf(
         "SoundLair_v1_21", "Usage_Sacrificiel", "Necromech", "expensivehifi11", "CarnivalNight",
-        "Commander_Keen_4", "Microchip_2", "Super_Mario_Land", "Super_Mario_Land_First_GB_Model", "VGACHIP"
+        "Commander_Keen_4", "Microchip_2", "Super_Mario_Land", "Super_Mario_Land_First_GB_Model", "VGACHIP",
+        "Bionica_v2_classic_green", "snes_sim_city_by_hankola"
     )
 
     private fun r(c: Int) = (c shr 16) and 0xFF

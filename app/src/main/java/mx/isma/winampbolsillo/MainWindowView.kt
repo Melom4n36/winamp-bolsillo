@@ -183,16 +183,65 @@ class MainWindowView(context: Context) : View(context) {
                 val hayPos = durationMs > 0
                 val f = if (arrastre.arrastrando) arrastre.fraccion
                         else if (hayPos) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+                val carril = BarraProgreso.carrilReforzado(s.name)
+                if (carril != null) drawCarrilReforzado(s, carril, hayPos, f)
                 if (hayPos) {
                     // El sprite se coloca con la geometría por skin (tramo de pista + ancho de perilla), de modo que
                     // la perilla permanezca dentro de la pista de principio a fin y coincida con la zona táctil.
-                    blit(pb, if (pressed == "pos") 278 else 248, 0, 29, 10, GeometriaBarra.perillaX(s.name, f), 72)
+                    val x = GeometriaBarra.perillaX(s.name, f)
+                    blit(pb, if (pressed == "pos") 278 else 248, 0, 29, 10, x, 72)
+                    if (carril != null) drawRealcePerilla(carril, x)
                 }
                 // Solo unas pocas skins conservadas cuyo indicador flota sin riel visible reciben una marca discreta.
                 // Se dibuja DESPUÉS de la perilla (el sprite de 29px taparía la línea si fuera al revés) y se INTERRUMPE
                 // con un hueco alrededor de la FIGURA real, de modo que nunca la atraviesa ni le añade un segundo
                 // indicador. Las skins cuyo recorrido ya es claro no reciben nada (marcaRecorrido == false).
                 if (BarraProgreso.marcaRecorrido(s.name)) drawRecorridoConHueco(s, hayPos, f)
+            }
+        }
+    }
+
+    /** Carril activo/inactivo dentro de la banda medida; la perilla original se dibuja por encima. */
+    private fun drawCarrilReforzado(s: Skin, estilo: BarraProgreso.Carril, hayPos: Boolean, f: Float) {
+        val t = GeometriaBarra.tramo(s.name)
+        val left = (GeometriaBarra.OFF + t.izq).toFloat() * k
+        val right = (GeometriaBarra.OFF + t.der).toFloat() * k
+        val y = GeometriaBarra.centroY(s.name) * k
+        val (base, activo) = when (estilo) {
+            BarraProgreso.Carril.MORADO -> Color.rgb(60, 42, 83) to Color.rgb(205, 235, 144)
+            BarraProgreso.Carril.CROMO -> Color.rgb(47, 49, 52) to Color.rgb(236, 240, 243)
+            BarraProgreso.Carril.ESTELAR -> Color.rgb(22, 66, 115) to Color.rgb(100, 209, 255)
+        }
+        seekGuide.color = Color.BLACK
+        seekGuide.strokeWidth = 2.2f * k
+        oc.drawLine(left, y, right, y, seekGuide)
+        seekGuide.color = base
+        seekGuide.strokeWidth = 1.3f * k
+        oc.drawLine(left, y, right, y, seekGuide)
+        if (hayPos && f > 0f) {
+            seekGuide.color = activo
+            val end = if (f >= 1f) right else GeometriaBarra.centroFigura(s.name, f) * k
+            oc.drawLine(left, y, end, y, seekGuide)
+        }
+    }
+
+    /** Un bisel corto o dos marcas de navegación distinguen la perilla original sin sustituirla. */
+    private fun drawRealcePerilla(estilo: BarraProgreso.Carril, x: Int) {
+        val l = x.toFloat() * k
+        seekGuide.strokeWidth = 0.85f * k
+        seekGuide.color = when (estilo) {
+            BarraProgreso.Carril.MORADO -> Color.rgb(196, 177, 231)
+            BarraProgreso.Carril.CROMO -> Color.rgb(246, 247, 249)
+            BarraProgreso.Carril.ESTELAR -> Color.rgb(143, 220, 255)
+        }
+        when (estilo) {
+            BarraProgreso.Carril.MORADO -> oc.drawLine(l + 3 * k, 73.2f * k, l + 26 * k, 73.2f * k, seekGuide)
+            BarraProgreso.Carril.CROMO -> oc.drawLine(l + 7 * k, 74f * k, l + 22 * k, 74f * k, seekGuide)
+            BarraProgreso.Carril.ESTELAR -> {
+                oc.drawLine(l + 2 * k, 73f * k, l + 7 * k, 73f * k, seekGuide)
+                oc.drawLine(l + 22 * k, 73f * k, l + 27 * k, 73f * k, seekGuide)
+                oc.drawLine(l + 2 * k, 81f * k, l + 7 * k, 81f * k, seekGuide)
+                oc.drawLine(l + 22 * k, 81f * k, l + 27 * k, 81f * k, seekGuide)
             }
         }
     }

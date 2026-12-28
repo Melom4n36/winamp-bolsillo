@@ -26,6 +26,7 @@ import java.io.IOException
 internal class FranjaProgresoView(context: Context) : SeekBar(context) {
     private var atlas: Bitmap? = null
     private var recursoActual: String? = null
+    private var medioThumb = FranjaProgresoSpec.MEDIO_THUMB.toFloat()
     private val source = Rect()
     private val target = RectF()
     private val art = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -45,6 +46,7 @@ internal class FranjaProgresoView(context: Context) : SeekBar(context) {
         val recurso = FranjaProgresoSpec.recurso(nombre)
         if (recurso == recursoActual) return
         recursoActual = recurso
+        medioThumb = FranjaProgresoSpec.medioThumb(nombre)
         atlas = recurso?.let { ruta ->
             try {
                 val bmp = context.assets.open(ruta).use {
@@ -63,7 +65,7 @@ internal class FranjaProgresoView(context: Context) : SeekBar(context) {
     }
 
     private fun ajustarMargen(ancho: Int) {
-        val m = if (atlas != null && ancho > 0) FranjaProgresoSpec.margenPx(ancho)
+        val m = if (atlas != null && ancho > 0) FranjaProgresoSpec.margenPx(ancho, medioThumb)
                 else (12 * resources.displayMetrics.density + 0.5f).toInt()
         if (paddingLeft != m || paddingRight != m) setPadding(m, 0, m, 0)
     }
@@ -83,7 +85,7 @@ internal class FranjaProgresoView(context: Context) : SeekBar(context) {
         val sy = height.toFloat() / spec.ALTO
         val fraccion = if (max > 0) (progress.toFloat() / max).coerceIn(0f, 1f) else 0f
         // Se usa la misma geometría de padding que AbsSeekBar para que el dedo y el indicador coincidan.
-        val x = spec.centroPx(width, fraccion) / sx
+        val x = spec.centroPx(width, fraccion, medioThumb) / sx
         canvas.withScale(sx, sy) {
             art.alpha = if (isEnabled) 255 else 135
             source.set(0, 0, spec.ANCHO_ATLAS, spec.ALTO_FILA)
@@ -97,9 +99,10 @@ internal class FranjaProgresoView(context: Context) : SeekBar(context) {
                         canvas.drawBitmap(bmp, source, target, art)
                     }
                 }
-                val thumbL = if (isPressed) spec.ANCHO_THUMB else 0
-                source.set(thumbL, spec.ALTO_FILA * 2, thumbL + spec.ANCHO_THUMB, spec.ALTO_ATLAS)
-                target.set(x - spec.MEDIO_THUMB, 0f, x + spec.MEDIO_THUMB, spec.ALTO.toFloat())
+                val anchoThumb = (medioThumb * 2 * spec.ESCALA).toInt()
+                val thumbL = if (isPressed) anchoThumb else 0
+                source.set(thumbL, spec.ALTO_FILA * 2, thumbL + anchoThumb, spec.ALTO_ATLAS)
+                target.set(x - medioThumb, 0f, x + medioThumb, spec.ALTO.toFloat())
                 canvas.drawBitmap(bmp, source, target, art)
                 if (hasFocus() && !isInTouchMode) {
                     focus.strokeWidth = 0.7f
