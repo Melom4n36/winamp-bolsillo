@@ -3,9 +3,12 @@ package mx.isma.winampbolsillo
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.View
@@ -34,7 +37,15 @@ class MainWindowView(context: Context) : View(context) {
 
     var listener: Listener? = null
     var skin: Skin? = null
-        set(v) { field = v; invalidate() }
+        set(v) {
+            field = v
+            mascaraBordes = v?.ajusteVisual?.mascara?.let { ruta ->
+                runCatching {
+                    context.assets.open(ruta).use { BitmapFactory.decodeStream(it) }
+                }.getOrNull()?.takeIf { it.width == W * 4 && it.height == H * 4 }
+            }
+            invalidate()
+        }
 
     // ---------- Estado que se muestra ----------
     var title = "KOSMOFONIC"
@@ -58,6 +69,10 @@ class MainWindowView(context: Context) : View(context) {
     private var off = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
     private var oc = Canvas(off)
     private val smooth = Paint().apply { isFilterBitmap = true; isAntiAlias = false; isDither = false }
+    private var mascaraBordes: Bitmap? = null
+    private val pinturaMascara = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    }
 
     private fun ensureCanvas(scale: Int) {
         if (scale == k && off.width == W * scale) return
@@ -127,7 +142,16 @@ class MainWindowView(context: Context) : View(context) {
         }
         full.set(0, 0, width, height)
         // Original: píxel nítido. HD: suavizado al ajustar al ancho de la pantalla.
-        canvas.drawBitmap(off, null, full, if (k > 1) smooth else pixel)
+        val mascara = mascaraBordes
+        if (mascara == null) {
+            canvas.drawBitmap(off, null, full, if (k > 1) smooth else pixel)
+        } else {
+            // La máscara se aplica en una capa aislada: nunca borra el visualizador ni el fondo de la app.
+            val capa = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+            canvas.drawBitmap(off, null, full, if (k > 1) smooth else pixel)
+            canvas.drawBitmap(mascara, null, full, pinturaMascara)
+            canvas.restoreToCount(capa)
+        }
         // Máximo 30 redibujos por segundo, y solo mientras algo se mueve
         removeCallbacks(redraw)
         if (playState == 1 || pressed != null || bars.any { it > 0.01f }) postDelayed(redraw, 33)
@@ -388,6 +412,31 @@ class MainWindowView(context: Context) : View(context) {
         // Shuffle / Repeat
         blit(sr, 28, (if (shuffle) 30 else 0) + (if (pressed == "shuffle") 15 else 0), 47, 15, 164, 89)
         blit(sr, 0, (if (repeat) 30 else 0) + (if (pressed == "repeat") 15 else 0), 28, 15, 210, 89)
+        drawAjusteControles(s)
+    }
+
+    /** Recupera las etiquetas del fondo propio y conserva las zonas táctiles originales. */
+    private fun drawAjusteControles(s: Skin) {
+        when (s.ajusteVisual) {
+            AjusteSkin.Tipo.SIMCITY, AjusteSkin.Tipo.COLDPAK -> {
+                // Los sprites originales incluyen etiquetas superpuestas o duplicadas: se recupera MAIN.
+                restore(s, 164, 89, 74, 15)
+                val color = if (s.ajusteVisual == AjusteSkin.Tipo.SIMCITY)
+                    Color.rgb(30, 104, 182) else Color.rgb(141, 218, 255)
+                seekGuide.color = color
+                seekGuide.strokeWidth = 1.2f * k
+                if (shuffle || pressed == "shuffle") oc.drawLine(177f * k, 102f * k, 200f * k, 102f * k, seekGuide)
+                if (repeat || pressed == "repeat") oc.drawLine(216f * k, 102f * k, 231f * k, 102f * k, seekGuide)
+            }
+            AjusteSkin.Tipo.STARFLEET -> {
+                // Resalta la ubicación sin sustituir el sprite original EQ/PL ni la ilustración.
+                seekGuide.color = Color.rgb(143, 220, 255)
+                seekGuide.strokeWidth = 0.7f * k
+                oc.drawLine(225f * k, 68.5f * k, 237f * k, 68.5f * k, seekGuide)
+                oc.drawLine(248f * k, 68.5f * k, 261f * k, 68.5f * k, seekGuide)
+            }
+            else -> Unit
+        }
     }
 
     private fun drawTime(s: Skin) {

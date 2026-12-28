@@ -36,6 +36,9 @@ class Skin private constructor(
     /** 4 si el skin trae capa HD del ecualizador; 1 si no. */
     val eqScale: Int = if (hd.containsKey("eqmain.bmp")) HD_SCALE else 1
     val overlay: Bitmap? get() = hd["overlay.bmp"]
+    /** Nulo para skins importadas, renombradas o editadas. */
+    internal var ajusteVisual: AjusteSkin.Tipo? = null
+        private set
 
     fun bmp(file: String): Bitmap? = bitmaps[file] ?: fallback?.bmp(file)
     fun has(file: String): Boolean = bitmaps.containsKey(file)
@@ -55,7 +58,22 @@ class Skin private constructor(
         }.also { base = it }
 
         fun fromFile(context: Context, f: File): Skin? = runCatching {
+            // Solo se calcula para seis nombres candidatos; no se carga el ZIP completo en memoria.
+            val ajuste = if (AjusteSkin.candidato(f.name)) {
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                f.inputStream().use { input ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        digest.update(buffer, 0, n)
+                    }
+                }
+                val firma = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                AjusteSkin.identificar(f.name, firma)
+            } else null
             f.inputStream().use { read(f.nameWithoutExtension.replace('_', ' '), it, base(context)) }
+                .also { it.ajusteVisual = ajuste }
         }.getOrNull()
 
         private fun read(name: String, input: InputStream, fallback: Skin?): Skin {
