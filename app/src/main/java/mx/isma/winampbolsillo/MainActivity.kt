@@ -499,10 +499,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // Spotify puede quedar en primer plano mientras Kosmofonic captura su audio.
-        // Solo pausamos la grabación cuando la pantalla deja de estar interactiva.
-        val screenInteractive = getSystemService(android.os.PowerManager::class.java)?.isInteractive == true
-        CaptureService.instance?.setPaused(!screenInteractive)
+        // MilkDrop deja de dibujarse, pero la captura en vivo sigue alimentando AudioTap.
         viz.active = false
         AudioTap.enabled = CaptureService.active
         ui.removeCallbacks(ticker)
