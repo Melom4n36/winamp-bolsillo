@@ -18,6 +18,10 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Process
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.widget.Toast
 
 /**
  * "Visualizar otra app": copia el audio que suenan Spotify, YouTube, etc. (API AudioPlaybackCapture
@@ -80,7 +84,10 @@ class CaptureService : Service() {
         AudioTap.startLive(rate, 2)
         active = true
         running = true
-        rec.startRecording()
+        if (runCatching { rec.startRecording(); rec.recordingState == AudioRecord.RECORDSTATE_RECORDING }.getOrDefault(false).not()) {
+            captureError("No se pudo iniciar la captura. Intenta conectar otra vez.")
+            return START_NOT_STICKY
+        }
         instance = this
         Thread({
             val buf = ShortArray(1024)
@@ -89,7 +96,11 @@ class CaptureService : Service() {
                 if (!running) break
                 val n2 = rec.read(buf, 0, buf.size)
                 if (n2 > 0) AudioTap.pushLive(buf, n2 / 2)
-                else if (n2 < 0) Thread.sleep(100) // error de grabación: no girar en vacío
+                else if (n2 < 0 && running && !paused) {
+                    Log.e("KosmoCapture", "AudioRecord.read: $n2")
+                    captureError("Se interrumpió la captura. Intenta conectar otra vez.")
+                    break
+                }
             }
         }, "captura-audio").start()
         return START_NOT_STICKY
@@ -102,9 +113,24 @@ class CaptureService : Service() {
             paused = p
             val r = record ?: return
             if (p) runCatching { r.stop() }
-            else { runCatching { r.startRecording() }; lock.notifyAll() }
+            else {
+                val started = runCatching { r.startRecording(); r.recordingState == AudioRecord.RECORDSTATE_RECORDING }.getOrDefault(false)
+                lock.notifyAll()
+                if (!started) {
+                    captureError("No se pudo reanudar la captura. Intenta conectar otra vez.")
+                    return
+                }
+            }
         }
         getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification())
+    }
+
+    private fun captureError(message: String) {
+        Log.e("KosmoCapture", message)
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+            stopSelf()
+        }
     }
 
     private fun notification(): Notification {
