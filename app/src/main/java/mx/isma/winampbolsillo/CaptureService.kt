@@ -267,6 +267,7 @@ class CaptureService : Service() {
     }
 
     /** Usa el Visualizer documentado para el analizador del skin, no como grabador ni fuente de MilkDrop. */
+    @SuppressLint("MissingPermission")
     private fun startOutputMixVisualizer() {
         if (outputVisualizerAttempted || !running || paused) return
         outputVisualizerAttempted = true
