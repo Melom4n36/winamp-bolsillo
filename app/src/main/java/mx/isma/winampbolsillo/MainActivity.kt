@@ -171,7 +171,7 @@ class MainActivity : ComponentActivity() {
             .putExtra(CaptureService.EXTRA_DATA, data)
         ContextCompat.startForegroundService(this, i)
         setCaptureUi(true)
-        toast("Listo: pon música en Spotify o YouTube y regresa aquí")
+        toast("Conectando: pon música en la otra app y regresa aquí")
     }
 
     private fun askProjection() {
@@ -193,7 +193,7 @@ class MainActivity : ComponentActivity() {
             .setMessage("MilkDrop dibujará la música de Spotify, YouTube u otra app.\n\n" +
                 "Android te pedirá permiso de micrófono y te avisará que se \"compartirá\" el audio: es la única forma que da Android " +
                 "para que una app escuche a otra. El audio no se graba ni se guarda; solo se usa para dibujar.\n\n" +
-                "Si aparece la opción, elige compartir \"Una sola app\" o \"Pantalla completa\"; ambas funcionan.")
+                "Android solo entrega el audio que las otras apps permiten capturar. Si no hay señal, mantén pulsado el botón Otra app o Detener para consultar el estado.")
             .setPositiveButton("Continuar") { _, _ ->
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) askProjection()
                 else askMic.launch(Manifest.permission.RECORD_AUDIO)
@@ -576,11 +576,6 @@ class MainActivity : ComponentActivity() {
                 actualizarProgresoExterno()
                 if (c.isPlaying) stopped = false
                 mainWin.playState = if (c.isPlaying) 1 else if (stopped || c.mediaItemCount == 0) 0 else 2
-                viz.playing = c.isPlaying || CaptureService.active
-                if (CaptureService.active) {
-                    mainWin.playState = 1
-                    mainWin.title = "VISUALIZANDO OTRA APP (SPOTIFY, YOUTUBE...)"
-                }
                 mainWin.shuffle = c.shuffleModeEnabled
                 mainWin.repeat = c.repeatMode != Player.REPEAT_MODE_OFF
                 mainWin.volume = c.volume
@@ -588,8 +583,13 @@ class MainActivity : ComponentActivity() {
                 mainWin.stereo = AudioTap.channels >= 2
                 mainWin.tick()
             }
-            // La captura de otra app puede detenerse desde su notificación
-            if (CaptureService.active != lastCapture) {
+            viz.playing = controller?.isPlaying == true || CaptureService.active
+            if (CaptureService.active) {
+                mainWin.playState = 1
+                mainWin.title = CaptureService.status.title
+            }
+            // También corrige el botón si el arranque falló antes de marcar la captura como activa.
+            if (CaptureService.active != lastCapture || captureBtn.on != CaptureService.active) {
                 lastCapture = CaptureService.active
                 setCaptureUi(lastCapture)
                 if (!lastCapture) { mainWin.title = "KOSMOFONIC"; updateTitle() }
@@ -1452,7 +1452,18 @@ class MainActivity : ComponentActivity() {
         add(BarButton(this, R.drawable.ic_k_settings, "Ajustes", compact = true).apply {
             setOnClickListener { openSettings.launch(Intent(this@MainActivity, SettingsActivity::class.java)) }
         })
-        captureBtn = BarButton(this, R.drawable.ic_k_headphones, "Otra app", K.TERRACOTA, compact = true).apply { setOnClickListener { toggleCapture() } }
+        captureBtn = BarButton(this, R.drawable.ic_k_headphones, "Otra app", K.TERRACOTA, compact = true).apply {
+            setOnClickListener { toggleCapture() }
+            setOnLongClickListener {
+                val state = CaptureService.status
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle(state.title)
+                    .setMessage(state.detail)
+                    .setPositiveButton("Cerrar", null)
+                    .show()
+                true
+            }
+        }
         add(captureBtn)
         add(BarButton(this, R.drawable.ic_k_palette, "Skin", compact = true).apply { setOnClickListener { showSkinMenu(it) } })
         qBtn = BarButton(this, R.drawable.ic_k_adjustments_horizontal, viz.quality.label, K.MOSTAZA, compact = true)
@@ -1567,7 +1578,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshOverlay() {
         if (overlay.visibility != View.VISIBLE) return
-        ovTitle.text = if (CaptureService.active) "Visualizando otra app" else songText.ifBlank { "Kosmofonic" }
+        ovTitle.text = if (CaptureService.active) CaptureService.status.title else songText.ifBlank { "Kosmofonic" }
         val playing = controller?.isPlaying == true || CaptureService.active
         ovPlay.setIcon(if (playing) R.drawable.ic_k_player_pause_f else R.drawable.ic_k_player_play_f)
     }

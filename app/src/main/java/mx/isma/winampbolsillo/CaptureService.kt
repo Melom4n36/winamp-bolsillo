@@ -22,6 +22,7 @@ import android.os.IBinder
 import android.os.Process
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 
@@ -35,10 +36,30 @@ class CaptureService : Service() {
     private var projection: MediaProjection? = null
     private var record: AudioRecord? = null
     @Volatile private var running = false
-    // En pausa mientras Kosmofonic no se ve: sin grabación activa, Android no mantiene despierto
-    // el celular por nosotros (antes la captura seguía con la pantalla apagada).
+    // La captura se pausa con la pantalla apagada; el visualizador solo dibuja cuando está a la vista.
     private val lock = Object()
     @Volatile private var paused = false
+    private var captureEpoch = 0L
+    private val handler = Handler(Looper.getMainLooper())
+    private var ending = false
+
+    // Solo contadores de señal. No se conservan muestras de audio en el diagnóstico.
+    private data class Signal(
+        val frames: Long = 0L,
+        val lastReadMs: Long = 0L,
+        val lastNonzeroMs: Long = 0L,
+        val peak: Int = 0,
+    )
+    @Volatile private var signal = Signal()
+    private var captureSinceMs = 0L
+
+    private val monitor = object : Runnable {
+        override fun run() {
+            if (!running || ending) return
+            refreshCaptureStatus()
+            handler.postDelayed(this, 1000L)
+        }
+    }
     private var screenReceiverRegistered = false
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -54,10 +75,15 @@ class CaptureService : Service() {
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        if (projection != null || running) return START_NOT_STICKY
+        publish("CONECTANDO AUDIO", "Solicitando acceso al audio de otras apps.")
         val code = intent?.getIntExtra(EXTRA_CODE, 0) ?: 0
         val data: Intent? = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra(EXTRA_DATA, Intent::class.java)
         else @Suppress("DEPRECATION") intent?.getParcelableExtra(EXTRA_DATA)
-        if (data == null) { stopSelf(); return START_NOT_STICKY }
+        if (data == null) {
+            captureError("No se recibió la autorización de captura de Android.")
+            return START_NOT_STICKY
+        }
 
         // Android 14+: primero el servicio en primer plano, luego la proyección
         val n = notification()
@@ -66,11 +92,20 @@ class CaptureService : Service() {
 
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val mp = runCatching { mpm.getMediaProjection(code, data) }.getOrNull()
-        if (mp == null) { stopSelf(); return START_NOT_STICKY }
+        if (mp == null) {
+            captureError("Android no inició la sesión de captura.")
+            return START_NOT_STICKY
+        }
         projection = mp
         mp.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() { stopSelf() }
-        }, null)
+            override fun onStop() {
+                if (!ending) {
+                    ending = true
+                    publish("CAPTURA FINALIZADA", "Android terminó la autorización de captura. Conecta de nuevo si quieres continuar.")
+                    stopSelf()
+                }
+            }
+        }, handler)
 
         val config = AudioPlaybackCaptureConfiguration.Builder(mp)
             .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
@@ -90,42 +125,75 @@ class CaptureService : Service() {
                 .setAudioPlaybackCaptureConfig(config)
                 .build()
         }.getOrNull()
-        if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) { stopSelf(); return START_NOT_STICKY }
+        if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { rec?.release() }
+            captureError("No se pudo inicializar el lector de audio de Android.")
+            return START_NOT_STICKY
+        }
         record = rec
         AudioTap.startLive(rate, 2)
-        active = true
-        running = true
         if (runCatching { rec.startRecording(); rec.recordingState == AudioRecord.RECORDSTATE_RECORDING }.getOrDefault(false).not()) {
             captureError("No se pudo iniciar la captura. Intenta conectar otra vez.")
             return START_NOT_STICKY
         }
+        running = true
+        active = true
+        captureSinceMs = SystemClock.elapsedRealtime()
         instance = this
         registerScreenReceiver()
+        handler.post(monitor)
         Thread({
             val buf = ShortArray(1024)
             while (running) {
-                synchronized(lock) { while (paused && running) lock.wait() }
+                val epoch = synchronized(lock) {
+                    while (paused && running) lock.wait()
+                    captureEpoch
+                }
                 if (!running) break
-                val n2 = rec.read(buf, 0, buf.size)
-                if (n2 > 0) AudioTap.pushLive(buf, n2 / 2)
-                else if (n2 < 0 && running && !paused) {
-                    Log.e("KosmoCapture", "AudioRecord.read: $n2")
-                    captureError("Se interrumpió la captura. Intenta conectar otra vez.")
+                val n2 = runCatching { rec.read(buf, 0, buf.size) }.getOrDefault(AudioRecord.ERROR)
+                // Un stop/start puede interrumpir una lectura. No confundirla con un fallo de la nueva sesión.
+                val accepted = synchronized(lock) {
+                    if (!running || paused || epoch != captureEpoch) false
+                    else {
+                        if (n2 > 0) {
+                            var peak = 0
+                            for (i in 0 until (n2 / 2 * 2)) {
+                                peak = maxOf(peak, kotlin.math.abs(buf[i].toInt()))
+                            }
+                            val now = SystemClock.elapsedRealtime()
+                            val old = signal
+                            signal = Signal(old.frames + n2 / 2L, now, if (peak > 0) now else old.lastNonzeroMs, peak)
+                            AudioTap.pushLive(buf, n2 / 2)
+                        }
+                        true
+                    }
+                }
+                if (!accepted) continue
+                if (n2 < 0) {
+                    captureError("Se interrumpió la lectura de Android (código $n2). Intenta conectar otra vez.")
                     break
                 }
+                if (n2 == 0) Thread.sleep(10)
             }
         }, "captura-audio").start()
         return START_NOT_STICKY
     }
 
-    /** La pantalla de Kosmofonic avisa si está a la vista (false = pausar la grabación). */
+    /** Pausa o reanuda el lector al cambiar el estado de la pantalla. */
     fun setPaused(p: Boolean) {
         synchronized(lock) {
-            if (paused == p) return
+            if (paused == p || !running || ending) return
             paused = p
+            captureEpoch++
+            signal = Signal()
+            captureSinceMs = SystemClock.elapsedRealtime()
             val r = record ?: return
-            if (p) runCatching { r.stop() }
-            else {
+            if (p) {
+                if (runCatching { r.stop() }.isFailure) {
+                    captureError("No se pudo pausar el lector de audio.")
+                    return
+                }
+            } else {
                 val started = runCatching { r.startRecording(); r.recordingState == AudioRecord.RECORDSTATE_RECORDING }.getOrDefault(false)
                 lock.notifyAll()
                 if (!started) {
@@ -134,7 +202,50 @@ class CaptureService : Service() {
                 }
             }
         }
+        refreshCaptureStatus()
         getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification())
+    }
+
+    private fun refreshCaptureStatus() {
+        val r = record ?: return
+        val now = SystemClock.elapsedRealtime()
+        val s = signal
+        if (paused) {
+            publish("CAPTURA EN PAUSA", "La captura está pausada con la pantalla apagada.")
+            return
+        }
+        val silenced = if (Build.VERSION.SDK_INT >= 29) {
+            runCatching { r.activeRecordingConfiguration?.isClientSilenced }.getOrNull()
+        } else null
+        val detail = "Grabador: " +
+            (if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) "activo" else "detenido") +
+            "\nCuadros estéreo leídos: ${s.frames}" +
+            "\nPico PCM del último bloque: ${s.peak}/32768" +
+            "\nAndroid indica silenciamiento: " + (silenced?.let { if (it) "sí" else "no" } ?: "sin información") +
+            "\nEntrada de audio del visual habilitada: " + (if (AudioTap.live && AudioTap.enabled) "activa" else "inactiva")
+        val title = when {
+            silenced == true -> "CAPTURA SILENCIADA POR ANDROID"
+            r.recordingState != AudioRecord.RECORDSTATE_RECORDING -> "LECTOR DE AUDIO DETENIDO"
+            s.lastNonzeroMs > 0 && now - s.lastNonzeroMs <= 3000L -> "VISUALIZANDO OTRA APP"
+            now - captureSinceMs < 3000L -> "ESPERANDO AUDIO"
+            s.lastReadMs == 0L || now - s.lastReadMs > 3000L -> "CAPTURA SIN MUESTRAS"
+            else -> "SIN SENAL DE AUDIO"
+        }
+        val explanation = when (title) {
+            "CAPTURA SILENCIADA POR ANDROID" -> "El sistema indica que está silenciando el lector."
+            "CAPTURA SIN MUESTRAS" -> "El lector no entrega muestras recientes."
+            "SIN SENAL DE AUDIO" -> "Android entrega muestras, pero todas son cero desde hace al menos 3 segundos. Puede ser una pausa, silencio real o una fuente que no permite capturar su audio."
+            "LECTOR DE AUDIO DETENIDO" -> "El lector no está grabando. Intenta conectar otra vez."
+            "VISUALIZANDO OTRA APP" -> "Se ha recibido señal de audio en los últimos 3 segundos."
+            else -> "Esperando las primeras muestras."
+        }
+        publish(title, "$explanation\n\n$detail")
+    }
+
+    private fun publish(title: String, detail: String) {
+        val previous = status
+        status = CaptureStatus(title, detail)
+        if (previous.title != title) Log.i("KosmoCapture", "$title: $detail")
     }
 
     private fun registerScreenReceiver() {
@@ -154,8 +265,11 @@ class CaptureService : Service() {
     }
 
     private fun captureError(message: String) {
-        Log.e("KosmoCapture", message)
-        Handler(Looper.getMainLooper()).post {
+        handler.post {
+            if (ending) return@post
+            ending = true
+            Log.e("KosmoCapture", message)
+            publish("ERROR DE CAPTURA", message)
             Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
             stopSelf()
         }
@@ -170,9 +284,9 @@ class CaptureService : Service() {
         val stop = PendingIntent.getService(this, 2, Intent(this, CaptureService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
         return b.setSmallIcon(R.drawable.ic_stat_kosmofonic)
-            .setContentTitle(if (paused) "Visualizar otra app: en pausa" else "MilkDrop está visualizando otra app")
-            .setContentText(if (paused) "Vuelve a Kosmofonic y MilkDrop retoma el audio; mientras, no gasta batería"
-                else "Spotify, YouTube u otra app que esté sonando")
+            .setContentTitle(if (paused) "Visualizar otra app: en pausa" else "Captura de audio de otras apps")
+            .setContentText(if (paused) "La captura está pausada con la pantalla apagada"
+                else "Abre Kosmofonic para ver si recibe señal de audio")
             .setContentIntent(open)
             .addAction(@Suppress("DEPRECATION") Notification.Action.Builder(0, "Detener", stop).build())
             .setOngoing(true)
@@ -184,13 +298,19 @@ class CaptureService : Service() {
     }
 
     override fun onDestroy() {
+        if (!ending) publish("CAPTURA DETENIDA", "La sesión de captura se ha cerrado.")
+        ending = true
+        handler.removeCallbacks(monitor)
         instance = null
         if (screenReceiverRegistered) {
             runCatching { unregisterReceiver(screenReceiver) }
             screenReceiverRegistered = false
         }
-        running = false
-        synchronized(lock) { lock.notifyAll() }
+        synchronized(lock) {
+            running = false
+            captureEpoch++
+            lock.notifyAll()
+        }
         active = false
         runCatching { record?.stop() }
         runCatching { record?.release() }
@@ -201,7 +321,11 @@ class CaptureService : Service() {
         super.onDestroy()
     }
 
+    data class CaptureStatus(val title: String, val detail: String)
+
     companion object {
+        @Volatile var status = CaptureStatus("CAPTURA INACTIVA", "Todavía no se ha abierto una sesión de captura.")
+            private set
         const val EXTRA_CODE = "code"
         const val EXTRA_DATA = "data"
         const val ACTION_STOP = "stop"
