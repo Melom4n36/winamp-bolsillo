@@ -39,7 +39,6 @@ object AudioTap {
     fun drain(out: ShortArray): Int = core.drain(out)
 
     /** Analizador de la ventana (barras del skin): últimas out.size muestras mono, sin consumir ni depender de drain. */
-    fun sampleMono(out: FloatArray): Boolean = core.sampleMono(out)
 
     // ---------- Modo "otra app": audio capturado en vivo, con reloj de tiempo real ----------
     // Fallback oficial de Visualizer(0): solo se ofrece al analizador de barras del skin.
