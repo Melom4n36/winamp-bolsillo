@@ -6,7 +6,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
@@ -37,6 +39,15 @@ class CaptureService : Service() {
     // el celular por nosotros (antes la captura seguía con la pantalla apagada).
     private val lock = Object()
     @Volatile private var paused = false
+    private var screenReceiverRegistered = false
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> setPaused(true)
+                Intent.ACTION_SCREEN_ON -> setPaused(false)
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -89,6 +100,7 @@ class CaptureService : Service() {
             return START_NOT_STICKY
         }
         instance = this
+        registerScreenReceiver()
         Thread({
             val buf = ShortArray(1024)
             while (running) {
@@ -125,6 +137,22 @@ class CaptureService : Service() {
         getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification())
     }
 
+    private fun registerScreenReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(screenReceiver, filter)
+        }
+        screenReceiverRegistered = true
+        if (getSystemService(android.os.PowerManager::class.java)?.isInteractive == false) setPaused(true)
+    }
+
     private fun captureError(message: String) {
         Log.e("KosmoCapture", message)
         Handler(Looper.getMainLooper()).post {
@@ -157,6 +185,10 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         instance = null
+        if (screenReceiverRegistered) {
+            runCatching { unregisterReceiver(screenReceiver) }
+            screenReceiverRegistered = false
+        }
         running = false
         synchronized(lock) { lock.notifyAll() }
         active = false
