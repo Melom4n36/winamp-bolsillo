@@ -15,6 +15,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
+import android.media.audiofx.Visualizer
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -52,6 +53,11 @@ class CaptureService : Service() {
     )
     @Volatile private var signal = Signal()
     private var captureSinceMs = 0L
+    private var outputVisualizer: Visualizer? = null
+    private var outputVisualizerAttempted = false
+    @Volatile private var outputVisualizerState = "pendiente"
+    @Volatile private var outputVisualizerPeak = 0
+    @Volatile private var outputVisualizerLastSignalMs = 0L
 
     private val monitor = object : Runnable {
         override fun run() {
@@ -202,6 +208,12 @@ class CaptureService : Service() {
                 }
             }
         }
+        if (p) {
+            stopOutputMixVisualizer("en pausa", retry = true)
+        } else {
+            outputVisualizerAttempted = false
+            outputVisualizerState = "pendiente"
+        }
         refreshCaptureStatus()
         getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification())
     }
@@ -217,16 +229,27 @@ class CaptureService : Service() {
         val silenced = if (Build.VERSION.SDK_INT >= 29) {
             runCatching { r.activeRecordingConfiguration?.isClientSilenced }.getOrNull()
         } else null
+        val pcmRecent = s.lastNonzeroMs > 0 && now - s.lastNonzeroMs <= 3000L
+        val noPcmLongEnough = if (s.lastNonzeroMs > 0) now - s.lastNonzeroMs >= 3000L
+            else now - captureSinceMs >= 3000L
+        if (pcmRecent && outputVisualizer != null) {
+            stopOutputMixVisualizer("inactivo: PCM directo volvió", retry = true)
+        } else if (noPcmLongEnough && !outputVisualizerAttempted) {
+            startOutputMixVisualizer()
+        }
+        val mixRecent = outputVisualizerLastSignalMs > 0 && now - outputVisualizerLastSignalMs <= 3000L
         val detail = "Grabador: " +
             (if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) "activo" else "detenido") +
             "\nCuadros estéreo leídos: ${s.frames}" +
             "\nPico PCM del último bloque: ${s.peak}/32768" +
             "\nAndroid indica silenciamiento: " + (silenced?.let { if (it) "sí" else "no" } ?: "sin información") +
+            "\nVisualizer(0) de salida: " + outputVisualizerState + " (pico " + outputVisualizerPeak + "/128)" +
             "\nEntrada de audio del visual habilitada: " + (if (AudioTap.live && AudioTap.enabled) "activa" else "inactiva")
         val title = when {
             silenced == true -> "CAPTURA SILENCIADA POR ANDROID"
             r.recordingState != AudioRecord.RECORDSTATE_RECORDING -> "LECTOR DE AUDIO DETENIDO"
-            s.lastNonzeroMs > 0 && now - s.lastNonzeroMs <= 3000L -> "VISUALIZANDO OTRA APP"
+            pcmRecent -> "VISUALIZANDO OTRA APP"
+            mixRecent -> "ESPECTRO GLOBAL ACTIVO"
             now - captureSinceMs < 3000L -> "ESPERANDO AUDIO"
             s.lastReadMs == 0L || now - s.lastReadMs > 3000L -> "CAPTURA SIN MUESTRAS"
             else -> "SIN SENAL DE AUDIO"
@@ -234,12 +257,75 @@ class CaptureService : Service() {
         val explanation = when (title) {
             "CAPTURA SILENCIADA POR ANDROID" -> "El sistema indica que está silenciando el lector."
             "CAPTURA SIN MUESTRAS" -> "El lector no entrega muestras recientes."
-            "SIN SENAL DE AUDIO" -> "Android entrega muestras, pero todas son cero desde hace al menos 3 segundos. Puede ser una pausa, silencio real o una fuente que no permite capturar su audio."
+            "SIN SENAL DE AUDIO" -> "Android entrega muestras PCM en cero. Visualizer(0): " + outputVisualizerState + "."
+            "ESPECTRO GLOBAL ACTIVO" -> "AudioPlaybackCapture sigue recibiendo PCM en cero. Visualizer(0) detecta la mezcla de salida del dispositivo y solo mueve las barras del skin; MilkDrop no recibe audio. Puede incluir sonidos de otras apps."
             "LECTOR DE AUDIO DETENIDO" -> "El lector no está grabando. Intenta conectar otra vez."
-            "VISUALIZANDO OTRA APP" -> "Se ha recibido señal de audio en los últimos 3 segundos."
+            "VISUALIZANDO OTRA APP" -> "AudioPlaybackCapture recibió muestras PCM en los últimos 3 segundos."
             else -> "Esperando las primeras muestras."
         }
         publish(title, "$explanation\n\n$detail")
+    }
+
+    /** Usa el Visualizer documentado para el analizador del skin, no como grabador ni fuente de MilkDrop. */
+    private fun startOutputMixVisualizer() {
+        if (outputVisualizerAttempted || !running || paused) return
+        outputVisualizerAttempted = true
+        var v: Visualizer? = null
+        try {
+            v = Visualizer(0)
+            val range = v.captureSizeRange
+            val captureSize = range.lastOrNull() ?: 0
+            if (captureSize <= 0 || v.setCaptureSize(captureSize) != Visualizer.SUCCESS) {
+                outputVisualizerState = "no disponible (tamaño)"
+                runCatching { v.release() }
+                return
+            }
+            val captureRate = Visualizer.getMaxCaptureRate().coerceAtMost(20_000).coerceAtLeast(1)
+            val listenerResult = v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                override fun onWaveFormDataCapture(visualizer: Visualizer, waveform: ByteArray, samplingRate: Int) {
+                    if (!running || paused || !AudioTap.live) return
+                    var peak = 0
+                    for (sample in waveform) {
+                        peak = maxOf(peak, kotlin.math.abs((sample.toInt() and 0xff) - 128))
+                    }
+                    outputVisualizerPeak = peak
+                    if (peak > 1) {
+                        outputVisualizerLastSignalMs = SystemClock.elapsedRealtime()
+                        outputVisualizerState = "activo; mezcla con señal"
+                    } else {
+                        outputVisualizerState = "activo; sin señal"
+                    }
+                    AudioTap.setLiveMixWaveform(waveform)
+                }
+
+                override fun onFftDataCapture(visualizer: Visualizer, fft: ByteArray, samplingRate: Int) = Unit
+            }, captureRate, true, false)
+            if (listenerResult != Visualizer.SUCCESS || v.setEnabled(true) != Visualizer.SUCCESS) {
+                outputVisualizerState = "no disponible (código " + listenerResult + ")"
+                runCatching { v.release() }
+                return
+            }
+            outputVisualizer = v
+            outputVisualizerState = "activo; esperando señal"
+        } catch (e: Exception) {
+            outputVisualizerState = "no disponible (" + (e.message ?: e.javaClass.simpleName) + ")"
+            runCatching { v?.release() }
+            outputVisualizer = null
+        }
+    }
+
+    private fun stopOutputMixVisualizer(state: String, retry: Boolean) {
+        val v = outputVisualizer
+        outputVisualizer = null
+        if (v != null) {
+            runCatching { v.setEnabled(false) }
+            runCatching { v.release() }
+        }
+        AudioTap.setLiveMixWaveform(null)
+        outputVisualizerPeak = 0
+        outputVisualizerLastSignalMs = 0L
+        outputVisualizerState = state
+        if (retry) outputVisualizerAttempted = false
     }
 
     private fun publish(title: String, detail: String) {
@@ -302,6 +388,7 @@ class CaptureService : Service() {
         ending = true
         handler.removeCallbacks(monitor)
         instance = null
+        stopOutputMixVisualizer("detenido", retry = false)
         if (screenReceiverRegistered) {
             runCatching { unregisterReceiver(screenReceiver) }
             screenReceiverRegistered = false

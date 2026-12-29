@@ -42,10 +42,27 @@ object AudioTap {
     fun sampleMono(out: FloatArray): Boolean = core.sampleMono(out)
 
     // ---------- Modo "otra app": audio capturado en vivo, con reloj de tiempo real ----------
+    // Fallback oficial de Visualizer(0): solo se ofrece al analizador de barras del skin.
+    // Nunca se entrega a drain()/MilkDrop ni se persiste.
+    @Volatile private var liveMixWaveform: FloatArray? = null
+
+    fun setLiveMixWaveform(samples: ByteArray?) {
+        if (samples == null) {
+            liveMixWaveform = null
+            return
+        }
+        val converted = FloatArray(samples.size)
+        for (i in samples.indices) {
+            converted[i] = ((samples[i].toInt() and 0xff) - 128) / 128f
+        }
+        liveMixWaveform = converted
+    }
+
     @Volatile var live = false
         private set
 
     fun startLive(rate: Int, ch: Int) {
+        liveMixWaveform = null
         configure(rate, ch)
         live = true
         core.setPlaying(true)
@@ -53,7 +70,21 @@ object AudioTap {
 
     fun stopLive() {
         live = false
+        liveMixWaveform = null
         reset()
+    }
+
+    /** sampleMono es exclusivo de las barras del skin; MilkDrop sigue leyendo PCM únicamente desde drain(). */
+    fun sampleMono(out: FloatArray): Boolean {
+        val mix = if (live && enabled) liveMixWaveform else null
+        if (mix != null && out.isNotEmpty()) {
+            val count = minOf(out.size, mix.size)
+            val from = mix.size - count
+            mix.copyInto(out, 0, from, from + count)
+            if (count < out.size) out.fill(0f, count, out.size)
+            return count > 0
+        }
+        return core.sampleMono(out)
     }
 
     fun pushLive(buf: ShortArray, frames: Int) {

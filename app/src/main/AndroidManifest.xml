@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- Solo para "Visualizar otra app" (Spotify, YouTube…): copiar su audio para MilkDrop, nunca se graba -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Visualizer(0): barras de espectro del audio de salida cuando AudioPlaybackCapture no recibe PCM -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <application
