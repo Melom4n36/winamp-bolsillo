@@ -499,9 +499,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        CaptureService.instance?.setPaused(true)
+        // Spotify puede quedar en primer plano mientras Kosmofonic captura su audio.
+        // Solo pausamos la grabación cuando la pantalla deja de estar interactiva.
+        val screenInteractive = getSystemService(android.os.PowerManager::class.java)?.isInteractive == true
+        CaptureService.instance?.setPaused(!screenInteractive)
         viz.active = false
-        AudioTap.enabled = false
+        AudioTap.enabled = CaptureService.active
         ui.removeCallbacks(ticker)
         saveQueue(force = true)
         Diagnostics.onActivityStop(this)
