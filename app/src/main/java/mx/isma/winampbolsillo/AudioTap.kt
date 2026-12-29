@@ -38,8 +38,6 @@ object AudioTap {
     /** MilkDrop: muestras que ya sonaron desde la última llamada (consume). */
     fun drain(out: ShortArray): Int = core.drain(out)
 
-    /** Analizador de la ventana (barras del skin): últimas out.size muestras mono, sin consumir ni depender de drain. */
-
     // ---------- Modo "otra app": audio capturado en vivo, con reloj de tiempo real ----------
     // Fallback oficial de Visualizer(0): solo se ofrece al analizador de barras del skin.
     // Nunca se entrega a drain()/MilkDrop ni se persiste.
@@ -73,7 +71,7 @@ object AudioTap {
         reset()
     }
 
-    /** sampleMono es exclusivo de las barras del skin; MilkDrop sigue leyendo PCM únicamente desde drain(). */
+    /** Analizador de la ventana; en modo externo usa el waveform global solo para las barras del skin. */
     fun sampleMono(out: FloatArray): Boolean {
         val mix = if (live && enabled) liveMixWaveform else null
         if (mix != null && out.isNotEmpty()) {
