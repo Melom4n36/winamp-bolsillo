@@ -234,7 +234,7 @@ class CaptureService : Service() {
             else now - captureSinceMs >= 3000L
         if (pcmRecent && outputVisualizer != null) {
             stopOutputMixVisualizer("inactivo: PCM directo volvió", retry = true)
-        } else if (noPcmLongEnough && !outputVisualizerAttempted) {
+        } else if (noPcmLongEnough && silenced != true && !outputVisualizerAttempted) {
             startOutputMixVisualizer()
         }
         val mixRecent = outputVisualizerLastSignalMs > 0 && now - outputVisualizerLastSignalMs <= 3000L
