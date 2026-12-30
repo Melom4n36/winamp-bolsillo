@@ -70,17 +70,13 @@ class CaptureService : Service() {
     private var outputMixDeliveryCount = 0L
     private var outputMixDeliveryHz = 0
 
-    // Prueba optativa durante una sesión sin PCM. Nunca se activa automáticamente ni se guarda.
-    // Visualizer(0) es la mezcla del sistema: no permite identificar qué app produjo cada ventana.
-    private enum class SpotifyTrial { OFF, NORMALIZED, AS_PLAYED }
-    private var spotifyTrial = SpotifyTrial.OFF
-    private var spotifyMeasurementEnabled = false
-    private val spotifyMeasurement = Visualizer.MeasurementPeakRms()
-    private var spotifyLastMeasureMs = 0L
-    private var spotifyMeasureStatus = "sin medición"
-    private var spotifyMinRms: Int? = null
-    private var spotifyMaxRms: Int? = null
-    private var spotifyWindowRms10 = 0
+    // Modo normalizado aprobado en el POCO con EXP70. Solo para la ruta sin PCM.
+    // Visualizer(0) es la mezcla del sistema; no identifica la app que produjo cada ventana.
+    private var outputMeasurementEnabled = false
+    private val outputMeasurement = Visualizer.MeasurementPeakRms()
+    private var outputLastMeasureMs = 0L
+    private var outputMeasureStatus = "sin medición"
+    private var outputWindowRms10 = 0
     @Volatile private var outputSamplingRateMilliHz = 0
     @Volatile private var outputMaxCallbackMilliHz = 0
 
@@ -286,7 +282,7 @@ class CaptureService : Service() {
             "\nMétodo de mezcla: " + outputMixMode +
             "\nVentana: " + outputMixSize + " muestras; lecturas/s: " + outputMixHz +
             "\nVentanas con señal/s: " + outputMixSignalHz +
-            spotifyTrialDetail() +
+            outputMixDetail() +
             "\nBloques de mezcla entregados a MilkDrop: " + delivered + " (" + outputMixDeliveryHz + "/s)" +
             "\nEntrada de audio del visual habilitada: " + (if (AudioTap.live && AudioTap.enabled) "activa" else "inactiva")
         val title = when {
@@ -325,8 +321,18 @@ class CaptureService : Service() {
                 runCatching { viz.release() }
                 return
             }
-            // Método comprobado en el POCO con EXP 67 y 68.
-            // La consulta getWaveForm() de EXP 69 devolvió ventanas en cero durante la prueba.
+            // Aplicar el modo aprobado al crear CADA instancia (incluida la reanudación).
+            val scaling = viz.setScalingMode(Visualizer.SCALING_MODE_NORMALIZED)
+            if (scaling != Visualizer.SUCCESS) {
+                outputVisualizerState = "no disponible (normalización " + scaling + ")"
+                runCatching { viz.release() }
+                return
+            }
+            // Medición optativa: si el fabricante no la admite, la visualización continúa.
+            val measurementEnabled = runCatching {
+                viz.setMeasurementMode(Visualizer.MEASUREMENT_MODE_PEAK_RMS) == Visualizer.SUCCESS
+            }.getOrDefault(false)
+            // Callback comprobado en EXP70; conservar ventana y cadencia aprobadas.
             val maxCallbackRate = Visualizer.getMaxCaptureRate()
             val callbackRate = maxCallbackRate.coerceAtMost(20_000).coerceAtLeast(1)
             val result = viz.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
@@ -349,7 +355,11 @@ class CaptureService : Service() {
             }
             synchronized(outputMixLock) {
                 outputVisualizer = viz
-                outputMixMode = "callback (" + callbackRate / 1000f + " Hz objetivo)"
+                outputMixMode = "normalizada; callback (" + callbackRate / 1000f + " Hz objetivo)"
+                outputMeasurementEnabled = measurementEnabled
+                outputLastMeasureMs = 0L
+                outputMeasureStatus = if (measurementEnabled) "esperando medición" else "medición no disponible"
+                outputWindowRms10 = 0
                 outputMixSize = captureSize
                 outputMaxCallbackMilliHz = maxCallbackRate
                 outputSamplingRateMilliHz = 0
@@ -380,26 +390,23 @@ class CaptureService : Service() {
             }
             var peak = 0
             var squares = 0L
-            val compare = spotifyTrial != SpotifyTrial.OFF
             for (sample in waveform) {
                 val centered = (sample.toInt() and 0xff) - 128
                 peak = maxOf(peak, kotlin.math.abs(centered))
-                if (compare) squares += centered.toLong() * centered
+                squares += centered.toLong() * centered
             }
             outputSamplingRateMilliHz = samplingRate
-            if (compare && waveform.isNotEmpty()) {
-                spotifyWindowRms10 = (kotlin.math.sqrt(squares.toDouble() / waveform.size) * 10).toInt()
+            if (waveform.isNotEmpty()) {
+                outputWindowRms10 = (kotlin.math.sqrt(squares.toDouble() / waveform.size) * 10).toInt()
                 // Lectura de medición como diagnóstico, no como PCM ni como audio para reproducir.
-                if (spotifyMeasurementEnabled && now - spotifyLastMeasureMs >= 250L) {
-                    spotifyLastMeasureMs = now
-                    val result = runCatching { visualizer.getMeasurementPeakRms(spotifyMeasurement) }.getOrNull()
+                if (outputMeasurementEnabled && now - outputLastMeasureMs >= 250L) {
+                    outputLastMeasureMs = now
+                    val result = runCatching { visualizer.getMeasurementPeakRms(outputMeasurement) }.getOrNull()
                     if (result == Visualizer.SUCCESS) {
-                        val rms = spotifyMeasurement.mRms
-                        spotifyMinRms = minOf(spotifyMinRms ?: rms, rms)
-                        spotifyMaxRms = maxOf(spotifyMaxRms ?: rms, rms)
-                        spotifyMeasureStatus = "RMS " + rms + " mB; pico " + spotifyMeasurement.mPeak + " mB"
+                        val rms = outputMeasurement.mRms
+                        outputMeasureStatus = "RMS " + rms + " mB; pico " + outputMeasurement.mPeak + " mB"
                     } else {
-                        spotifyMeasureStatus = "medición no disponible (" + (result?.toString() ?: "error") + ")"
+                        outputMeasureStatus = "medición no disponible (" + (result?.toString() ?: "error") + ")"
                     }
                 }
             }
@@ -425,66 +432,12 @@ class CaptureService : Service() {
         }
     }
 
-    /** Solo para el panel de diagnóstico; no cambia el capturador PCM ni el audio que se oye. */
-    fun canCompareSpotify(): Boolean = synchronized(outputMixLock) {
-        running && !paused && !ending && outputVisualizer != null &&
-            (signal.lastNonzeroMs == 0L || SystemClock.elapsedRealtime() - signal.lastNonzeroMs > 3000L)
-    }
-
-    /** 0: salir; 1: referencia normalizada; 2: dinámica de salida. Requiere selección expresa. */
-    fun selectSpotifyTrial(option: Int): String {
-        val target = when (option) {
-            0 -> SpotifyTrial.OFF
-            1 -> SpotifyTrial.NORMALIZED
-            2 -> SpotifyTrial.AS_PLAYED
-            else -> return "Modo no válido"
-        }
-        val message = synchronized(outputMixLock) {
-            val viz = outputVisualizer
-            if (viz == null || !canCompareSpotify()) return "La captura PCM está disponible o no hay espectro global activo."
-            val scaling = if (target == SpotifyTrial.AS_PLAYED) Visualizer.SCALING_MODE_AS_PLAYED
-                else Visualizer.SCALING_MODE_NORMALIZED
-            val result = runCatching { viz.setScalingMode(scaling) }.getOrNull()
-            if (result != Visualizer.SUCCESS) return "Android no aceptó el cambio de escala (" + (result?.toString() ?: "error") + ")."
-            spotifyTrial = target
-            spotifyMeasurementEnabled = runCatching {
-                viz.setMeasurementMode(if (target == SpotifyTrial.OFF) Visualizer.MEASUREMENT_MODE_NONE
-                    else Visualizer.MEASUREMENT_MODE_PEAK_RMS) == Visualizer.SUCCESS
-            }.getOrDefault(false) && target != SpotifyTrial.OFF
-            spotifyLastMeasureMs = 0L
-            spotifyMeasureStatus = if (spotifyMeasurementEnabled) "esperando medición" else "medición no disponible"
-            spotifyMinRms = null
-            spotifyMaxRms = null
-            spotifyWindowRms10 = 0
-            outputMixRateSinceMs = 0L
-            outputMixRateCount = 0
-            outputMixSignalCount = 0
-            outputMixHz = 0
-            outputMixSignalHz = 0
-            outputMixDeliverySinceMs = 0L
-            outputMixDeliveryCount = AudioTap.liveMixVisualBlocks
-            outputMixDeliveryHz = 0
-            AudioTap.setLiveMixWaveform(null)
-            when (target) {
-                SpotifyTrial.OFF -> "Prueba Spotify terminada"
-                SpotifyTrial.NORMALIZED -> "Spotify A · referencia normalizada"
-                SpotifyTrial.AS_PLAYED -> "Spotify B · dinámica de salida"
-            }
-        }
-        refreshCaptureStatus()
-        return message
-    }
-
-    private fun spotifyTrialDetail(): String = synchronized(outputMixLock) {
-        if (spotifyTrial == SpotifyTrial.OFF) return@synchronized ""
-        val mode = if (spotifyTrial == SpotifyTrial.NORMALIZED) "A · normalizada" else "B · dinámica de salida"
-        "\nPrueba Spotify (mezcla global): " + mode +
-            "\nFrecuencia de señal: " + outputSamplingRateMilliHz / 1000f + " Hz; máximo callback anunciado: " +
-            outputMaxCallbackMilliHz / 1000f + " Hz" +
-            "\nRMS de ventana: " + spotifyWindowRms10 / 10f + "/128" +
-            "\nMedición de Android: " + spotifyMeasureStatus +
-            "\nRango RMS desde cambio A/B: " + (spotifyMinRms?.toString() ?: "—") +
-            " a " + (spotifyMaxRms?.toString() ?: "—") + " mB"
+    private fun outputMixDetail(): String = synchronized(outputMixLock) {
+        if (outputVisualizer == null) return@synchronized ""
+        "\nMuestreo de la mezcla: " + outputSamplingRateMilliHz / 1000f +
+            " Hz; máximo callback anunciado: " + outputMaxCallbackMilliHz / 1000f + " Hz" +
+            "\nRMS de ventana: " + outputWindowRms10 / 10f + "/128" +
+            "\nMedición de Android: " + outputMeasureStatus
     }
 
     private fun stopOutputMixVisualizer(state: String, retry: Boolean) {
@@ -499,13 +452,10 @@ class CaptureService : Service() {
             outputMixSize = 0
             outputSamplingRateMilliHz = 0
             outputMaxCallbackMilliHz = 0
-            spotifyTrial = SpotifyTrial.OFF
-            spotifyMeasurementEnabled = false
-            spotifyLastMeasureMs = 0L
-            spotifyMeasureStatus = "sin medición"
-            spotifyMinRms = null
-            spotifyMaxRms = null
-            spotifyWindowRms10 = 0
+            outputMeasurementEnabled = false
+            outputLastMeasureMs = 0L
+            outputMeasureStatus = "sin medición"
+            outputWindowRms10 = 0
             outputMixHz = 0
             outputMixSignalHz = 0
             outputMixRateSinceMs = 0L

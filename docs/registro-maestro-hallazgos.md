@@ -176,3 +176,16 @@ Prioridad actualizada con tu contexto (instalación única, sin distribución): 
 | GPT-41 | Métricas no consolidadas | CAL-03 |
 | GPT-42 | Documentación desactualizada | CAL-04 |
 | GPT-43 | Retención limitada de versiones | CAL-05 |
+
+
+## 5. Seguimiento experimental · «Otra app» y Spotify · 30 dic 2026
+
+Este seguimiento no reclasifica los 71 hallazgos de la auditoría de compilación 54.
+
+- **EXP70 compilada por Isma:** APK `Kosmofonic-local-70-experimental.apk`, SHA-256 `1836d3c32f7230a6c49346be371f0b0afeff64610b9c4431fdcd6d9047deae7d`. Informe aportado por el propietario: 341 pruebas JVM en 30 clases sin fallos; lint sin errores nuevos y con una advertencia nueva no detallada; alineación ELF y ZIP de 16 KB correcta; Robolectric no ejecutado. Firma de depuración pública.
+- **Prueba real reportada por Isma en POCO X7 Pro con Spotify nativo:** aprueba A · Normalizada y se declara satisfecho con la reacción. Las capturas muestran PCM de AudioPlaybackCapture en cero y señal de Visualizer(0), con unas 18–19 ventanas con señal/s. En varias capturas de B · Dinámica de salida la amplitud cae a 1/128. Las capturas son momentos diferentes y muestran distintos presets: no son una medición controlada de latencia ni de FPS.
+- **Decisión:** conservar callbacks, ventana máxima y objetivo de hasta 20 Hz ya aprobados; fijar explícitamente SCALING_MODE_NORMALIZED en cada nueva instancia de Visualizer(0). Retirar selector A/B y conservar el diagnóstico de señal y RMS. La medición de Android es optativa y no condiciona la visualización.
+- **Consolidación preparada para EXP71:** solo CaptureService.kt, el diálogo de diagnóstico en MainActivity.kt y este registro. Sin cambios en AudioTap, TapCore, BeatBoost, reproducción local, configuración/lectura PCM, skins o presets. Se conserva la prioridad del PCM y el retorno a él cuando reaparece.
+- **Límite:** Visualizer(0) representa la mezcla global; puede incluir otros sonidos. No identifica Spotify ni demuestra compatibilidad universal.
+- **Ciclo de vida revisado en código:** al apagar pantalla se detiene/libera Visualizer y se descarta la ventana; al reanudar se permite crear otra instancia si sigue sin PCM, tras el umbral existente de unos 3 s y el siguiente sondeo. Cada instancia aplica normalización. Si Android revoca MediaProjection, se cierra la captura y se requiere autorización nueva; no se reutiliza el token.
+- **Pendiente en EXP71:** compilación, JVM/lint y prueba física de Spotify al conectar, bloquear/desbloquear y detener/conectar de nuevo; confirmar además YouTube por PCM y música local. La prueba satisfactoria de EXP70 no verifica automáticamente EXP71. No se ha instalado ni probado esta consolidación en el dispositivo desde este entorno.
