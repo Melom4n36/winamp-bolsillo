@@ -271,6 +271,43 @@ class BackupCoreTest {
         assertEquals(Veredicto.PERDIDA, TrackMatcher.evaluar(esperada, emptyList()).veredicto)
     }
 
+    // ---------------- Protección del ecualizador (eqProtect)
+    private val eqLocal = mapOf<String, Pref>("eqOn" to Pref.B(true), "eqPre" to Pref.F(7f), "balance" to Pref.F(0.3f), "eq0" to Pref.F(8f))
+
+    private fun restaurarAjustes(crudo: Map<String, Map<String, Any?>>, local: Map<String, Pref>): Pair<SettingsCodec.Parsed, Map<String, Pref>> {
+        val f = zip(mapOf("playlists/n.json" to listaV1("n")), manifiesto = false, ajustesTxt = ajustesV1Crudo(crudo))
+        val prefs = FakePrefs(local.toMutableMap())
+        restaurar(tmp(), prefs, f)
+        return SettingsCodec.parse(ajustesTxtDe(f)) to prefs.datos
+    }
+
+    @Test fun la_proteccion_activada_o_desactivada_sobrevive_al_respaldo() {
+        for (valor in listOf(true, false)) {
+            val origen = eqLocal + ("eqProtect" to Pref.B(valor))
+            val f = zip(mapOf("playlists/n.json" to listaV1("n")), prefs = origen)
+            val destino = FakePrefs(mutableMapOf("eqProtect" to Pref.B(!valor)))
+            restaurar(tmp(), destino, f)
+            assertEquals(origen, destino.datos)
+        }
+    }
+
+    @Test fun un_respaldo_sin_la_clave_conserva_la_eleccion_local_y_el_ecualizador() {
+        val (_, datos) = restaurarAjustes(mapOf("quality" to s("AHORRO")), eqLocal + ("eqProtect" to Pref.B(false)))
+        assertEquals(eqLocal + ("eqProtect" to Pref.B(false)) + ("quality" to Pref.S("AHORRO")), datos)
+        val (_, nueva) = restaurarAjustes(mapOf("quality" to s("AHORRO")), eqLocal)
+        assertTrue("sin elección previa no se inventa: la app la toma como activada", "eqProtect" !in nueva)
+    }
+
+    @Test fun la_clave_con_tipo_incorrecto_se_rechaza_antes_de_aplicar() {
+        val local = eqLocal + ("eqProtect" to Pref.B(false))
+        for (mala in listOf(s("true"), mapOf("t" to "i", "v" to 1), mapOf("t" to "b", "v" to "true"))) {
+            val (p, datos) = restaurarAjustes(mapOf("eqProtect" to mala), local)
+            assertTrue("eqProtect" !in p.valores)
+            assertTrue(p.rechazadas.toString(), p.rechazadas.single().startsWith("eqProtect:"))
+            assertEquals(local, datos)
+        }
+    }
+
     // ---------------- Restauración con diario
     /** [fallar] = la PRIMERA escritura de ajustes falla (la reversión posterior sí puede escribir); [fallarSiempre] = todas fallan. */
     private class FakePrefs(var datos: MutableMap<String, Pref>, var fallar: Boolean = false, var fallarSiempre: Boolean = false) : PrefsPort {
@@ -771,7 +808,7 @@ class BackupCoreTest {
     private fun b(v: Boolean) = mapOf("t" to "b", "v" to v)
     private fun s(v: String) = mapOf("t" to "s", "v" to v)
 
-    /** 15 claves conocidas + [otras] genéricas + las [locales] indicadas = total de claves del respaldo. */
+    /** Las claves conocidas + [otras] genéricas + las [locales] indicadas = total de claves del respaldo. */
     private fun clavesV1(locales: List<String>, total: Int): Map<String, Map<String, Any?>> {
         val m = LinkedHashMap<String, Map<String, Any?>>()
         for ((k, t) in SettingsCodec.TIPOS) m[k] = when (t) { "b" -> b(true); "f" -> mapOf("t" to "f", "v" to 8.0); "s" -> s("x"); else -> mapOf("t" to "set", "v" to listOf("a")) }
