@@ -97,7 +97,7 @@ object ReplayGain {
         val peak = if (useAlbum) tags.albumPeak ?: tags.trackPeak else tags.trackPeak ?: tags.albumPeak
         var g = 10f.pow(db.coerceIn(-24f, 12f) / 20f)
         // Si la etiqueta dice que el punto más alto llega a [peak], no subir más allá de 1.0
-        if (peak != null && peak > 0.01f) g = minOf(g, 1f / peak)
+        if (peak != null && peak > 0.01f && peak.isFinite()) g = minOf(g, 1f / peak)
         appliedDb = (20f * kotlin.math.log10(g))
         appliedFrom = if (useAlbum) "etiqueta de álbum" else "etiqueta de canción"
         return g

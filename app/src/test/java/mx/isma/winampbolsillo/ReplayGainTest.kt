@@ -52,4 +52,9 @@ class ReplayGainTest {
         ReplayGain.changeMode(ReplayGain.Mode.OFF)
         assertEquals(1f, ReplayGain.linear(t), 0f)
     }
+
+    @Test fun unPicoDisparatadoNoDejaLaCancionEnSilencio() {
+        val t = ReplayGain.parsePairs(listOf("REPLAYGAIN_TRACK_GAIN" to "-6 dB", "REPLAYGAIN_TRACK_PEAK" to "9".repeat(60)))
+        assertEquals(-6f, db(ReplayGain.linear(t)), 0.01f)
+    }
 }

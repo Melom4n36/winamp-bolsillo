@@ -8,10 +8,6 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.sin
 
 /** Ajustes del ecualizador de 10 bandas de Winamp, del preamp y del balance (compartidos con el servicio). */
 object EqSettings {
@@ -23,6 +19,9 @@ object EqSettings {
     val gainsDb = FloatArray(10)
     /** -1 = solo izquierda, 0 = centro, 1 = solo derecha */
     @Volatile var balance = 0f
+    /** Protección contra recorte. La cambia Ajustes; no mueve ningún deslizante. */
+    @Volatile var protect = true
+    const val KEY_PROTECT = "eqProtect"
     @Volatile var version = 0
         private set
 
@@ -33,7 +32,14 @@ object EqSettings {
         enabled = p.getBoolean("eqOn", false)
         preampDb = p.getFloat("eqPre", 0f)
         balance = p.getFloat("balance", 0f)
+        protect = p.getBoolean(KEY_PROTECT, true)
         for (i in 0 until 10) gainsDb[i] = p.getFloat("eq$i", 0f)
+        changed()
+    }
+
+    fun setProtection(context: Context, on: Boolean) {
+        protect = on
+        context.getSharedPreferences("winamp", Context.MODE_PRIVATE).edit().putBoolean(KEY_PROTECT, on).apply()
         changed()
     }
 
@@ -67,41 +73,56 @@ object EqSettings {
 }
 
 /**
- * Ecualizador de 10 bandas (filtros "peaking" de segundo orden), preamp y balance,
- * aplicado dentro de la cadena de audio de ExoPlayer. Si está apagado y el balance está
- * centrado, solo copia el audio (gasto casi nulo).
+ * Lo que está haciendo la protección, para mostrarlo en Ajustes. Se mide dentro del ecualizador (tras preamp,
+ * ReplayGain, bandas y balance); no incluye el volumen de la app ni del teléfono, ni la captura de otra app.
+ */
+object ProtectionStatus {
+    @Volatile var reductionDb = 0f
+    /** La mayor desde que empezó la canción o se adelantó. */
+    @Volatile var maxReductionDb = 0f
+    /** Instantes (cuadros de audio) en que la cadena pasaba del máximo digital, desde el mismo punto. */
+    @Volatile var framesOver = 0L
+    /** [System.nanoTime] de la última medida. */
+    @Volatile var updatedAt = 0L
+
+    fun reset() { reductionDb = 0f; maxReductionDb = 0f; framesOver = 0; updatedAt = 0 }
+
+    private const val RECIENTE_NS = 2_000_000_000L
+
+    /** Texto de Ajustes. [now] es [System.nanoTime]. */
+    fun describe(active: Boolean, now: Long): String {
+        val estado = if (active) "Activa" else "Desactivada"
+        val t = updatedAt
+        if (t == 0L || now - t > RECIENTE_NS) return "$estado. Ahora no hay audio de Kosmofonic que medir."
+        if (active) return "$estado. Atenuación ahora: ${db(reductionDb)} · la mayor en esta canción: ${db(maxReductionDb)}."
+        return "$estado. " + if (framesOver > 0) "Esta canción ha pasado del máximo y se está recortando." else "Esta canción no ha pasado del máximo."
+    }
+
+    private fun db(v: Float) = String.format(java.util.Locale.US, "%.1f dB", v)
+}
+
+/**
+ * Ecualizador de 10 bandas (filtros "peaking" de segundo orden), preamp, balance y protección contra recorte,
+ * aplicado dentro de la cadena de audio de ExoPlayer. El cálculo está en [CadenaEq]. Si no hay nada que hacer
+ * (EQ apagado, balance centrado y ReplayGain sin ganancia), solo copia el audio.
  */
 @OptIn(UnstableApi::class)
 class EqProcessor : BaseAudioProcessor() {
-    private var rate = 44100
-    private var ch = 2
+    private val chain = CadenaEq()
+    private var rate = 0
+    private var ch = 0
     private var enc = C.ENCODING_PCM_16BIT
     private var seenVersion = -1
-
-    // Coeficientes normalizados por banda: b0, b1, b2, a1, a2
-    private val coef = Array(10) { FloatArray(5) }
-    private val activeBand = BooleanArray(10)
-    // Estado por canal y banda: x1, x2, y1, y2
-    private var state = Array(2) { Array(10) { FloatArray(4) } }
-    private var pre = 1f
-    private var gl = 1f
-    private var gr = 1f
-    private var bypass = true
     // Volumen parejo: etiquetas de la canción que viene (al configurar) y de la que suena (al reiniciar)
     private var pendingTags: ReplayGain.Tags? = null
     private var activeTags: ReplayGain.Tags? = null
     private var seenRgVersion = -1
-    private var rg = 1f
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
-        rate = inputAudioFormat.sampleRate
-        ch = inputAudioFormat.channelCount
-        enc = inputAudioFormat.encoding
-        state = Array(ch.coerceAtLeast(1)) { Array(10) { FloatArray(4) } }
-        seenVersion = -1
+        // El formato nuevo entra en onFlush: lo que quede de la canción anterior se procesa todavía con el suyo.
         pendingTags = ReplayGain.incoming
         return inputAudioFormat
     }
@@ -112,32 +133,10 @@ class EqProcessor : BaseAudioProcessor() {
         if (v == seenVersion && rv == seenRgVersion) return
         seenVersion = v
         seenRgVersion = rv
-        rg = ReplayGain.linear(activeTags)
-        val on = EqSettings.enabled
-        pre = (if (on) 10f.pow(EqSettings.preampDb / 20f) else 1f) * rg
-        val b = EqSettings.balance.coerceIn(-1f, 1f)
-        gl = if (b > 0) 1f - b else 1f
-        gr = if (b < 0) 1f + b else 1f
-        var anyBand = false
-        for (i in 0 until 10) {
-            val g = if (on) EqSettings.gainsDb[i] else 0f
-            val f = EqSettings.FREQS[i]
-            activeBand[i] = kotlin.math.abs(g) > 0.05f && f < rate * 0.45f
-            if (!activeBand[i]) continue
-            anyBand = true
-            val a = 10.0.pow(g / 40.0)
-            val w0 = 2 * PI * f / rate
-            val alpha = sin(w0) / (2 * 1.41)
-            val cw = cos(w0)
-            val a0 = 1 + alpha / a
-            val c = coef[i]
-            c[0] = ((1 + alpha * a) / a0).toFloat()
-            c[1] = (-2 * cw / a0).toFloat()
-            c[2] = ((1 - alpha * a) / a0).toFloat()
-            c[3] = (-2 * cw / a0).toFloat()
-            c[4] = ((1 - alpha / a) / a0).toFloat()
-        }
-        bypass = !anyBand && pre == 1f && gl == 1f && gr == 1f
+        chain.ajustar(
+            EqSettings.enabled, EqSettings.preampDb, EqSettings.gainsDb, EqSettings.balance,
+            ReplayGain.linear(activeTags), EqSettings.protect,
+        )
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -145,44 +144,37 @@ class EqProcessor : BaseAudioProcessor() {
         if (size == 0) return
         update()
         val out = replaceOutputBuffer(size)
-        if (bypass) {
+        if (chain.neutra) {
             out.put(inputBuffer)
-            out.flip()
-            return
-        }
-        inputBuffer.order(ByteOrder.nativeOrder())
-        val float = enc == C.ENCODING_PCM_FLOAT
-        var c = 0
-        while (inputBuffer.hasRemaining()) {
-            var x = if (float) inputBuffer.float else inputBuffer.short / 32768f
-            x *= pre
-            val st = state[c.coerceAtMost(state.size - 1)]
-            for (i in 0 until 10) {
-                if (!activeBand[i]) continue
-                val k = coef[i]
-                val s = st[i]
-                val y = k[0] * x + k[1] * s[0] + k[2] * s[1] - k[3] * s[2] - k[4] * s[3]
-                s[1] = s[0]; s[0] = x; s[3] = s[2]; s[2] = y
-                x = y
-            }
-            if (ch >= 2) x *= if (c == 0) gl else if (c == 1) gr else 1f
-            x = x.coerceIn(-1f, 1f)
-            if (float) out.putFloat(x) else out.putShort((x * 32767f).toInt().toShort())
-            c = (c + 1) % ch
+            chain.copiadoSinProcesar()
+        } else {
+            inputBuffer.order(ByteOrder.nativeOrder())
+            chain.procesar(inputBuffer, out, enc == C.ENCODING_PCM_FLOAT)
         }
         out.flip()
+        ProtectionStatus.reductionDb = chain.aDb(chain.gananciaProteccion)
+        ProtectionStatus.maxReductionDb = chain.aDb(chain.gananciaMinima)
+        ProtectionStatus.framesOver = chain.cuadrosSobreTope
+        ProtectionStatus.updatedAt = System.nanoTime()
     }
 
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
-        for (chState in state) for (s in chState) s.fill(0f)
-        // Aquí empieza la canción configurada (o se reanuda tras adelantar): su ganancia entra ya
+        val f = inputAudioFormat
+        enc = f.encoding
+        // Aquí empieza la canción configurada (o se reanuda tras adelantar): memoria limpia y su ganancia ya
+        if (f.sampleRate != rate || f.channelCount != ch) {
+            rate = f.sampleRate; ch = f.channelCount
+            chain.configurar(rate, ch)
+        } else chain.reiniciar()
         activeTags = pendingTags
-        seenRgVersion = -1
+        seenVersion = -1
+        ProtectionStatus.reset()
     }
 
     override fun onReset() {
         pendingTags = null
         activeTags = null
-        seenRgVersion = -1
+        seenVersion = -1
+        rate = 0; ch = 0
     }
 }
