@@ -239,3 +239,27 @@ Límites: el hallazgo «Nueva playlist» de EXP76 queda corregido. Editar una li
 | `f073168` | Exportar: cada operación tiene identificador y copia preparada propios (`ExportarUi.kt`), conservados al recrear la pantalla | 9 pruebas de cableado con dobles de Android (`pruebas-cableado/`), aparte de Gradle; al quitar la protección fallan 2 y con temporal compartido fallan 3 |
 
 251 pruebas JVM y 9 de cableado sin fallos; tipos contra `android.jar` con sustitutos para AndroidX. Sin comprobar: compilación, lint, Gradle, teléfono y las líneas de `PlaylistsActivity` que conectan `ExportarUi`. Límites: las homónimas con referencia interna no abren en otros reproductores y al reimportar no reciben propuesta; una línea original sin localizar y una ruta relativa de otro archivo aún pueden coincidir; un archivo de exportación vacío puede quedar en el destino si la escritura falla.
+
+**Protección del ecualizador contra recorte · AUD-04 (30 dic 2026).** Autorizada expresamente por Isma; alcance: solo el EQ.
+
+| Commit | Qué hace |
+|---|---|
+| `8e727c7` | Referencia medible del `EqProcessor` anterior (`pruebas-eq/medir.sh`) |
+| `67568d3` | Limitador de pico sin latencia sobre la salida de toda la cadena (`CadenaEq.kt`), rampas en transiciones, entradas no finitas seguras, formato nuevo al hacer flush, pico ReplayGain no finito ignorado |
+| `f145e47` | Ajustes: «Protección contra recorte», activada por defecto, con atenuación medida |
+| `beefbef` | Mínimos: `CadenaEqTest` 14 (nueva), `ReplayGainTest` 7 → 8 |
+
+Niveles de evidencia:
+
+| Nivel | Qué cubre |
+|---|---|
+| Ejecutado en JVM, sin sustitutos de Media3 | `CadenaEqTest` (cálculo): identidad con el anterior sin exceso o apagada (flotante y 16 bits), tonos, presets extremos, bloques, canales, NaN, rampas |
+| Ejecutado en JVM, con sustitutos de Media3 y Context | 8 pruebas del `EqProcessor` real; mediciones antes/después |
+| Solo lectura de código | Contrato de `BaseAudioProcessor` 1.11.1 (`inputAudioFormat` y flush) |
+| Sin comprobar | Compilación, lint, Gradle, ExoPlayer, `SettingsActivity` en pantalla, escucha en el POCO |
+
+Total: 459 pruebas JVM no Robolectric sin fallos (con sustitutos donde hacen falta) y 9 de cableado de exportación.
+
+Medido (antes → después): seno 1 kHz −1 dBFS con +12 dB, distorsión 33.9 % → 0.00 % en régimen estable; mezcla de 6 tonos con preset Audífonos, 47.3 % → 2.9 %; golpes graves repetidos, 18.0 % → 11.8 %. El nivel baja en los casos que antes recortaban (hasta ~7 dB RMS en el extremo).
+
+Límites: el primer frente de cada pico mayor que los anteriores queda plano; puede oírse bombeo; no es true-peak; no cubre nada posterior al procesador ni la captura externa. Riesgo anterior no corregido ni comprobado: al adelantar cerca del final, con la siguiente canción ya configurada, podría aplicarse su etiqueta ReplayGain a la actual.
