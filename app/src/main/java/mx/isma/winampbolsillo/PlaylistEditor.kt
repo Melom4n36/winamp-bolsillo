@@ -111,12 +111,31 @@ class PlaylistRepo(private val dir: File) {
     /** Nombre mostrado = el guardado dentro del archivo, o el del archivo en listas antiguas. */
     private fun mostrado(f: File): String = doc(f)?.nombre ?: f.name.removeSuffix(".json")
 
+    /**
+     * El archivo de una lista, SOLO por su nombre visible (en una antigua sin nombre guardado es el del archivo). Un nombre
+     * que no se ve en la lista no debe alcanzar otra por parecerse su nombre de archivo (p. ej. «a/b» y la antigua «a_b»).
+     */
     private fun archivoDe(name: String): File? {
         if (name == CURRENT) return File(dir, CURRENT)
         val todas = candidatas()
-        todas.firstOrNull { mostrado(it) == name }?.let { return it }                       // primero la coincidencia exacta
-        todas.firstOrNull { mostrado(it).equals(name, ignoreCase = true) }?.let { return it } // una playlist es la misma sin distinguir mayúsculas (igual que [existe]/[validarNombre])
-        return todas.firstOrNull { it.name == PlaylistNames.safe(name) + ".json" && doc(it)?.nombre == null }
+        for (n in listOf(name, name.trim()).distinct()) {
+            todas.firstOrNull { mostrado(it) == n }?.let { return it }                       // primero la coincidencia exacta
+            todas.firstOrNull { mostrado(it).equals(n, ignoreCase = true) }?.let { return it } // misma lista sin distinguir mayúsculas (igual que [existe]/[validarNombre])
+        }
+        return null
+    }
+
+    /**
+     * Archivo para una lista NUEVA: ninguno ocupado (lista, copia .bak o cualquier otra cosa), sin distinguir mayúsculas,
+     * ni el de la cola. Es la única forma de elegir archivo al crear. Quien llama tiene [CandadoListas].
+     */
+    private fun archivoLibre(nombre: String): File {
+        val ocupados = dir.list().orEmpty().map { it.lowercase() }.toHashSet()
+        ocupados.add(CURRENT)
+        val base = PlaylistNames.safe(nombre)
+        var n = 1; var f = "$base.json"
+        while (f.lowercase() in ocupados || "$f.bak".lowercase() in ocupados) f = "$base (${++n}).json"
+        return File(dir, f)
     }
 
     fun files(): List<File> = candidatas()
@@ -149,25 +168,23 @@ class PlaylistRepo(private val dir: File) {
 
     private fun escribir(name: String, uris: List<String>, index: Int, positionMs: Long) {
         val existente = archivoDe(name)
-        val f = existente ?: File(dir, if (name == CURRENT) CURRENT else PlaylistNames.fileFor(name, candidatas().associate { it.name to doc(it)?.nombre }))
+        val f = existente ?: if (name == CURRENT) File(dir, CURRENT) else archivoLibre(name)
         val previo = doc(f)
         // Con repetidas, la metadata se busca por URI: todas las copias de una canción comparten sus datos de reconocimiento.
         val meta = previo?.pistas?.associateBy { it.uri }
         val pistas = if (meta.isNullOrEmpty()) null else uris.map { meta[it] ?: TrackMeta(it) }
         // Al sobrescribir se conserva el nombre YA guardado (no se renombra por un cambio de mayúsculas al teclear): menos sorpresa.
-        val nombre = if (name == CURRENT) null else (previo?.nombre ?: name)
+        val nombre = if (name == CURRENT) null else (previo?.nombre ?: name.trim())
         val d = PlaylistDoc(nombre, uris, if (uris.isEmpty()) 0 else index.coerceIn(0, uris.size - 1), positionMs.coerceAtLeast(0), pistas, previo?.extra.orEmpty())
         AtomicFiles.write(f, PlaylistCodec.write(d), conCopia = true)
     }
 
     /**
-     * Crea una lista nueva con contenido en un archivo que NO existe (tampoco el de una lista antigua sin nombre guardado).
-     * Quien llama ya validó el nombre y tiene [CandadoListas].
+     * Crea una lista nueva (vacía o importada) en un archivo libre. Quien llama ya validó el nombre y tiene [CandadoListas].
+     * Guardar cambios en una lista que ya existe es otra operación ([save] / [guardarSiNoCambio]).
      */
-    fun crearNueva(nombre: String, uris: List<String>, pistas: List<TrackMeta>): File {
-        val base = PlaylistNames.safe(nombre)
-        var n = 1; var f = File(dir, "$base.json")
-        while (f.exists() || f.name == CURRENT) f = File(dir, "$base (${++n}).json")
+    fun crearNueva(nombre: String, uris: List<String>, pistas: List<TrackMeta>? = null): File {
+        val f = archivoLibre(nombre)
         AtomicFiles.write(f, PlaylistCodec.write(PlaylistDoc(nombre, uris, 0, 0, pistas, emptyMap())))
         return f
     }
@@ -175,7 +192,7 @@ class PlaylistRepo(private val dir: File) {
     /** Crea una playlist vacía. Nunca pisa una existente. Devuelve el error (texto) o null si se creó. */
     fun crear(raw: String): String? = CandadoListas.con {
         val v = validarNombre(raw)
-        if (v.nombre == null) v.error else { save(v.nombre, emptyList()); null }
+        if (v.nombre == null) v.error else { crearNueva(v.nombre, emptyList()); null }
     }
 
     /** Cambia el nombre guardado dentro del archivo (el archivo conserva su nombre: no se rompen respaldos ni copias .bak). */
