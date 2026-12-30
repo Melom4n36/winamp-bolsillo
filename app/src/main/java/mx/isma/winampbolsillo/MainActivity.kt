@@ -1456,11 +1456,27 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { toggleCapture() }
             setOnLongClickListener {
                 val state = CaptureService.status
-                android.app.AlertDialog.Builder(this@MainActivity)
+                val dialog = android.app.AlertDialog.Builder(this@MainActivity)
                     .setTitle(state.title)
                     .setMessage(state.detail)
                     .setPositiveButton("Cerrar", null)
-                    .show()
+                val capture = CaptureService.instance
+                if (capture?.canCompareSpotify() == true) {
+                    dialog.setNeutralButton("Prueba Spotify") { _, _ ->
+                        android.app.AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Comparar respuesta de Spotify")
+                            .setItems(arrayOf(
+                                "A · Normalizada (referencia)",
+                                "B · Dinámica de salida",
+                                "Terminar prueba (comportamiento habitual)"
+                            )) { _, which ->
+                                toast(capture.selectSpotifyTrial(if (which == 2) 0 else which + 1))
+                            }
+                            .setNegativeButton("Cancelar", null)
+                            .show()
+                    }
+                }
+                dialog.show()
                 true
             }
         }
