@@ -27,7 +27,7 @@ object TrackInfo {
     private val names = ConcurrentHashMap<String, String>()
 
     // Preguntarle a Android el nombre de un archivo es una consulta lenta: se recuerda la respuesta
-    fun fileName(context: Context, uri: String): String = names.getOrPut(uri) {
+    fun fileName(context: Context, uri: String): String = if (ReferenciaM3u.es(uri)) ReferenciaM3u.etiqueta(uri) else names.getOrPut(uri) {
         runCatching {
             DocumentFile.fromSingleUri(context, Uri.parse(uri))?.name?.substringBeforeLast('.')
         }.getOrNull() ?: Uri.parse(uri).lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Pista"
@@ -35,7 +35,7 @@ object TrackInfo {
 
     /** Pide la info; cuando esté lista llama a [onReady] en el hilo principal. */
     fun load(context: Context, uri: String, onReady: () -> Unit) {
-        if (cache.containsKey(uri) || !pending.add(uri)) return
+        if (ReferenciaM3u.es(uri) || cache.containsKey(uri) || !pending.add(uri)) return
         val app = context.applicationContext
         worker.execute {
             val r = MediaMetadataRetriever()
@@ -113,5 +113,5 @@ object PlaylistStore {
     fun delete(context: Context, name: String): Boolean = ColaGuard.intentarEscribir { repo(context).borrar(name) }
 
     const val CURRENT = PlaylistRepo.CURRENT
-    const val RESTAURANDO = "Hay una restauración en curso: espera a que termine y vuelve a intentarlo"
+    const val RESTAURANDO = ImportacionM3u.RESTAURANDO
 }

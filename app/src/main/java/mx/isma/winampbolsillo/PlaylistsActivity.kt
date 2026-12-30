@@ -2,6 +2,8 @@ package mx.isma.winampbolsillo
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -46,8 +48,126 @@ class PlaylistsActivity : ComponentActivity() {
         if (r.resultCode == RESULT_OK && r.data != null) { setResult(RESULT_OK, r.data); finish() }
     }
 
+    // ---------- Importar M3U: nada se escribe hasta «Crear playlist» ----------
+
+    private var m3uUri: Uri? = null
+    private var m3uArchivo: String? = null
+
+    private val elegirM3u = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) { m3uUri = u; leerM3u { m -> vistaPrevia(m) } }
+    }
+
+    private val elegirCarpeta = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) leerM3u { m -> buscar(m, tree) }
+    }
+
+    /** Lee la lista en segundo plano (otra vez tras elegir carpeta, por si la pantalla se recreó). */
+    private fun leerM3u(listo: (M3u) -> Unit) {
+        val u = m3uUri ?: return
+        Thread {
+            val r = runCatching {
+                val nombre = contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                m3uArchivo = nombre
+                if (nombre != null && !nombre.lowercase().let { it.endsWith(".m3u") || it.endsWith(".m3u8") })
+                    throw M3uException("Elige un archivo .m3u o .m3u8.")
+                contentResolver.openInputStream(u)?.use { LectorM3u.leer(it) } ?: throw M3uException("No pude abrir el archivo.")
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val m = r.getOrNull()
+                if (m != null) listo(m)
+                else aviso("No se importó nada", (r.exceptionOrNull() as? M3uException)?.message ?: "No pude leer ese archivo.")
+            }
+        }.start()
+    }
+
+    private fun aviso(titulo: String, texto: String) {
+        AlertDialog.Builder(this).setTitle(titulo).setMessage(texto).setPositiveButton("Cerrar", null).show()
+    }
+
+    private fun vistaPrevia(m: M3u) {
+        val sb = StringBuilder("Nombre propuesto: ${ImportacionM3u.nombreSugerido(m, m3uArchivo) { PlaylistStore.exists(this, it) }}\n")
+        sb.append("Entradas: ${m.entradas.size}\n")
+        if (m.repetidas > 0) sb.append("Repetidas (se conservan): ${m.repetidas}\n")
+        if (m.deWindows > 0) sb.append("Con rutas de Windows: ${m.deWindows}\n")
+        if (m.deRed > 0) sb.append("De red, no compatibles (no se abren): ${m.deRed}\n")
+        if (m.metadatosMalos > 0) sb.append("Líneas #EXTINF mal formadas (se ignoran sus datos): ${m.metadatosMalos}\n")
+        sb.append("\nLas rutas de una lista hecha en una computadora normalmente no se pueden abrir en el celular. ")
+        sb.append("Elige la carpeta donde está la música para buscar los archivos por nombre; cada uno lo confirmas tú.")
+        AlertDialog.Builder(this).setTitle("Importar lista").setMessage(sb.toString())
+            .setPositiveButton("Elegir carpeta") { _, _ -> elegirCarpeta.launch(null) }
+            .setNeutralButton("Sin buscar") { _, _ -> confirmarImportacion(m, ImportacionM3u.planificar(m, emptyMap()), null) }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun buscar(m: M3u, tree: Uri) {
+        Toast.makeText(this, "Buscando en la carpeta…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val r = runCatching { ImportacionM3u.planificar(m, Backup.archivosPorNombre(this, tree)) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val plan = r.getOrNull()
+                if (plan != null) confirmarImportacion(m, plan, tree) else aviso("No se importó nada", "No pude revisar esa carpeta.")
+            }
+        }.start()
+    }
+
+    private fun confirmarImportacion(m: M3u, plan: PlanImportacion, tree: Uri?, nombre: String? = null, error: String? = null) {
+        val input = EditText(this).apply {
+            setText(nombre ?: ImportacionM3u.nombreSugerido(m, m3uArchivo) { PlaylistStore.exists(this@PlaylistsActivity, it) }); setSingleLine()
+        }
+        val texto = (if (error != null) "$error\n\n" else "") +
+            "${plan.doc.uris.size} entradas, en su orden.\nCon un archivo posible: ${plan.conUna}\nCon varios posibles: ${plan.conVarias}\n" +
+            "Sin archivo: ${plan.sinArchivo}\nDe red (no compatibles): ${plan.deRed}\n\nNinguna canción se asigna sola y no se toca lo que está sonando."
+        AlertDialog.Builder(this).setTitle("Crear playlist").setMessage(texto).setView(input)
+            .setPositiveButton("Crear playlist") { _, _ -> crearImportada(m, plan, tree, input.text.toString()) }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun crearImportada(m: M3u, plan: PlanImportacion, tree: Uri?, nombre: String) {
+        Thread {
+            // El acceso a la carpeta se guarda solo al crear: cancelar antes no deja nada.
+            val sinPermiso = tree != null && runCatching {
+                contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.isFailure
+            val r = runCatching { Backup.importarM3u(this, nombre, plan) }
+                .getOrElse { ResultadoImportacion.Fallo("No pude crear la playlist (${it.message}).") }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when (r) {
+                    is ResultadoImportacion.Fallo -> confirmarImportacion(m, plan, tree, nombre, r.motivo)
+                    is ResultadoImportacion.Creada -> { recargar(); importada(r, sinPermiso) }
+                }
+            }
+        }.start()
+    }
+
+    private fun importada(r: ResultadoImportacion.Creada, sinPermiso: Boolean) {
+        val texto = "Se creó «${r.nombre}». Por revisar: ${r.porRevisar}." +
+            (if (sinPermiso) "\n\nAndroid no guardó el acceso a la carpeta: revisa ahora, o usa «Reconectar música» después." else "")
+        val b = AlertDialog.Builder(this).setTitle("Lista importada").setMessage(texto).setNegativeButton("Cerrar", null)
+        if (r.porRevisar > 0) b.setPositiveButton("Revisar canciones") { _, _ ->
+            BackupUi.revisarPendientes(this, sinCola, r.archivo) { recargar() }
+        }
+        b.show()
+    }
+
+    /** La revisión de una lista importada nunca llega a la cola en curso. */
+    private val sinCola = object : BackupUi.CambioEnCola {
+        override fun enMemoria(): List<String>? = null
+        override fun cambiar(p: Pendiente, mostrada: Candidate, alTerminar: (Motivo?) -> Unit) = alTerminar(Motivo.SERVICIO_NO_CONECTADO)
+        override fun reintentar(p: Pendiente, alTerminar: (Motivo?) -> Unit) = alTerminar(Motivo.SERVICIO_NO_CONECTADO)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        m3uUri?.let { outState.putString("m3u", it.toString()) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString("m3u")?.let { m3uUri = Uri.parse(it) }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = K.CREMA
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
@@ -61,6 +181,7 @@ class PlaylistsActivity : ComponentActivity() {
         root.addView(K.stripes(this), LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(8); bottomMargin = dp(10) })
         root.addView(K.hint(this, "Crea y edita playlists sin tocar lo que está sonando. La cola solo cambia cuando eliges reproducir."))
         root.addView(K.button(this, "+ Nueva playlist") { askNew() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(6) })
+        root.addView(K.button(this, "Importar lista (.m3u)") { elegirM3u.launch(arrayOf("*/*")) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         status = K.hint(this, "").apply { setPadding(0, dp(12), 0, dp(12)) }
         root.addView(status)
         list = ListView(this).apply {

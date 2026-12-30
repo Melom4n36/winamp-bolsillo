@@ -249,8 +249,7 @@ object Backup {
      */
     fun reconnect(context: Context, tree: Uri): Reconnect {
         exigirSinPendiente(context)
-        val porNombre = HashMap<String, MutableList<Candidate>>()
-        for (e in FolderScanner.files(context, tree)) porNombre.getOrPut(e.name.lowercase()) { ArrayList() }.add(Candidate(e.uri.toString(), e.name, e.size))
+        val porNombre = archivosPorNombre(context, tree)
         var missing = 0; var susp = 0
         val pend = ArrayList<Pendiente>()
         val revisadas = HashSet<String>()
@@ -273,6 +272,15 @@ object Backup {
         PendientesStore.mezclar(context.filesDir, pend, revisadas)
         return Reconnect(missing, pend.size, pend.count { it.veredicto == Veredicto.CONFIRMAR && it.nivel == Nivel.FUERTE }, susp)
     }
+
+    /** Archivos de la carpeta elegida, por nombre en minúsculas. */
+    fun archivosPorNombre(context: Context, tree: Uri): Map<String, List<Candidate>> =
+        FolderScanner.files(context, tree).map { Candidate(it.uri.toString(), it.name, it.size) }.groupBy { it.nombre.lowercase() }
+
+    /** Guarda una importación M3U. No toca la cola ni reproduce. Llamar fuera del hilo de la pantalla. */
+    fun importarM3u(context: Context, nombre: String, plan: PlanImportacion): ResultadoImportacion =
+        if (restauracionBloquea(context)) ResultadoImportacion.Fallo(ImportacionM3u.RESTAURANDO)
+        else ImportacionM3u.guardar(File(context.filesDir, "playlists"), context.filesDir, nombre, plan)
 
     // ---------------------------------------------------------------- Pendientes (confirmación de la persona)
 

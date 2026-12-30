@@ -41,7 +41,9 @@ object EvidenciaIdentidad {
     }
 
     /** Texto para la persona. Ninguno usa la palabra «comprobada». */
-    fun texto(ev: Evidencia, referencia: TrackMeta): String = when (ev) {
+    fun texto(ev: Evidencia, referencia: TrackMeta): String = if (ev == Evidencia.INSUFICIENTE && ReferenciaM3u.es(referencia.uri))
+        "Identidad NO confirmada: la lista M3U solo aporta la ruta, y coincide el nombre del archivo."
+    else when (ev) {
         Evidencia.CONTRADICE -> "Hay datos que no coinciden: no parece ser esta canción."
         Evidencia.PARCIAL -> "Coinciden nombre, tamaño y huella parcial. Es una buena pista, pero no una prueba total."
         Evidencia.INSUFICIENTE ->
@@ -146,6 +148,9 @@ object Presentacion {
             dato("Tamaño", r?.bytes?.let { tamano(it) }),
             dato("Duración", r?.duracionMs?.let { duracion(it) }),
             dato("Huella parcial", if (r?.huella == null) null else "guardada"),
+        ) + listOfNotNull(
+            ReferenciaM3u.original(p.uriOriginal)?.let { Linea("Ruta en la lista importada", it, EstadoDato.DATO) },
+            r?.titulo?.takeIf { ReferenciaM3u.es(p.uriOriginal) }?.let { Linea("Título en la lista importada", it, EstadoDato.DATO) },
         )
     }
 

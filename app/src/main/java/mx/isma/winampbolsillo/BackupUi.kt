@@ -47,9 +47,11 @@ object BackupUi {
      * Revisión de canciones pendientes, UNA por UNA. Ninguna se cambia sola. «Dejar pendiente» y «No está en mi música»
      * nunca tocan la lista.
      */
-    fun revisarPendientes(activity: Activity, cola: CambioEnCola, alTerminar: () -> Unit) {
+    fun revisarPendientes(activity: Activity, cola: CambioEnCola, soloLista: String? = null, alTerminar: () -> Unit) {
         if (activity.isFinishing || activity.isDestroyed) return
-        val todas = RevisionPendientes.reconciliar(activity.filesDir, Backup.colaEnDisco(activity), cola.enMemoria())
+        // Con [soloLista] (una importación) no se reconcilia la cola: desde fuera de la pantalla principal no se ve su memoria.
+        val todas = (if (soloLista == null) RevisionPendientes.reconciliar(activity.filesDir, Backup.colaEnDisco(activity), cola.enMemoria())
+            else Backup.pendientes(activity).filter { it.lista == soloLista })
             .sortedWith(compareBy({ it.lista }, { it.indice }))
         if (todas.isEmpty()) { alTerminar(); return }
         val etiquetas = todas.map { p ->
@@ -63,7 +65,7 @@ object BackupUi {
         }.toTypedArray()
         AlertDialog.Builder(activity)
             .setTitle("Canciones por revisar (${todas.size})")
-            .setItems(etiquetas) { _, i -> abrir(activity, todas[i], cola) { revisarPendientes(activity, cola, alTerminar) } }
+            .setItems(etiquetas) { _, i -> abrir(activity, todas[i], cola) { revisarPendientes(activity, cola, soloLista, alTerminar) } }
             .setNegativeButton("Cerrar") { _, _ -> alTerminar() }
             .setCancelable(false)
             .show()

@@ -906,6 +906,7 @@ object Reconectar {
         val pend = ArrayList<Pendiente>()
         for (i in doc.uris.indices) {
             val uri = doc.uris[i]
+            if (ReferenciaM3u.esRed(uri)) continue          // entrada de red importada: no compatible, no se le busca archivo
             // La cola en curso se guarda sin datos de reconocimiento: si faltan, valen los que ya recordaba el pendiente.
             val meta0 = pistas[i].takeIf { it.nombre != null || it.bytes != null } ?: previa(i, uri) ?: pistas[i]
             val ok = legible(uri)

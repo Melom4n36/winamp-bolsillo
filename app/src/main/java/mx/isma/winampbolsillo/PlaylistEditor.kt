@@ -160,6 +160,18 @@ class PlaylistRepo(private val dir: File) {
         AtomicFiles.write(f, PlaylistCodec.write(d), conCopia = true)
     }
 
+    /**
+     * Crea una lista nueva con contenido en un archivo que NO existe (tampoco el de una lista antigua sin nombre guardado).
+     * Quien llama ya validó el nombre y tiene [CandadoListas].
+     */
+    fun crearNueva(nombre: String, uris: List<String>, pistas: List<TrackMeta>): File {
+        val base = PlaylistNames.safe(nombre)
+        var n = 1; var f = File(dir, "$base.json")
+        while (f.exists() || f.name == CURRENT) f = File(dir, "$base (${++n}).json")
+        AtomicFiles.write(f, PlaylistCodec.write(PlaylistDoc(nombre, uris, 0, 0, pistas, emptyMap())))
+        return f
+    }
+
     /** Crea una playlist vacía. Nunca pisa una existente. Devuelve el error (texto) o null si se creó. */
     fun crear(raw: String): String? = CandadoListas.con {
         val v = validarNombre(raw)
