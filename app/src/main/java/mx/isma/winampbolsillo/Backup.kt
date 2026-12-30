@@ -277,6 +277,18 @@ object Backup {
     fun archivosPorNombre(context: Context, tree: Uri): Map<String, List<Candidate>> =
         FolderScanner.files(context, tree).map { Candidate(it.uri.toString(), it.name, it.size) }.groupBy { it.nombre.lowercase() }
 
+    /** Prepara el M3U8 de una lista guardada. [raiz] opcional para rutas relativas. Solo consulta nombres; no abre canciones. */
+    fun prepararExportacion(context: Context, archivo: String, nombre: String, raiz: Uri?): ExportacionLista? {
+        val doc = ExportacionM3u.instantanea(PlaylistRepo(File(context.filesDir, "playlists")), archivo) ?: return null
+        val enRaiz = HashMap<String, String>()
+        if (raiz != null) for (e in FolderScanner.files(context, raiz)) ExportacionM3u.claveDocumento(e.uri.toString())?.let { enRaiz[it] = e.ruta }
+        val nombres = HashMap<String, String?>()
+        return ExportacionM3u.preparar(nombre, doc,
+            rutaRelativa = { u -> ExportacionM3u.claveDocumento(u)?.let { enRaiz[it] } },
+            nombreDe = { u -> nombres.getOrPut(u) { nombreYTamano(context, u.toUri()).first } },
+            conocidos = { u -> TrackInfo.peek(u)?.takeIf { it.durationMs > 0 }?.let { TrackMeta(u, duracionMs = it.durationMs, titulo = it.title, artista = it.artist) } })
+    }
+
     /** Guarda una importación M3U. No toca la cola ni reproduce. Llamar fuera del hilo de la pantalla. */
     fun importarM3u(context: Context, nombre: String, plan: PlanImportacion): ResultadoImportacion =
         if (restauracionBloquea(context)) ResultadoImportacion.Fallo(ImportacionM3u.RESTAURANDO)
