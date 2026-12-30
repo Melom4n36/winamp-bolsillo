@@ -212,77 +212,19 @@ class PlaylistsActivity : ComponentActivity() {
 
     // ---------- Exportar: se prepara completo ANTES de elegir destino; no toca la lista ni la cola ----------
 
-    private var exportArchivo: String? = null
-    private var exportNombre: String? = null
-    private var exportando = false
-    private fun temporalExport() = java.io.File(cacheDir, "exportar.m3u8")
-
-    private val carpetaRaiz = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree != null) prepararExportacion(tree)
-    }
-
-    private val destinoExport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { u ->
-        if (u != null) escribirExportacion(u) else temporalExport().delete()
-    }
-
-    private fun exportar(archivo: String, nombre: String) {
-        exportArchivo = archivo; exportNombre = nombre
-        AlertDialog.Builder(this).setTitle("Exportar «$nombre»")
-            .setMessage("Se crea un archivo .m3u8 (UTF-8). Si eliges la carpeta donde está tu música, las canciones que estén dentro se escriben con ruta relativa a ella.")
-            .setPositiveButton("Elegir carpeta") { _, _ -> carpetaRaiz.launch(null) }
-            .setNeutralButton("Sin carpeta") { _, _ -> prepararExportacion(null) }
-            .setNegativeButton("Cancelar", null).show()
-    }
-
-    private fun prepararExportacion(raiz: Uri?) {
-        val archivo = exportArchivo ?: return
-        val nombre = exportNombre ?: return
-        if (exportando) return
-        exportando = true
-        Toast.makeText(this, "Preparando la lista…", Toast.LENGTH_SHORT).show()
-        Thread {
-            val r = runCatching {
-                Backup.prepararExportacion(this, archivo, nombre, raiz)?.also { temporalExport().writeBytes(it.bytes) }
-            }
-            runOnUiThread {
-                exportando = false
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                val x = r.getOrNull()
-                if (x == null) aviso("No se exportó", (r.exceptionOrNull() as? BackupException)?.message ?: "No pude preparar esa lista.")
-                else AlertDialog.Builder(this).setTitle("Antes de guardar").setMessage(x.resumen())
-                    .setPositiveButton("Guardar archivo") { _, _ -> destinoExport.launch(ExportacionM3u.nombreArchivo(nombre)) }
-                    .setNegativeButton("Cancelar") { _, _ -> temporalExport().delete() }.show()
-            }
-        }.start()
-    }
-
-    private fun escribirExportacion(destino: Uri) {
-        Thread {
-            val bytes = runCatching { temporalExport().readBytes() }.getOrNull()
-            val error = if (bytes == null || bytes.isEmpty()) "Se perdió la copia preparada. La exportación no se completó; vuelve a intentarlo."
-                else ExportacionM3u.escribir(bytes) { contentResolver.openOutputStream(destino, "wt") }
-            temporalExport().delete()
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                if (error != null) aviso("No se exportó", error) else Toast.makeText(this, "Playlist exportada", Toast.LENGTH_LONG).show()
-            }
-        }.start()
-    }
+    private val exportacion = ExportacionUi(this, { archivo, nombre, raiz -> Backup.prepararExportacion(this, archivo, nombre, raiz) })
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         m3uUri?.let { outState.putString("m3u", it.toString()) }
         listaBuscada?.let { outState.putString("buscada", it) }
-        exportArchivo?.let { outState.putString("exportArchivo", it) }
-        exportNombre?.let { outState.putString("exportNombre", it) }
+        exportacion.guardar(outState)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         savedInstanceState?.getString("m3u")?.let { m3uUri = Uri.parse(it) }
         listaBuscada = savedInstanceState?.getString("buscada")
-        exportArchivo = savedInstanceState?.getString("exportArchivo")
-        exportNombre = savedInstanceState?.getString("exportNombre")
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = K.CREMA
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
@@ -306,6 +248,7 @@ class PlaylistsActivity : ComponentActivity() {
             setOnItemClickListener { _, _, i, _ -> filas.getOrNull(i)?.let { abrir(it.nombre) } }
         }
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        exportacion.restaurar(savedInstanceState)
     }
 
     override fun onResume() { super.onResume(); recargar() }
@@ -394,7 +337,7 @@ class PlaylistsActivity : ComponentActivity() {
                 6 -> retomar(f.archivo)
                 7 -> f.archivo?.let { rehacerRevision(it) }
                 8 -> { listaBuscada = f.archivo; carpetaParaLista.launch(null) }
-                9 -> f.archivo?.let { exportar(it, f.nombre) }
+                9 -> f.archivo?.let { exportacion.iniciar(it, f.nombre) }
             }
             true
         }
