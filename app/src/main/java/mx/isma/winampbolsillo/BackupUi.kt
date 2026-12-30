@@ -100,16 +100,12 @@ object BackupUi {
     private fun detalle(activity: Activity, p: Pendiente, cola: CambioEnCola, volver: () -> Unit) {
         val ref = p.referencia ?: TrackMeta(p.uriOriginal, p.nombre)
         val sb = StringBuilder("No cambié nada por mi cuenta.\n\nCanción original:\n")
-        sb.append(lineasTexto(Presentacion.referencia(p))).append("\n")
+        sb.append(Presentacion.texto(Presentacion.referencia(p))).append("\n")
         if (p.candidatas.isEmpty()) sb.append("\nNo encontré ningún archivo que proponer en la última revisión.\n")
-        p.candidatas.forEachIndexed { i, c ->
-            sb.append("\nCandidata ${i + 1}: ${c.nombre}\n")
-            sb.append(lineasTexto(Presentacion.candidata(p.referencia, c))).append("\n")
-            sb.append(EvidenciaIdentidad.texto(EvidenciaIdentidad.de(ref, c), ref)).append("\n")
-        }
+        p.candidatas.forEachIndexed { i, c -> sb.append("\n").append(Presentacion.detalle(i + 1, p.referencia, ref, c)).append("\n") }
         if (p.anteriores.isNotEmpty()) {
             sb.append("\nPropuestas anteriores (ya no vigentes, no se pueden elegir):\n")
-            for (c in p.anteriores) sb.append(c.nombre).append(" · ").append(Presentacion.tamano(c.bytes)).append('\n')
+            for (c in p.anteriores) sb.append(c.nombre).append(" · ").append(Presentacion.tamano(c.bytes)).append(" · ").append(Ubicacion.de(c.uri)).append('\n')
         }
         val b = AlertDialog.Builder(activity).setTitle("Revisar canción").setMessage(sb.toString()).setCancelable(false)
             .setNegativeButton("Dejar pendiente") { _, _ -> volver() }
@@ -119,14 +115,7 @@ object BackupUi {
     }
 
     private fun elegir(activity: Activity, p: Pendiente, ref: TrackMeta, cola: CambioEnCola, volver: () -> Unit) {
-        val etiquetas = p.candidatas.map { c ->
-            val corto = when (EvidenciaIdentidad.de(ref, c)) {
-                Evidencia.PARCIAL -> "pista parcial"
-                Evidencia.INSUFICIENTE -> "identidad no confirmada"
-                Evidencia.CONTRADICE -> "datos distintos"
-            }
-            "${c.nombre} · $corto"
-        }.toTypedArray()
+        val etiquetas = p.candidatas.mapIndexed { i, c -> Presentacion.opcion(i + 1, ref, c) }.toTypedArray()
         AlertDialog.Builder(activity).setTitle("¿Qué archivo corresponde?").setCancelable(false)
             .setItems(etiquetas) { _, i -> confirmarCambio(activity, p, p.candidatas[i], ref, cola, volver) }
             .setNegativeButton("Volver") { _, _ -> volver() }
@@ -134,10 +123,8 @@ object BackupUi {
     }
 
     private fun confirmarCambio(activity: Activity, p: Pendiente, c: Candidate, ref: TrackMeta, cola: CambioEnCola, volver: () -> Unit) {
-        val evidencia = EvidenciaIdentidad.texto(EvidenciaIdentidad.de(ref, c), ref)
         AlertDialog.Builder(activity).setTitle("¿Cambiar esta canción?").setCancelable(false)
-            .setMessage("Solo cambiará la canción de la posición ${p.indice + 1} de «${p.lista.removeSuffix(".json")}» " +
-                "(${p.nombre ?: "sin nombre"}) por «${c.nombre}». Ninguna otra canción cambia.\n\n$evidencia")
+            .setMessage(Presentacion.confirmacion(p, ref, p.candidatas.indexOf(c) + 1, c))
             .setPositiveButton("Cambiar esta canción") { _, _ ->
                 if (p.lista == PlaylistRepo.CURRENT) cola.cambiar(p, c) { terminado(activity, it, volver) }
                 else aplicarEnArchivo(activity, p, c, volver)
@@ -169,14 +156,5 @@ object BackupUi {
     private fun terminado(activity: Activity, motivo: Motivo?, volver: () -> Unit) {
         Toast.makeText(activity, motivo?.texto ?: "Canción cambiada. Ninguna otra se tocó.", Toast.LENGTH_LONG).show()
         volver()
-    }
-
-    private fun lineasTexto(lineas: List<Linea>): String = lineas.joinToString("\n") { l ->
-        val estado = when (l.estado) {
-            EstadoDato.COINCIDE -> " (coincide)"
-            EstadoDato.NO_COINCIDE -> " (no coincide)"
-            EstadoDato.DATO, EstadoDato.DESCONOCIDO -> ""
-        }
-        "${l.etiqueta}: ${l.valor}$estado"
     }
 }

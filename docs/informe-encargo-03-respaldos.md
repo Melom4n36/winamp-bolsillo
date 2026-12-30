@@ -88,6 +88,8 @@ Además: una URI que sí se abre pero cuyo nombre/tamaño ya no coincide con lo 
 - Las canciones sin candidatas también aparecen. Al reconectar otra vez se conservan; las propuestas que ya no se encuentran se muestran como «anteriores» y no se pueden elegir.
 - Antes de cambiar se vuelven a consultar los datos del archivo elegido. Si cambió o ya no abre, no se cambia nada y la propuesta se actualiza.
 - En la cola en curso el cambio lo hace el servicio de reproducción. Se distingue solicitado, aplicado en memoria y guardado; solo lo guardado cuenta como éxito, y lo no confirmado se puede reintentar.
+- (EXP75) Cada candidata muestra su carpeta, o la URI completa si no hay ruta legible. La ubicación no prueba identidad.
+- (EXP75) La confirmación y los demás escritores de listas se turnan; el editor rechaza guardar una copia vieja y vuelve a cargar la lista.
 - Si una canción repetida está en una lista que cambió, no se adivina cuál copia es: se pide reconectar.
 
 **Huella parcial — límite deliberado:** son SHA-256 de los primeros 64 KB, los últimos 64 KB y el tamaño. Dos archivos distintos con los mismos extremos y tamaño dan la misma huella (hay una prueba que lo demuestra y lo documenta), y reetiquetar un MP3 cambia el inicio y por tanto la huella aunque el audio sea el mismo. Por eso solo cuenta como evidencia, nunca como identidad, y por eso nunca basta por sí sola.

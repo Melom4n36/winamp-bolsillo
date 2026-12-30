@@ -78,6 +78,13 @@ object PlaylistStore {
     fun save(context: Context, name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0): Boolean =
         ColaGuard.intentarEscribir { repo(context).save(name, uris, index, positionMs) }
 
+    /** Para quien guarda una copia que leyó antes (el editor). null = restauración en curso; false = cambió por fuera. */
+    fun saveSiNoCambio(context: Context, name: String, base: List<String>, uris: List<String>): Boolean? {
+        var guardada = false
+        val ok = ColaGuard.intentarEscribir { guardada = repo(context).guardarSiNoCambio(name, base, uris) }
+        return if (!ok) null else guardada
+    }
+
     /** Crea una playlist vacía. Devuelve el texto del problema, o null si se creó. */
     fun create(context: Context, name: String): String? {
         var err: String? = null

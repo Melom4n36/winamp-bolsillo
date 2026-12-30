@@ -380,4 +380,37 @@ class RevisionPendientesTest {
         repo.save("Mezcla", listOf("o1"), 0, 0)
         assertTrue(File(dir, CUR).readBytes().contentEquals(antes))
     }
+
+    // ------------------------------------------------------------ distinguir candidatas
+
+    private fun saf(ruta: String, vol: String = "primary") = "content://com.android.externalstorage.documents/tree/$vol%3AMusic/document/$vol%3A" +
+        java.net.URLEncoder.encode(ruta, "UTF-8").replace("+", "%20")
+
+    @Test fun gemelas_en_carpetas_distintas_se_distinguen_y_se_elige_la_correcta() {
+        val uris = listOf("rota")
+        val rock = cand(saf("Music/Rock/a.mp3"))
+        val copias = cand(saf("Music/Copias + extra/a.mp3"))
+        val p = pend("l.json", 0, uris, rock, copias)
+        val textos = listOf<(Int, Candidate) -> String>(
+            { n, c -> Presentacion.detalle(n, p.referencia, ref, c) },
+            { n, c -> Presentacion.opcion(n, ref, c) },
+            { n, c -> Presentacion.confirmacion(p, ref, n, c) },
+        )
+        for (t in textos) {
+            val a = t(1, rock); val b = t(2, copias)
+            assertTrue(a, a.contains("Carpeta: Almacenamiento interno/Music/Rock") && a.contains("a.mp3"))
+            assertTrue(b, b.contains("Carpeta: Almacenamiento interno/Music/Copias + extra") && b.contains("a.mp3"))
+        }
+        val disco = Disco(mutableMapOf("l.json" to doc(uris)), mutableMapOf(rock.uri to rock, copias.uri to copias))
+        RevisionPendientes.confirmarGuardada(carpeta(), p, copias, disco)
+        assertEquals(listOf(copias.uri), disco.lista["l.json"]!!.uris)
+    }
+
+    @Test fun sin_ruta_legible_se_muestra_el_identificador_completo() {
+        assertEquals("Carpeta: Tarjeta 1A2B-3C4D", Ubicacion.de(saf("a.mp3", "1A2B-3C4D")))
+        for (u in listOf("content://otro.proveedor/document/abc%2F123", media + "77", saf("a.mp3", "home"),
+            "content://com.android.externalstorage.documents/document/primary%ZZ")) {
+            assertEquals("Ruta no disponible. Identificador: $u", Ubicacion.de(u))
+        }
+    }
 }

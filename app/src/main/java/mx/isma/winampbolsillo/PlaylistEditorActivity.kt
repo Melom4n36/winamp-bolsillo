@@ -32,6 +32,7 @@ import java.util.concurrent.Executors
 class PlaylistEditorActivity : ComponentActivity() {
 
     companion object {
+        private const val CAMBIO_AFUERA = "La playlist cambió fuera de esta pantalla. No guardé ese cambio; repítelo sobre la versión actual."
         /** Un solo hilo para todos los guardados: se escriben en el orden en que se hicieron, aunque se cambie de pantalla. */
         private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "playlist-guardar").apply { isDaemon = true } }
     }
@@ -108,6 +109,9 @@ class PlaylistEditorActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_RUNNING_LOW) PlaylistCovers.vaciar() }
 
+    /** Lo que se leyó o guardó por última vez. Solo se usa desde el hilo de [io]. */
+    private var enDisco: List<String> = emptyList()
+
     /** Se puede editar cuando la playlist ya cargó y no se está recuperando de un fallo de guardado. */
     private fun editable() = cargada && coord.editable()
 
@@ -117,6 +121,7 @@ class PlaylistEditorActivity : ComponentActivity() {
     private fun cargarDeDisco(recuperacion: Boolean = false) {
         io.execute {
             val l = runCatching { PlaylistStore.load(this, nombre) }.getOrNull()
+            if (l != null) enDisco = l.uris
             ui.post {
                 if (isDestroyed) return@post
                 if (l == null) {
@@ -142,11 +147,13 @@ class PlaylistEditorActivity : ComponentActivity() {
         val gen = coord.editar()
         val foto = editor.uris
         io.execute {
-            val res = runCatching { PlaylistStore.save(this, nombre, foto) }
+            val res = runCatching { PlaylistStore.saveSiNoCambio(this, nombre, enDisco, foto) }
             val ok = res.getOrNull() == true
+            if (ok) enDisco = foto
             val causa = when {
                 res.isFailure -> res.exceptionOrNull()?.message ?: "error al escribir en el almacenamiento"
-                res.getOrNull() == false -> PlaylistStore.RESTAURANDO
+                res.getOrNull() == null -> PlaylistStore.RESTAURANDO
+                res.getOrNull() == false -> CAMBIO_AFUERA
                 else -> null
             }
             ui.post {
@@ -154,7 +161,7 @@ class PlaylistEditorActivity : ComponentActivity() {
                 if (ok) {
                     if (coord.guardadoOk(gen) && exito != null) aviso(exito)
                 } else {
-                    aviso(if (causa == PlaylistStore.RESTAURANDO) causa!! else "No se pudo guardar el cambio: $causa")
+                    aviso(if (causa == PlaylistStore.RESTAURANDO || causa == CAMBIO_AFUERA) causa!! else "No se pudo guardar el cambio: $causa")
                     if (coord.guardadoFallo()) { refrescar(); cargarDeDisco(recuperacion = true) }
                 }
             }

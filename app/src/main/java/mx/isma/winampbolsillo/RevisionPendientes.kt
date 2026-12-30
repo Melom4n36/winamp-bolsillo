@@ -1,6 +1,7 @@
 package mx.isma.winampbolsillo
 
 import java.io.File
+import java.net.URLDecoder
 import java.util.Locale
 
 /**
@@ -70,11 +71,63 @@ sealed class Revalidacion {
     }
 }
 
+/**
+ * Dónde está un archivo, para DISTINGUIR candidatas. No prueba identidad. Solo se traduce a carpeta la forma conocida del
+ * almacenamiento del teléfono o de una tarjeta; con cualquier otro proveedor se muestra la URI completa, sin inventar ruta.
+ */
+object Ubicacion {
+    private const val ALMACENAMIENTO = "content://com.android.externalstorage.documents/"
+    private val tarjeta = Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")
+
+    fun de(uri: String): String = carpeta(uri)?.let { "Carpeta: $it" } ?: "Ruta no disponible. Identificador: $uri"
+
+    private fun carpeta(uri: String): String? {
+        if (!uri.startsWith(ALMACENAMIENTO) || "/document/" !in uri) return null
+        val id = runCatching { URLDecoder.decode(uri.substringAfterLast("/document/").replace("+", "%2B"), "UTF-8") }.getOrNull() ?: return null
+        val volumen = id.substringBefore(':', "")
+        val raiz = when {
+            volumen == "primary" -> "Almacenamiento interno"
+            tarjeta.matches(volumen) -> "Tarjeta $volumen"
+            else -> return null
+        }
+        val dentro = id.substringAfter(':').substringBeforeLast('/', "")
+        return if (dentro.isEmpty()) raiz else "$raiz/$dentro"
+    }
+}
+
 /** Una línea de la vista: qué dato es, su valor y si coincide con la referencia. */
 enum class EstadoDato { DATO, COINCIDE, NO_COINCIDE, DESCONOCIDO }
 class Linea(val etiqueta: String, val valor: String, val estado: EstadoDato)
 
 object Presentacion {
+    fun texto(lineas: List<Linea>): String = lineas.joinToString("\n") { l ->
+        val estado = when (l.estado) {
+            EstadoDato.COINCIDE -> " (coincide)"
+            EstadoDato.NO_COINCIDE -> " (no coincide)"
+            EstadoDato.DATO, EstadoDato.DESCONOCIDO -> ""
+        }
+        "${l.etiqueta}: ${l.valor}$estado"
+    }
+
+    /** Bloque de una candidata en el detalle. [numero] empieza en 1 y es el mismo en la elección y la confirmación. */
+    fun detalle(numero: Int, referencia: TrackMeta?, mostrarRef: TrackMeta, c: Candidate): String =
+        "Candidata $numero: ${c.nombre}\n${Ubicacion.de(c.uri)}\n${texto(candidata(referencia, c))}\n" +
+            EvidenciaIdentidad.texto(EvidenciaIdentidad.de(mostrarRef, c), mostrarRef)
+
+    fun opcion(numero: Int, referencia: TrackMeta, c: Candidate): String {
+        val corto = when (EvidenciaIdentidad.de(referencia, c)) {
+            Evidencia.PARCIAL -> "pista parcial"
+            Evidencia.INSUFICIENTE -> "identidad no confirmada"
+            Evidencia.CONTRADICE -> "datos distintos"
+        }
+        return "$numero. ${c.nombre} · $corto\n${Ubicacion.de(c.uri)}"
+    }
+
+    fun confirmacion(p: Pendiente, referencia: TrackMeta, numero: Int, c: Candidate): String =
+        "Solo cambiará la canción de la posición ${p.indice + 1} de «${p.lista.removeSuffix(".json")}» " +
+            "(${p.nombre ?: "sin nombre"}) por la candidata $numero: «${c.nombre}».\n${Ubicacion.de(c.uri)}\n" +
+            "Ninguna otra canción cambia.\n\n${EvidenciaIdentidad.texto(EvidenciaIdentidad.de(referencia, c), referencia)}"
+
     fun tamano(bytes: Long?): String =
         bytes?.let { String.format(Locale.ROOT, "%.1f MB", it / 1_048_576.0) } ?: "desconocido"
 
@@ -194,6 +247,13 @@ object RevisionPendientes {
             PendientesStore.actualizar(base, conCandidataActualizada(p, mostrada, rev))
             return Resultado.NoAplicada(if (rev == Revalidacion.NoAccesible) Motivo.CANDIDATA_NO_ACCESIBLE else Motivo.CANDIDATA_CAMBIO)
         }
+        // Leer, validar, escribir y releer van juntos: sin restauración en medio y sin otro escritor de listas en medio.
+        var resultado: Resultado = Resultado.NoAplicada(Motivo.RESTAURACION_EN_CURSO)
+        ColaGuard.intentarEscribir { resultado = CandadoListas.con { cambiarEnLista(base, p, mostrada, puertos) } }
+        return resultado
+    }
+
+    private fun cambiarEnLista(base: File, p: Pendiente, mostrada: Candidate, puertos: Puertos): Resultado {
         val doc = puertos.leer(p.lista) ?: return Resultado.NoAplicada(Motivo.LISTA_NO_ENCONTRADA)
         if (!vigente(p, doc.uris)) return Resultado.NoAplicada(Motivo.ENTRADA_CAMBIADA)
         val nuevo = Reconectar.aplicar(doc, p, mostrada) ?: return Resultado.NoAplicada(Motivo.ENTRADA_CAMBIADA)
@@ -230,6 +290,20 @@ object RevisionPendientes {
         }
         return PendientesStore.cargar(base)
     }
+}
+
+/** Las listas reales en [dir]. La usa la app (y las pruebas); [datos] es la única parte que necesita Android. */
+class PuertosArchivo(private val dir: File, private val datos: (Candidate, TrackMeta?) -> Candidate?) : RevisionPendientes.Puertos {
+    // Si la lista ya no existe no se lee su copia .bak: eso la haría reaparecer.
+    override fun leer(lista: String): PlaylistDoc? = File(dir, lista).takeIf { it.exists() }
+        ?.let { f -> runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) } }.getOrNull()?.valor }
+
+    override fun escribir(lista: String, doc: PlaylistDoc): Boolean {
+        AtomicFiles.write(File(dir, lista), PlaylistCodec.write(doc), conCopia = true)
+        return true
+    }
+
+    override fun consultar(c: Candidate, referencia: TrackMeta?): Candidate? = datos(c, referencia)
 }
 
 /** La cola en memoria, tal como la expone su dueño (PlaybackService). Todo se llama en el hilo del reproductor. */

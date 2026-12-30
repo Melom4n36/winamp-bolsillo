@@ -86,6 +86,18 @@ class PlaylistEditor(inicial: List<String>) {
 /** Resultado de crear o renombrar: el nombre validado o el motivo (texto para la persona). */
 class NombreValidado(val nombre: String?, val error: String?)
 
+/**
+ * Un solo candado para todo lo que LEE y luego ESCRIBE o borra listas guardadas, para que ninguna operación sobrescriba
+ * lo que otra guardó entre medias. Es uno para toda la carpeta (no uno por archivo) porque crear y renombrar eligen
+ * nombres mirando las demás listas. Orden fijo: primero [ColaGuard] (restauración), después este. Solo vale en un proceso.
+ */
+object CandadoListas {
+    private val lock = java.util.concurrent.locks.ReentrantLock()
+    fun <T> con(bloque: () -> T): T { lock.lock(); try { return bloque() } finally { lock.unlock() } }
+    /** Solo para pruebas: ¿ese hilo está esperando su turno? */
+    fun esperando(hilo: Thread): Boolean = lock.hasQueuedThread(hilo)
+}
+
 class PlaylistRepo(private val dir: File) {
     init { dir.mkdirs() }
 
@@ -125,7 +137,17 @@ class PlaylistRepo(private val dir: File) {
     }
 
     /** Guarda (o actualiza) conservando los datos de reconocimiento de las canciones que siguen y los campos desconocidos. */
-    fun save(name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0) {
+    fun save(name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0) = CandadoListas.con { escribir(name, uris, index, positionMs) }
+
+    /**
+     * Guarda una copia completa SOLO si la lista sigue existiendo y contiene [base] (lo que quien guarda había leído).
+     * false = otra operación la cambió, borró o renombró: no se escribe nada.
+     */
+    fun guardarSiNoCambio(name: String, base: List<String>, uris: List<String>): Boolean = CandadoListas.con {
+        if (load(name)?.uris != base) false else { escribir(name, uris, 0, 0); true }
+    }
+
+    private fun escribir(name: String, uris: List<String>, index: Int, positionMs: Long) {
         val existente = archivoDe(name)
         val f = existente ?: File(dir, if (name == CURRENT) CURRENT else PlaylistNames.fileFor(name, candidatas().associate { it.name to doc(it)?.nombre }))
         val previo = doc(f)
@@ -139,15 +161,15 @@ class PlaylistRepo(private val dir: File) {
     }
 
     /** Crea una playlist vacía. Nunca pisa una existente. Devuelve el error (texto) o null si se creó. */
-    fun crear(raw: String): String? {
+    fun crear(raw: String): String? = CandadoListas.con {
         val v = validarNombre(raw)
-        if (v.nombre == null) return v.error
-        save(v.nombre, emptyList())
-        return null
+        if (v.nombre == null) v.error else { save(v.nombre, emptyList()); null }
     }
 
     /** Cambia el nombre guardado dentro del archivo (el archivo conserva su nombre: no se rompen respaldos ni copias .bak). */
-    fun renombrar(actual: String, raw: String): String? {
+    fun renombrar(actual: String, raw: String): String? = CandadoListas.con { renombrarSinCandado(actual, raw) }
+
+    private fun renombrarSinCandado(actual: String, raw: String): String? {
         val f = archivoDe(actual) ?: return "No encontré esa playlist"
         val v = validarNombre(raw, ignorando = actual)
         if (v.nombre == null) return v.error
@@ -162,9 +184,9 @@ class PlaylistRepo(private val dir: File) {
         return Cargada(l.valor.nombre, l.valor.uris, l.valor.index, l.valor.positionMs)
     }
 
-    fun borrar(name: String) {
-        val f = archivoDe(name) ?: return
-        f.delete(); File(f.path + ".bak").delete()
+    fun borrar(name: String) = CandadoListas.con {
+        archivoDe(name)?.let { f -> f.delete(); File(f.path + ".bak").delete() }
+        Unit
     }
 
     companion object { const val CURRENT = "_en_curso.json"; const val MAX_NOMBRE = 100 }

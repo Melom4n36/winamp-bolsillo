@@ -297,15 +297,7 @@ object Backup {
      */
     fun confirmarUna(context: Context, p: Pendiente, mostrada: Candidate): RevisionPendientes.Resultado {
         if (restauracionBloquea(context)) return RevisionPendientes.Resultado.NoAplicada(Motivo.RESTAURACION_EN_CURSO)
-        val dir = File(context.filesDir, "playlists")
-        val puertos = object : RevisionPendientes.Puertos {
-            // Si la lista ya no existe no se lee su copia .bak: eso la haría reaparecer.
-            override fun leer(lista: String): PlaylistDoc? = File(dir, lista).takeIf { it.exists() }
-                ?.let { f -> runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) } }.getOrNull()?.valor }
-            override fun escribir(lista: String, doc: PlaylistDoc): Boolean =
-                ColaGuard.intentarEscribir { AtomicFiles.write(File(dir, lista), PlaylistCodec.write(doc), conCopia = true) }
-            override fun consultar(c: Candidate, referencia: TrackMeta?): Candidate? = Backup.consultar(context, c, referencia)
-        }
+        val puertos = PuertosArchivo(File(context.filesDir, "playlists")) { c, referencia -> consultar(context, c, referencia) }
         return RevisionPendientes.confirmarGuardada(context.filesDir, p, mostrada, puertos)
     }
 
