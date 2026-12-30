@@ -2,8 +2,9 @@ package mx.isma.winampbolsillo
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.widget.Toast
 
-/** Diálogos pequeños del respaldo. Solo muestran texto y llaman a Backup; la lógica está en BackupCore.kt. */
+/** Diálogos pequeños del respaldo. Solo muestran texto y llaman a Backup; la lógica está en BackupCore.kt y RevisionPendientes.kt. */
 object BackupUi {
 
     /** Resumen de una restauración: qué se verificó, cuántos ajustes y archivos se restauraron y cuántos no (por categoría), y dónde quedó lo anterior. */
@@ -33,48 +34,114 @@ object BackupUi {
         AlertDialog.Builder(activity).setTitle("Lo que no se restauró").setMessage(inf.detalle()).setPositiveButton("Cerrar", null).show()
     }
 
+    // ---------------------------------------------------------------- Revisión de canciones pendientes, una por una
+
     /**
-     * Después de reconectar: NINGUNA canción se cambió sola. Aquí la persona decide, en dos niveles:
-     *  1) las que coinciden en nombre, tamaño y huella parcial (evidencia fuerte, pero parcial, no una identidad);
-     *  2) las que solo coinciden por nombre, con una advertencia explícita.
-     * Las ambiguas (varios archivos posibles) nunca se aceptan aquí; quedan como estaban.
+     * Cambia UNA canción de la lista en curso a través del reproductor (el servicio la guarda). Se llama en el hilo de la
+     * pantalla. Al terminar avisa con null si quedó confirmada en disco, o con el motivo por el que no se cambió.
      */
-    fun confirmarPendientes(activity: Activity, alTerminar: () -> Unit) {
-        val todas = Backup.pendientes(activity)
+    fun interface CambioEnCola {
+        fun cambiar(p: Pendiente, elegida: Candidate, alTerminar: (Motivo?) -> Unit)
+    }
+
+    /**
+     * Revisión de canciones pendientes, UNA por UNA. Ninguna se cambia sola: la persona elige una canción, ve la original
+     * y cada candidata con sus datos (lo desconocido se marca), y confirma un cambio concreto que solo afecta a esa canción.
+     * Dejar pendiente o quitar de la revisión («no está en mi música») nunca toca la lista.
+     */
+    fun revisarPendientes(activity: Activity, cola: CambioEnCola, alTerminar: () -> Unit) {
+        val todas = Backup.pendientes(activity).sortedWith(compareBy({ it.lista }, { it.indice }))
         if (todas.isEmpty()) { alTerminar(); return }
-        val unicas = todas.filter { it.veredicto == Veredicto.CONFIRMAR && it.candidatas.size == 1 }
-        val fuertes = unicas.count { it.nivel == Nivel.FUERTE }
-        val debiles = unicas.size - fuertes
-        val ambiguas = todas.count { it.veredicto == Veredicto.AMBIGUA }
-        val msg = StringBuilder("No cambié ninguna canción por mi cuenta.\n\n")
-        if (fuertes > 0) msg.append("$fuertes canciones tienen un archivo con el mismo nombre, tamaño y huella parcial (los primeros y últimos 64 KB). Es una buena pista, pero no prueba que sea exactamente la misma versión.\n")
-        if (debiles > 0) msg.append("$debiles canciones solo coinciden por nombre.\n")
-        if (ambiguas > 0) msg.append("$ambiguas canciones tienen varios archivos posibles; se quedan como estaban.\n")
-        val b = AlertDialog.Builder(activity).setTitle("Canciones por confirmar").setMessage(msg.toString()).setCancelable(false)
-        if (fuertes > 0) b.setPositiveButton("Confirmar las $fuertes") { _, _ -> aplicar(activity, true) { preguntarDebiles(activity, debiles, alTerminar) } }
-        else if (debiles > 0) b.setPositiveButton("Revisar las $debiles") { _, _ -> preguntarDebiles(activity, debiles, alTerminar) }
-        b.setNegativeButton(if (fuertes + debiles > 0) "No, dejarlas" else "Entendido") { _, _ -> alTerminar() }
-        b.show()
+        val etiquetas = todas.map { p ->
+            val marca = if (p.veredicto == Veredicto.AMBIGUA) " · varias posibles" else ""
+            "${p.lista.removeSuffix(".json")} · posición ${p.indice + 1} · ${p.nombre ?: "sin nombre"}$marca"
+        }.toTypedArray()
+        AlertDialog.Builder(activity)
+            .setTitle("Canciones por revisar (${todas.size})")
+            .setItems(etiquetas) { _, i -> detalle(activity, todas[i], cola) { revisarPendientes(activity, cola, alTerminar) } }
+            .setNegativeButton("Cerrar") { _, _ -> alTerminar() }
+            .setCancelable(false)
+            .show()
     }
 
-    private fun preguntarDebiles(activity: Activity, debiles: Int, alTerminar: () -> Unit) {
-        if (debiles <= 0) { alTerminar(); return }
-        AlertDialog.Builder(activity).setTitle("¿Aceptar $debiles canciones solo por nombre?")
-            .setMessage("No hay forma de comprobar que sean la misma versión de la canción: solo el nombre del archivo coincide. " +
-                "Acepta únicamente si en tu música no tienes versiones distintas con el mismo nombre.")
-            .setPositiveButton("Sí, aceptarlas") { _, _ -> aplicar(activity, false) { alTerminar() } }
-            .setNegativeButton("No, dejarlas") { _, _ -> alTerminar() }
-            .setCancelable(false).show()
+    private fun detalle(activity: Activity, p: Pendiente, cola: CambioEnCola, volver: () -> Unit) {
+        val ref = p.referencia ?: TrackMeta(p.uriOriginal, p.nombre)
+        val sb = StringBuilder("No cambié nada por mi cuenta.\n\nCanción original (${p.lista.removeSuffix(".json")}, posición ${p.indice + 1}):\n")
+        sb.append(lineasTexto(Presentacion.referencia(p))).append("\n")
+        p.candidatas.forEachIndexed { i, c ->
+            sb.append("\nCandidata ${i + 1}: ${c.nombre}\n")
+            sb.append(lineasTexto(Presentacion.candidata(p.referencia, c))).append("\n")
+            sb.append(EvidenciaIdentidad.texto(EvidenciaIdentidad.de(ref, c), ref)).append("\n")
+        }
+        AlertDialog.Builder(activity).setTitle("Revisar canción").setMessage(sb.toString()).setCancelable(false)
+            .setPositiveButton("Elegir archivo") { _, _ -> elegir(activity, p, ref, cola, volver) }
+            .setNegativeButton("Dejar pendiente") { _, _ -> volver() }
+            .setNeutralButton("No está en mi música") { _, _ -> sinLocalizar(activity, p, volver) }
+            .show()
     }
 
-    private fun aplicar(activity: Activity, soloFuertes: Boolean, despues: () -> Unit) {
-        Thread {
-            val r = runCatching { Backup.confirmar(activity, soloFuertes) }
-            activity.runOnUiThread {
-                val m = r.fold({ "Se enlazaron $it canciones" }, { "No se pudo confirmar: ${it.message}" })
-                android.widget.Toast.makeText(activity, m, android.widget.Toast.LENGTH_LONG).show()
-                despues()
+    private fun elegir(activity: Activity, p: Pendiente, ref: TrackMeta, cola: CambioEnCola, volver: () -> Unit) {
+        val etiquetas = p.candidatas.map { c ->
+            val corto = when (EvidenciaIdentidad.de(ref, c)) {
+                Evidencia.PARCIAL -> "pista parcial"
+                Evidencia.INSUFICIENTE -> "identidad no confirmada"
+                Evidencia.CONTRADICE -> "datos distintos"
             }
+            "${c.nombre} · $corto"
+        }.toTypedArray()
+        AlertDialog.Builder(activity).setTitle("¿Qué archivo corresponde?").setCancelable(false)
+            .setItems(etiquetas) { _, i -> confirmarCambio(activity, p, p.candidatas[i], ref, cola, volver) }
+            .setNegativeButton("Volver") { _, _ -> volver() }
+            .show()
+    }
+
+    private fun confirmarCambio(activity: Activity, p: Pendiente, c: Candidate, ref: TrackMeta, cola: CambioEnCola, volver: () -> Unit) {
+        val evidencia = EvidenciaIdentidad.texto(EvidenciaIdentidad.de(ref, c), ref)
+        AlertDialog.Builder(activity).setTitle("¿Cambiar esta canción?").setCancelable(false)
+            .setMessage("Solo cambiará la canción de la posición ${p.indice + 1} de «${p.lista.removeSuffix(".json")}» " +
+                "(${p.nombre ?: "sin nombre"}) por «${c.nombre}». Ninguna otra canción cambia.\n\n$evidencia")
+            .setPositiveButton("Cambiar esta canción") { _, _ ->
+                if (p.lista == PlaylistRepo.CURRENT) {
+                    cola.cambiar(p, c) { motivo -> if (motivo == null) Backup.quitarPendiente(activity, p); terminado(activity, motivo, volver) }
+                } else {
+                    aplicarEnArchivo(activity, p, c, volver)
+                }
+            }
+            .setNegativeButton("Cancelar") { _, _ -> volver() }
+            .show()
+    }
+
+    /** Lista guardada (no la cola en curso): el cambio se hace en un hilo de fondo y se verifica en disco dentro de Backup. */
+    private fun aplicarEnArchivo(activity: Activity, p: Pendiente, c: Candidate, volver: () -> Unit) {
+        Thread {
+            val motivo: Motivo? = runCatching { Backup.confirmarUna(activity, p, c) }.fold(
+                onSuccess = { (it as? RevisionPendientes.Resultado.NoAplicada)?.motivo },
+                onFailure = { Motivo.ESCRITURA_FALLIDA },
+            )
+            activity.runOnUiThread { terminado(activity, motivo, volver) }
         }.start()
+    }
+
+    private fun sinLocalizar(activity: Activity, p: Pendiente, volver: () -> Unit) {
+        AlertDialog.Builder(activity).setTitle("¿Dejar esta canción como está?").setCancelable(false)
+            .setMessage("La lista no cambia: la canción se quita de la revisión y se queda tal cual. Puedes volver a encontrarla " +
+                "si reconectas la carpeta más adelante.")
+            .setPositiveButton("Sí, dejarla") { _, _ -> Backup.quitarPendiente(activity, p); volver() }
+            .setNegativeButton("Cancelar") { _, _ -> volver() }
+            .show()
+    }
+
+    private fun terminado(activity: Activity, motivo: Motivo?, volver: () -> Unit) {
+        Toast.makeText(activity, motivo?.texto ?: "Canción cambiada. Ninguna otra se tocó.", Toast.LENGTH_LONG).show()
+        volver()
+    }
+
+    private fun lineasTexto(lineas: List<Linea>): String = lineas.joinToString("\n") { l ->
+        val estado = when (l.estado) {
+            EstadoDato.COINCIDE -> " (coincide)"
+            EstadoDato.NO_COINCIDE -> " (no coincide)"
+            EstadoDato.DATO, EstadoDato.DESCONOCIDO -> ""
+        }
+        "${l.etiqueta}: ${l.valor}$estado"
     }
 }

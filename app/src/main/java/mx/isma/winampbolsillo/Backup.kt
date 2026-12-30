@@ -277,32 +277,30 @@ object Backup {
     fun pendientes(context: Context): List<Pendiente> = PendientesStore.cargar(context.filesDir)
 
     /**
-     * Aplica la confirmación de la persona a canciones con UNA sola candidata propuesta. [soloFuertes] = solo las que además
-     * coinciden en tamaño y huella parcial; con false también las que solo coinciden por nombre (el diálogo lo advierte).
-     * Las ambiguas no se tocan nunca aquí. Devuelve cuántas se aplicaron.
+     * Confirma UNA canción pendiente, la que eligió la persona entre las candidatas propuestas. Ver [RevisionPendientes.confirmarUna]:
+     * comprueba propuesta, accesibilidad y entrada sin cambios; escribe bajo la compuerta y vuelve a leer para confirmar.
+     * La lista en curso NO se escribe aquí: la posee el servicio de reproducción, así que devuelve COLA_EN_CURSO y la
+     * pantalla la cambia a través del reproductor.
      */
-    fun confirmar(context: Context, soloFuertes: Boolean): Int {
-        exigirSinPendiente(context)
-        val todas = pendientes(context).filter { it.veredicto == Veredicto.CONFIRMAR && it.candidatas.size == 1 && (!soloFuertes || it.nivel == Nivel.FUERTE) }
-        var n = 0
-        val resueltos = ArrayList<Pendiente>()
+    fun confirmarUna(context: Context, p: Pendiente, elegida: Candidate): RevisionPendientes.Resultado {
+        val bloqueada = runCatching { motor(context).pendienteSinResolver() }.getOrElse { "no comprobable" }
+        if (bloqueada != null) return RevisionPendientes.Resultado.NoAplicada(Motivo.RESTAURACION_EN_CURSO)
         val dir = File(context.filesDir, "playlists")
-        for ((lista, ps) in todas.groupBy { it.lista }) {
-            val f = File(dir, lista)
-            val doc = runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) } }.getOrNull()?.valor ?: continue
-            var actual = doc
-            for (p in ps.sortedBy { it.indice }) {
-                val nuevo = Reconectar.aplicar(actual, p, p.candidatas[0]) ?: continue
-                actual = nuevo; n++; resueltos.add(p)
-            }
-            if (actual !== doc) {
-                // La cola en curso la escribe el servicio: se escribe bajo la compuerta; si está cerrada, no se toca y sigue pendiente.
-                val ok = ColaGuard.intentarEscribir { AtomicFiles.write(f, PlaylistCodec.write(actual), conCopia = true) }
-                if (!ok) { n -= resueltos.count { it.lista == lista }; resueltos.removeAll { it.lista == lista } }
-            }
+        val puertos = object : RevisionPendientes.Puertos {
+            override fun leer(lista: String): PlaylistDoc? =
+                runCatching { AtomicFiles.read(File(dir, lista)) { PlaylistCodec.parse(it) } }.getOrNull()?.valor
+            override fun escribir(lista: String, doc: PlaylistDoc): Boolean =
+                ColaGuard.intentarEscribir { AtomicFiles.write(File(dir, lista), PlaylistCodec.write(doc), conCopia = true) }
+            override fun accesible(uri: String): Boolean = canRead(context, uri)
         }
-        PendientesStore.quitar(context.filesDir, resueltos)
-        return n
+        val r = RevisionPendientes.confirmarUna(p, elegida, puertos)
+        if (r is RevisionPendientes.Resultado.Aplicada) quitarPendiente(context, p)
+        return r
+    }
+
+    /** Quita UNA canción de la revisión sin tocar ninguna lista («no está en mi música» o cambio ya confirmado en la cola). */
+    fun quitarPendiente(context: Context, p: Pendiente) {
+        runCatching { PendientesStore.quitar(context.filesDir, listOf(p)) }
     }
 
     // ---------------------------------------------------------------- Ayudas
@@ -313,14 +311,12 @@ object Backup {
 
     /**
      * Una URI que SÍ se abre puede apuntar hoy a otro archivo (el original se movió y otro tomó su lugar).
-     * Solo con nombre y tamaño; las URI de MediaStore (content://media) no dan un nombre estable y se omiten.
+     * Compara nombre y tamaño para cualquier URI, también MediaStore (content://media): que se abra no prueba que sea
+     * la canción esperada. Solo puede CONTRADECIR; nunca demuestra identidad (ver [Identidad]).
      */
     private fun identidadContradice(context: Context, meta: TrackMeta, uri: String): Boolean {
-        if (uri.startsWith("content://media/")) return false
-        if (meta.nombre == null && meta.bytes == null) return false
         val (n, t) = nombreYTamano(context, uri.toUri())
-        return (meta.nombre != null && n != null && TrackMatcher.norm(meta.nombre) != TrackMatcher.norm(n)) ||
-            (meta.bytes != null && t != null && meta.bytes != t)
+        return Identidad.contradiceDatos(meta, n, t)
     }
 
     /** Nombre del archivo a partir de una ruta de documento (p. ej. ".../primary%3ADownload%2Fcancion.mp3"). */

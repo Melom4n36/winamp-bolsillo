@@ -858,8 +858,8 @@ class MainActivity : ComponentActivity() {
                 // La lista reparada se carga directo en el reproductor; el servicio la guarda solo.
                 if (!finishQueueReload()) controller?.let { restoreQueue(it) }   // tras una restauración: recarga y abre la compuerta; si no, como siempre
                 plPanel.refresh()
-                // Lo que no se pudo identificar con seguridad NO se cambió: se ofrece confirmarlo
-                BackupUi.confirmarPendientes(this) { controller?.let { restoreQueue(it) }; plPanel.refresh() }
+                // Lo que no se pudo identificar con seguridad NO se cambió: se revisa canción por canción
+                BackupUi.revisarPendientes(this, BackupUi.CambioEnCola { p, c, alTerminar -> cambiarEnCola(p, c, alTerminar) }) { plPanel.refresh() }
             }
         }.start()
     }
@@ -996,6 +996,29 @@ class MainActivity : ComponentActivity() {
     /** La lista en curso ahora la guarda el servicio de reproducción (QueueStore); la pantalla ya no escribe. */
     @Suppress("UNUSED_PARAMETER")
     private fun saveQueue(force: Boolean = false) = Unit
+
+    /**
+     * Cambia UNA canción de la lista en curso a través del reproductor: el servicio de reproducción es quien la guarda
+     * (desde aquí no se escribe el archivo). Se declara hecho solo cuando el archivo en disco ya tiene la candidata en esa
+     * posición; si no llega a confirmarse en unos segundos, la canción sigue pendiente. Llama a [alTerminar] en el hilo de la pantalla.
+     */
+    private fun cambiarEnCola(p: Pendiente, elegida: Candidate, alTerminar: (Motivo?) -> Unit) {
+        val mc = controller
+        val uriEnReproductor = if (mc != null && p.indice in 0 until mc.mediaItemCount) mc.getMediaItemAt(p.indice).mediaId else null
+        val bloqueo = ColaActiva.bloqueo(p, conectado = mc != null, totalEnReproductor = mc?.mediaItemCount ?: 0,
+            uriEnReproductor = uriEnReproductor, indiceActual = mc?.currentMediaItemIndex ?: -1)
+        if (mc == null || bloqueo != null) { alTerminar(bloqueo ?: Motivo.SERVICIO_NO_CONECTADO); return }
+        mc.replaceMediaItem(p.indice, itemFor(elegida.uri, elegida.nombre))
+        Thread {
+            val limite = System.currentTimeMillis() + 4_000L
+            var ok = false
+            while (!ok && System.currentTimeMillis() < limite) {
+                ok = ColaActiva.confirmada(PlaylistStore.load(this, PlaylistStore.CURRENT)?.uris, p, elegida)
+                if (!ok) Thread.sleep(150)
+            }
+            runOnUiThread { alTerminar(if (ok) null else Motivo.VERIFICACION_FALLIDA) }
+        }.start()
+    }
 
     private fun restoreQueue(c: MediaController) {
         val l = QueueStore.load(this) ?: return
