@@ -36,48 +36,86 @@ object BackupUi {
 
     // ---------------------------------------------------------------- Revisión de canciones pendientes, una por una
 
-    /**
-     * Cambia UNA canción de la lista en curso a través del reproductor (el servicio la guarda). Se llama en el hilo de la
-     * pantalla. Al terminar avisa con null si quedó confirmada en disco, o con el motivo por el que no se cambió.
-     */
-    fun interface CambioEnCola {
-        fun cambiar(p: Pendiente, elegida: Candidate, alTerminar: (Motivo?) -> Unit)
+    /** La cola en curso, a través de su dueño. Todo se llama en el hilo de la pantalla y avisa en él (null = guardado confirmado). */
+    interface CambioEnCola {
+        fun enMemoria(): List<String>?
+        fun cambiar(p: Pendiente, mostrada: Candidate, alTerminar: (Motivo?) -> Unit)
+        fun reintentar(p: Pendiente, alTerminar: (Motivo?) -> Unit)
     }
 
     /**
-     * Revisión de canciones pendientes, UNA por UNA. Ninguna se cambia sola: la persona elige una canción, ve la original
-     * y cada candidata con sus datos (lo desconocido se marca), y confirma un cambio concreto que solo afecta a esa canción.
-     * Dejar pendiente o quitar de la revisión («no está en mi música») nunca toca la lista.
+     * Revisión de canciones pendientes, UNA por UNA. Ninguna se cambia sola. «Dejar pendiente» y «No está en mi música»
+     * nunca tocan la lista.
      */
     fun revisarPendientes(activity: Activity, cola: CambioEnCola, alTerminar: () -> Unit) {
-        val todas = Backup.pendientes(activity).sortedWith(compareBy({ it.lista }, { it.indice }))
+        if (activity.isFinishing || activity.isDestroyed) return
+        val todas = RevisionPendientes.reconciliar(activity.filesDir, Backup.colaEnDisco(activity), cola.enMemoria())
+            .sortedWith(compareBy({ it.lista }, { it.indice }))
         if (todas.isEmpty()) { alTerminar(); return }
         val etiquetas = todas.map { p ->
-            val marca = if (p.veredicto == Veredicto.AMBIGUA) " · varias posibles" else ""
+            val marca = when {
+                p.solicitada != null -> " · cambio sin guardar"
+                p.candidatas.isEmpty() -> " · sin archivo que proponer"
+                p.candidatas.size > 1 -> " · varias posibles"
+                else -> ""
+            }
             "${p.lista.removeSuffix(".json")} · posición ${p.indice + 1} · ${p.nombre ?: "sin nombre"}$marca"
         }.toTypedArray()
         AlertDialog.Builder(activity)
             .setTitle("Canciones por revisar (${todas.size})")
-            .setItems(etiquetas) { _, i -> detalle(activity, todas[i], cola) { revisarPendientes(activity, cola, alTerminar) } }
+            .setItems(etiquetas) { _, i -> abrir(activity, todas[i], cola) { revisarPendientes(activity, cola, alTerminar) } }
             .setNegativeButton("Cerrar") { _, _ -> alTerminar() }
             .setCancelable(false)
             .show()
     }
 
+    private fun abrir(activity: Activity, p: Pendiente, cola: CambioEnCola, volver: () -> Unit) {
+        val enCola = p.lista == PlaylistRepo.CURRENT
+        val disco = Backup.urisEnDisco(activity, p.lista)
+        val memoria = if (enCola) cola.enMemoria() else null
+        when (RevisionPendientes.estado(p, disco, memoria)) {
+            EstadoCambio.SOLO_EN_MEMORIA -> sinGuardar(activity, p, cola, volver)
+            EstadoCambio.ENTRADA_CAMBIADA, EstadoCambio.SIN_DATOS -> obsoleta(activity, p, volver)
+            EstadoCambio.NO_APLICADO, EstadoCambio.PERSISTIDO -> detalle(activity, p, cola, volver)
+        }
+    }
+
+    private fun sinGuardar(activity: Activity, p: Pendiente, cola: CambioEnCola, volver: () -> Unit) {
+        AlertDialog.Builder(activity).setTitle("Cambio sin guardar").setCancelable(false)
+            .setMessage(Motivo.SIN_GUARDAR.texto)
+            .setPositiveButton("Reintentar guardado") { _, _ -> cola.reintentar(p) { terminado(activity, it, volver) } }
+            .setNegativeButton("Dejar pendiente") { _, _ -> volver() }
+            .show()
+    }
+
+    private fun obsoleta(activity: Activity, p: Pendiente, volver: () -> Unit) {
+        AlertDialog.Builder(activity).setTitle("La lista cambió").setCancelable(false)
+            .setMessage("La posición ${p.indice + 1} de «${p.lista.removeSuffix(".json")}» ya no es la que se revisó. No la cambiaré. " +
+                "Puedes quitarla de la revisión; si la canción sigue sin abrirse, volverá a aparecer al reconectar la carpeta.")
+            .setPositiveButton("Quitar de la revisión") { _, _ -> Backup.quitarPendiente(activity, p); volver() }
+            .setNegativeButton("Dejar pendiente") { _, _ -> volver() }
+            .show()
+    }
+
     private fun detalle(activity: Activity, p: Pendiente, cola: CambioEnCola, volver: () -> Unit) {
         val ref = p.referencia ?: TrackMeta(p.uriOriginal, p.nombre)
-        val sb = StringBuilder("No cambié nada por mi cuenta.\n\nCanción original (${p.lista.removeSuffix(".json")}, posición ${p.indice + 1}):\n")
+        val sb = StringBuilder("No cambié nada por mi cuenta.\n\nCanción original:\n")
         sb.append(lineasTexto(Presentacion.referencia(p))).append("\n")
+        if (p.candidatas.isEmpty()) sb.append("\nNo encontré ningún archivo que proponer en la última revisión.\n")
         p.candidatas.forEachIndexed { i, c ->
             sb.append("\nCandidata ${i + 1}: ${c.nombre}\n")
             sb.append(lineasTexto(Presentacion.candidata(p.referencia, c))).append("\n")
             sb.append(EvidenciaIdentidad.texto(EvidenciaIdentidad.de(ref, c), ref)).append("\n")
         }
-        AlertDialog.Builder(activity).setTitle("Revisar canción").setMessage(sb.toString()).setCancelable(false)
-            .setPositiveButton("Elegir archivo") { _, _ -> elegir(activity, p, ref, cola, volver) }
+        if (p.anteriores.isNotEmpty()) {
+            sb.append("\nPropuestas anteriores (ya no vigentes, no se pueden elegir):\n")
+            for (c in p.anteriores) sb.append(c.nombre).append(" · ").append(Presentacion.tamano(c.bytes)).append('\n')
+        }
+        val b = AlertDialog.Builder(activity).setTitle("Revisar canción").setMessage(sb.toString()).setCancelable(false)
             .setNegativeButton("Dejar pendiente") { _, _ -> volver() }
             .setNeutralButton("No está en mi música") { _, _ -> sinLocalizar(activity, p, volver) }
-            .show()
+        if (p.candidatas.isNotEmpty()) b.setPositiveButton("Elegir archivo") { _, _ -> elegir(activity, p, ref, cola, volver) }
+        b.show()
     }
 
     private fun elegir(activity: Activity, p: Pendiente, ref: TrackMeta, cola: CambioEnCola, volver: () -> Unit) {
@@ -101,17 +139,14 @@ object BackupUi {
             .setMessage("Solo cambiará la canción de la posición ${p.indice + 1} de «${p.lista.removeSuffix(".json")}» " +
                 "(${p.nombre ?: "sin nombre"}) por «${c.nombre}». Ninguna otra canción cambia.\n\n$evidencia")
             .setPositiveButton("Cambiar esta canción") { _, _ ->
-                if (p.lista == PlaylistRepo.CURRENT) {
-                    cola.cambiar(p, c) { motivo -> if (motivo == null) Backup.quitarPendiente(activity, p); terminado(activity, motivo, volver) }
-                } else {
-                    aplicarEnArchivo(activity, p, c, volver)
-                }
+                if (p.lista == PlaylistRepo.CURRENT) cola.cambiar(p, c) { terminado(activity, it, volver) }
+                else aplicarEnArchivo(activity, p, c, volver)
             }
             .setNegativeButton("Cancelar") { _, _ -> volver() }
             .show()
     }
 
-    /** Lista guardada (no la cola en curso): el cambio se hace en un hilo de fondo y se verifica en disco dentro de Backup. */
+    /** Lista guardada (no la cola en curso): se hace en un hilo de fondo y se verifica en disco dentro de Backup. */
     private fun aplicarEnArchivo(activity: Activity, p: Pendiente, c: Candidate, volver: () -> Unit) {
         Thread {
             val motivo: Motivo? = runCatching { Backup.confirmarUna(activity, p, c) }.fold(
@@ -124,8 +159,8 @@ object BackupUi {
 
     private fun sinLocalizar(activity: Activity, p: Pendiente, volver: () -> Unit) {
         AlertDialog.Builder(activity).setTitle("¿Dejar esta canción como está?").setCancelable(false)
-            .setMessage("La lista no cambia: la canción se quita de la revisión y se queda tal cual. Puedes volver a encontrarla " +
-                "si reconectas la carpeta más adelante.")
+            .setMessage("La lista no cambia: la canción se quita de la revisión y se queda tal cual. Si sigue sin abrirse, " +
+                "volverá a aparecer al reconectar la carpeta.")
             .setPositiveButton("Sí, dejarla") { _, _ -> Backup.quitarPendiente(activity, p); volver() }
             .setNegativeButton("Cancelar") { _, _ -> volver() }
             .show()

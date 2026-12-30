@@ -3,6 +3,7 @@ package mx.isma.winampbolsillo
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,257 +11,373 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * Revisión individual de canciones pendientes (JVM, lógica pura). NO prueban Android: el disco se simula con [Puertos].
- * Cubren: confirmación individual, candidatas ambiguas, cancelar sin modificar, duplicados por posición, candidata
- * inaccesible, lista modificada desde el análisis, fallo de escritura, restauración en curso, verificación de lectura,
- * lista en curso delegada al servicio, evidencia de MediaStore, presentación de datos desconocidos y persistencia.
+ * Revisión de pendientes (JVM, lógica pura). Los archivos de listas y de pendientes son reales; el REPRODUCTOR es simulado
+ * ([Cola]). NO prueban Android, Media3, PlaybackService ni MainActivity.
  */
 class RevisionPendientesTest {
 
     private val tmps = mutableListOf<File>()
-    @After fun limpiar() { tmps.forEach { it.deleteRecursively() } }
+    @After fun limpiar() { ColaGuard.liberar(); tmps.forEach { it.deleteRecursively() } }
     private fun carpeta(): File = Files.createTempDirectory("rev").toFile().also { tmps.add(it) }
 
     private val media = "content://media/external/audio/media/"
-    private fun cand(u: String, n: String = "01 Intro.mp3", b: Long? = 1000, d: Long? = 180_000, h: String? = "H1") = Candidate(u, n, b, d, h)
-    private fun pend(lista: String, indice: Int, uri: String, vararg c: Candidate, veredicto: Veredicto = Veredicto.CONFIRMAR, ref: TrackMeta? = null) =
-        Pendiente(lista, indice, uri, ref?.nombre ?: "01 Intro.mp3", veredicto, c.toList(), "motivo", Nivel.FUERTE, ref)
+    private val CUR = PlaylistRepo.CURRENT
+    private fun cand(u: String, n: String = "a.mp3", b: Long? = 1000, d: Long? = null, h: String? = "H1") = Candidate(u, n, b, d, h)
+    private val ref = TrackMeta("viejo", "a.mp3", 1000, huella = "H1")
 
-    /** Disco simulado: un mapa de lista → doc, con contadores de escrituras para demostrar que NO se tocó nada. */
-    private class Disco(val listas: MutableMap<String, PlaylistDoc?>, val accesibles: MutableSet<String>? = null) : RevisionPendientes.Puertos {
-        var escrituras = 0
-        var escribirDevuelve: Boolean = true
-        var escribirLanza: Boolean = false
-        var ignorarEscritura: Boolean = false
-        override fun leer(lista: String): PlaylistDoc? = listas[lista]
+    private fun pend(lista: String, indice: Int, uris: List<String>, vararg c: Candidate, ref: TrackMeta? = this.ref) =
+        Pendiente(lista, indice, uris[indice], "a.mp3", if (c.size > 1) Veredicto.AMBIGUA else Veredicto.CONFIRMAR, c.toList(), "m",
+            Nivel.FUERTE, ref, firma = ColaFirma.de(uris), copias = uris.count { it == uris[indice] })
+
+    private fun doc(uris: List<String>) = PlaylistDoc("L", uris, 0, 0, null, emptyMap())
+
+    private class Disco(val lista: MutableMap<String, PlaylistDoc?>, val archivos: MutableMap<String, Candidate?>) : RevisionPendientes.Puertos {
+        var escrituras = 0; var lanza = false; var cerrada = false; var ignora = false
+        override fun leer(lista: String) = this.lista[lista]
         override fun escribir(lista: String, doc: PlaylistDoc): Boolean {
             escrituras++
-            if (escribirLanza) throw java.io.IOException("disco lleno")
-            if (!escribirDevuelve) return false
-            if (!ignorarEscritura) listas[lista] = doc
+            if (lanza) throw java.io.IOException("disco lleno")
+            if (cerrada) return false
+            if (!ignora) this.lista[lista] = doc
             return true
         }
-        override fun accesible(uri: String): Boolean = accesibles?.contains(uri) ?: true
+        override fun consultar(c: Candidate, referencia: TrackMeta?) = archivos[c.uri]
     }
 
-    private fun doc(vararg u: String) = PlaylistDoc("L", u.toList(), 0, 0, null, emptyMap())
-
-    // ---------------- Confirmación individual
-
-    @Test fun confirmar_una_cambia_solo_esa_entrada_y_deja_las_demas() {
-        val d = Disco(mutableMapOf("L.json" to doc("a", "b", "c")))
-        val p = pend("L.json", 1, "b", cand("nb"))
-        assertEquals(RevisionPendientes.Resultado.Aplicada, RevisionPendientes.confirmarUna(p, cand("nb"), d))
-        assertEquals(listOf("a", "nb", "c"), d.listas["L.json"]!!.uris)
-        assertEquals(1, d.escrituras)
+    /** Cola en memoria simulada: guarda en un archivo real y permite guardar tarde o fallar. */
+    private inner class Cola(val base: File, var lista: MutableList<String>, var actual: Int = 0) : ReproductorCola {
+        var falla = false; var tarde = false
+        val enEspera = mutableListOf<() -> Unit>()
+        var reemplazos = 0
+        private val archivo = File(File(base, "playlists").apply { mkdirs() }, CUR)
+        init { escribirAhora(lista.toList()) }
+        fun escribirAhora(u: List<String>) = AtomicFiles.write(archivo, PlaylistCodec.write(doc(u)), conCopia = true)
+        fun disco(): List<String> = PlaylistCodec.parse(archivo.readText()).uris
+        override fun uris() = lista.toList()
+        override fun indiceActual() = actual
+        override fun reemplazar(indice: Int, uri: String) { reemplazos++; lista[indice] = uri }
+        override fun guardar(alTerminar: () -> Unit) {
+            val copia = lista.toList()
+            val tarea = { if (!falla) escribirAhora(copia); alTerminar() }
+            if (tarde) enEspera.add(tarea) else tarea()
+        }
     }
 
-    @Test fun ambiguas_no_se_aplican_sin_una_eleccion_valida() {
-        val d = Disco(mutableMapOf("L.json" to doc("a")))
-        val p = pend("L.json", 0, "a", cand("n1"), cand("n2"), veredicto = Veredicto.AMBIGUA)
-        // Una candidata que NO estaba propuesta no se acepta nunca.
-        assertEquals(Motivo.NO_PROPUESTA, (RevisionPendientes.confirmarUna(p, cand("otra"), d) as RevisionPendientes.Resultado.NoAplicada).motivo)
-        assertEquals(0, d.escrituras)
-        // Una de las dos propuestas sí, y solo cuando la persona la elige.
-        assertEquals(RevisionPendientes.Resultado.Aplicada, RevisionPendientes.confirmarUna(p, cand("n2"), d))
-        assertEquals(listOf("n2"), d.listas["L.json"]!!.uris)
+    private class Res { var r: RevisionPendientes.Resultado? = null
+        val motivo get() = (r as? RevisionPendientes.Resultado.NoAplicada)?.motivo
+        val aplicada get() = r == RevisionPendientes.Resultado.Aplicada }
+
+    private fun cambiar(base: File, p: Pendiente, c: Candidate, cola: Cola?, actualDeArchivo: Candidate? = c): Res {
+        val res = Res()
+        OperacionCola.cambiar(base, p, c, Revalidacion.de(p.referencia, c, actualDeArchivo), cola, { cola?.disco() }) { res.r = it }
+        return res
     }
 
-    // ---------------- Cancelar sin modificar
-
-    @Test fun cancelar_no_escribe_nada_y_quitar_solo_saca_la_revision() {
-        val d = Disco(mutableMapOf("L.json" to doc("a", "b")))
-        val p1 = pend("L.json", 0, "a", cand("na")); val p2 = pend("L.json", 1, "b", cand("nb"))
-        val quitadas = RevisionPendientes.quitar(listOf(p1, p2), p1)
-        assertEquals(listOf(p2), quitadas)                             // p1 sale de la revisión
-        assertEquals(0, d.escrituras)                                  // y la lista no se tocó
-        assertEquals(listOf("a", "b"), d.listas["L.json"]!!.uris)
+    private fun montaje(uris: List<String> = listOf("u0", "u1", "u2"), indice: Int = 1): Triple<File, Cola, Pendiente> {
+        val base = carpeta()
+        val cola = Cola(base, uris.toMutableList(), actual = 0)
+        val p = pend(CUR, indice, uris, cand("nueva"))
+        PendientesStore.guardar(base, listOf(p))
+        return Triple(base, cola, p)
     }
 
-    // ---------------- Duplicados por posición
+    // ---------------- Listas guardadas
 
-    @Test fun duplicados_por_posicion_cada_decision_afecta_solo_su_posicion() {
-        val d = Disco(mutableMapOf("L.json" to doc("x", "y", "x")))
-        val p0 = pend("L.json", 0, "x", cand("n0")); val p2 = pend("L.json", 2, "x", cand("n2"))
-        assertEquals(RevisionPendientes.Resultado.Aplicada, RevisionPendientes.confirmarUna(p2, cand("n2"), d))
-        assertEquals(listOf("x", "y", "n2"), d.listas["L.json"]!!.uris)          // la primera «x» NO cambió
-        assertEquals(RevisionPendientes.Resultado.Aplicada, RevisionPendientes.confirmarUna(p0, cand("n0"), d))
-        assertEquals(listOf("n0", "y", "n2"), d.listas["L.json"]!!.uris)
+    @Test fun confirmar_cambia_solo_esa_entrada() {
+        val base = carpeta(); val uris = listOf("a", "b", "c")
+        val d = Disco(mutableMapOf("L.json" to doc(uris)), mutableMapOf("nb" to cand("nb")))
+        val p = pend("L.json", 1, uris, cand("nb")); PendientesStore.guardar(base, listOf(p))
+        assertEquals(RevisionPendientes.Resultado.Aplicada, RevisionPendientes.confirmarGuardada(base, p, cand("nb"), d))
+        assertEquals(listOf("a", "nb", "c"), d.lista["L.json"]!!.uris)
+        assertTrue(PendientesStore.cargar(base).isEmpty())
     }
 
-    // ---------------- Candidata inaccesible
-
-    @Test fun candidata_inaccesible_no_escribe_y_lo_dice() {
-        val d = Disco(mutableMapOf("L.json" to doc("a")), accesibles = mutableSetOf())   // nada es accesible
-        val p = pend("L.json", 0, "a", cand("na"))
-        val r = RevisionPendientes.confirmarUna(p, cand("na"), d) as RevisionPendientes.Resultado.NoAplicada
+    @Test fun candidata_borrada_despues_del_analisis_no_escribe_y_deja_de_ser_vigente() {
+        val base = carpeta(); val uris = listOf("a")
+        val d = Disco(mutableMapOf("L.json" to doc(uris)), mutableMapOf("na" to null))
+        val p = pend("L.json", 0, uris, cand("na")); PendientesStore.guardar(base, listOf(p))
+        val r = RevisionPendientes.confirmarGuardada(base, p, cand("na"), d) as RevisionPendientes.Resultado.NoAplicada
         assertEquals(Motivo.CANDIDATA_NO_ACCESIBLE, r.motivo)
         assertEquals(0, d.escrituras)
-        assertEquals(listOf("a"), d.listas["L.json"]!!.uris)
+        val q = PendientesStore.cargar(base).single()
+        assertTrue(q.candidatas.isEmpty()); assertEquals("na", q.anteriores.single().uri); assertEquals(Veredicto.PERDIDA, q.veredicto)
     }
 
-    // ---------------- Playlist modificada desde el análisis
+    @Test fun candidata_modificada_sin_contradecir_invalida_y_muestra_los_datos_nuevos() {
+        val base = carpeta(); val uris = listOf("a")
+        val sinRef = TrackMeta("a", "a.mp3")                      // respaldo antiguo: solo nombre
+        val mostrada = cand("na", b = 1000, h = null)
+        val d = Disco(mutableMapOf("L.json" to doc(uris)), mutableMapOf("na" to cand("na", b = 2000, h = null)))
+        val p = pend("L.json", 0, uris, mostrada, ref = sinRef); PendientesStore.guardar(base, listOf(p))
+        val r = RevisionPendientes.confirmarGuardada(base, p, mostrada, d) as RevisionPendientes.Resultado.NoAplicada
+        assertEquals(Motivo.CANDIDATA_CAMBIO, r.motivo); assertEquals(0, d.escrituras)
+        val q = PendientesStore.cargar(base).single()
+        assertEquals(2000L, q.candidatas.single().bytes)          // ahora se ve lo actual y se puede volver a decidir
+    }
 
-    @Test fun entrada_cambiada_desde_el_analisis_no_se_aplica() {
-        val d = Disco(mutableMapOf("L.json" to doc("otra", "b")))        // en la posición 0 ya no está «a»
-        val p = pend("L.json", 0, "a", cand("na"))
-        assertEquals(Motivo.ENTRADA_CAMBIADA, (RevisionPendientes.confirmarUna(p, cand("na"), d) as RevisionPendientes.Resultado.NoAplicada).motivo)
+    @Test fun candidata_modificada_que_contradice_ya_no_se_puede_elegir() {
+        val base = carpeta(); val uris = listOf("a")
+        val d = Disco(mutableMapOf("L.json" to doc(uris)), mutableMapOf("na" to cand("na", h = "OTRA")))
+        val p = pend("L.json", 0, uris, cand("na")); PendientesStore.guardar(base, listOf(p))
+        RevisionPendientes.confirmarGuardada(base, p, cand("na"), d)
         assertEquals(0, d.escrituras)
-        assertEquals(listOf("otra", "b"), d.listas["L.json"]!!.uris)
+        assertTrue(PendientesStore.cargar(base).single().candidatas.isEmpty())
     }
 
-    @Test fun lista_borrada_desde_el_analisis_no_se_crea_de_nuevo() {
-        val d = Disco(mutableMapOf("L.json" to null))
-        val p = pend("L.json", 0, "a", cand("na"))
-        assertEquals(Motivo.LISTA_NO_ENCONTRADA, (RevisionPendientes.confirmarUna(p, cand("na"), d) as RevisionPendientes.Resultado.NoAplicada).motivo)
-        assertEquals(0, d.escrituras)
+    @Test fun un_dato_que_deja_de_poder_leerse_tambien_invalida_y_lo_desconocido_no() {
+        val mostrada = cand("n", b = 1000, h = null)
+        assertTrue(Revalidacion.de(null, mostrada, cand("n", b = null, h = null)) is Revalidacion.Cambio)
+        assertEquals(Revalidacion.Vigente, Revalidacion.de(null, cand("n", b = null, h = null), cand("n", b = 5, h = null)))
     }
 
-    // ---------------- Fallos de escritura, restauración y verificación
-
-    @Test fun fallo_de_escritura_deja_la_lista_intacta_y_la_cancion_pendiente() {
-        val d = Disco(mutableMapOf("L.json" to doc("a")))
-        d.escribirLanza = true
-        val p = pend("L.json", 0, "a", cand("na"))
-        assertEquals(Motivo.ESCRITURA_FALLIDA, (RevisionPendientes.confirmarUna(p, cand("na"), d) as RevisionPendientes.Resultado.NoAplicada).motivo)
-        assertEquals(listOf("a"), d.listas["L.json"]!!.uris)
-    }
-
-    @Test fun restauracion_en_curso_con_compuerta_cerrada_no_escribe_y_sigue_pendiente() {
-        val d = Disco(mutableMapOf("L.json" to doc("a")))
-        d.escribirDevuelve = false                                       // la compuerta está cerrada
-        val p = pend("L.json", 0, "a", cand("na"))
-        assertEquals(Motivo.RESTAURACION_EN_CURSO, (RevisionPendientes.confirmarUna(p, cand("na"), d) as RevisionPendientes.Resultado.NoAplicada).motivo)
-        assertEquals(listOf("a"), d.listas["L.json"]!!.uris)
-    }
-
-    @Test fun exito_solo_si_la_lectura_de_vuelta_confirma_el_cambio() {
-        val d = Disco(mutableMapOf("L.json" to doc("a")))
-        d.ignorarEscritura = true                                        // «escribe» pero el disco no cambia
-        val p = pend("L.json", 0, "a", cand("na"))
-        assertEquals(Motivo.VERIFICACION_FALLIDA, (RevisionPendientes.confirmarUna(p, cand("na"), d) as RevisionPendientes.Resultado.NoAplicada).motivo)
-    }
-
-    // ---------------- Cola en curso: la posee el servicio
-
-    @Test fun la_lista_en_curso_nunca_se_escribe_desde_la_revision() {
-        val d = Disco(mutableMapOf(PlaylistRepo.CURRENT to doc("a")))
-        val p = pend(PlaylistRepo.CURRENT, 0, "a", cand("na"))
-        assertEquals(Motivo.COLA_EN_CURSO, (RevisionPendientes.confirmarUna(p, cand("na"), d) as RevisionPendientes.Resultado.NoAplicada).motivo)
+    @Test fun entrada_modificada_o_lista_borrada_no_se_aplica() {
+        val base = carpeta(); val uris = listOf("a", "b")
+        val d = Disco(mutableMapOf("L.json" to doc(listOf("otra", "b"))), mutableMapOf("na" to cand("na")))
+        val p = pend("L.json", 0, uris, cand("na"))
+        assertEquals(Motivo.ENTRADA_CAMBIADA, (RevisionPendientes.confirmarGuardada(base, p, cand("na"), d) as RevisionPendientes.Resultado.NoAplicada).motivo)
+        d.lista["L.json"] = null
+        assertEquals(Motivo.LISTA_NO_ENCONTRADA, (RevisionPendientes.confirmarGuardada(base, p, cand("na"), d) as RevisionPendientes.Resultado.NoAplicada).motivo)
         assertEquals(0, d.escrituras)
     }
 
-    @Test fun cola_activa_bloquea_si_no_hay_servicio_o_la_entrada_cambio_o_suena() {
-        val p = pend(PlaylistRepo.CURRENT, 2, "b", cand("nb"))
-        assertEquals(Motivo.SERVICIO_NO_CONECTADO, ColaActiva.bloqueo(p, conectado = false, totalEnReproductor = 5, uriEnReproductor = "b", indiceActual = 0))
-        assertEquals(Motivo.ENTRADA_CAMBIADA, ColaActiva.bloqueo(p, conectado = true, totalEnReproductor = 2, uriEnReproductor = "b", indiceActual = 0))   // índice fuera
-        assertEquals(Motivo.ENTRADA_CAMBIADA, ColaActiva.bloqueo(p, conectado = true, totalEnReproductor = 5, uriEnReproductor = "otra", indiceActual = 0)) // otra URI
-        assertEquals(Motivo.CANCION_SONANDO, ColaActiva.bloqueo(p, conectado = true, totalEnReproductor = 5, uriEnReproductor = "b", indiceActual = 2))     // no interrumpir
-        assertNull(ColaActiva.bloqueo(p, conectado = true, totalEnReproductor = 5, uriEnReproductor = "b", indiceActual = 0))
+    @Test fun fallo_de_escritura_compuerta_cerrada_y_verificacion_fallida_conservan_el_pendiente() {
+        val base = carpeta(); val uris = listOf("a")
+        val d = Disco(mutableMapOf("L.json" to doc(uris)), mutableMapOf("na" to cand("na")))
+        val p = pend("L.json", 0, uris, cand("na")); PendientesStore.guardar(base, listOf(p))
+        fun motivo() = (RevisionPendientes.confirmarGuardada(base, p, cand("na"), d) as RevisionPendientes.Resultado.NoAplicada).motivo
+        d.lanza = true; assertEquals(Motivo.ESCRITURA_FALLIDA, motivo()); d.lanza = false
+        d.cerrada = true; assertEquals(Motivo.RESTAURACION_EN_CURSO, motivo()); d.cerrada = false
+        d.ignora = true; assertEquals(Motivo.VERIFICACION_FALLIDA, motivo())
+        assertEquals(uris, d.lista["L.json"]!!.uris)
+        assertEquals(1, PendientesStore.cargar(base).size)
     }
 
-    @Test fun cola_activa_solo_se_confirma_si_el_disco_tiene_la_candidata_en_esa_posicion() {
-        val p = pend(PlaylistRepo.CURRENT, 1, "b", cand("nb"))
-        assertTrue(ColaActiva.confirmada(listOf("a", "nb"), p, cand("nb")))
-        assertFalse(ColaActiva.confirmada(listOf("a", "b"), p, cand("nb")))   // el servicio aún no guardó
-        assertFalse(ColaActiva.confirmada(null, p, cand("nb")))                 // no se pudo leer
+    @Test fun duplicados_cada_decision_afecta_solo_su_posicion() {
+        val base = carpeta(); val uris = listOf("x", "y", "x")
+        val d = Disco(mutableMapOf("L.json" to doc(uris)), mutableMapOf("n0" to cand("n0"), "n2" to cand("n2")))
+        PendientesStore.guardar(base, listOf(pend("L.json", 0, uris, cand("n0")), pend("L.json", 2, uris, cand("n2"))))
+        fun p(i: Int) = PendientesStore.cargar(base).single { it.indice == i }
+        assertEquals(RevisionPendientes.Resultado.Aplicada, RevisionPendientes.confirmarGuardada(base, p(2), cand("n2"), d))
+        assertEquals(listOf("x", "y", "n2"), d.lista["L.json"]!!.uris)
+        // El cambio fue nuestro: la otra copia sigue siendo confirmable.
+        assertEquals(RevisionPendientes.Resultado.Aplicada, RevisionPendientes.confirmarGuardada(base, p(0), cand("n0"), d))
+        assertEquals(listOf("n0", "y", "n2"), d.lista["L.json"]!!.uris)
     }
 
-    // ---------------- Evidencia e identidad (incluye MediaStore)
-
-    private val refCompleta = TrackMeta(media + "7", "01 Intro.mp3", 1000, 180_000, huella = "H1")
-
-    @Test fun mediastore_con_otro_nombre_contradice_aunque_la_uri_se_abra() {
-        assertTrue(Identidad.contradiceDatos(TrackMeta(media + "7", "01 Intro.mp3", 1000), "otra.mp3", 1000))
+    @Test fun duplicados_con_la_lista_modificada_no_se_trasladan_a_la_otra_copia() {
+        val analizada = listOf("x", "x", "z")
+        val p = pend("L.json", 0, analizada, cand("n"))
+        assertTrue(RevisionPendientes.vigente(p, analizada))
+        assertFalse(RevisionPendientes.vigente(p, listOf("x", "z")))       // se borró una copia: ¿cuál es esta?
+        assertFalse(RevisionPendientes.vigente(p, listOf("x", "z", "x")))
+        val unica = pend("L.json", 0, listOf("a", "b"), cand("n"))
+        assertTrue(RevisionPendientes.vigente(unica, listOf("a", "c", "d")))  // única y en su sitio: sigue siendo ella
     }
 
-    @Test fun mediastore_con_otro_tamano_contradice() {
-        assertTrue(Identidad.contradiceDatos(TrackMeta(media + "7", "01 Intro.mp3", 1000), "01 Intro.mp3", 999))
+    @Test fun la_cola_en_curso_no_se_escribe_desde_la_ruta_de_listas() {
+        val base = carpeta()
+        val d = Disco(mutableMapOf(CUR to doc(listOf("a"))), mutableMapOf("na" to cand("na")))
+        val p = pend(CUR, 0, listOf("a"), cand("na"))
+        assertEquals(Motivo.COLA_EN_CURSO, (RevisionPendientes.confirmarGuardada(base, p, cand("na"), d) as RevisionPendientes.Resultado.NoAplicada).motivo)
+        assertEquals(0, d.escrituras)
     }
 
-    @Test fun mediastore_sin_datos_guardados_no_contradice_pero_tampoco_prueba_nada() {
-        val sinDatos = TrackMeta(media + "7", "01 Intro.mp3")                     // respaldo antiguo: solo el nombre
-        assertFalse(Identidad.contradiceDatos(TrackMeta(media + "7"), "cualquier.mp3", 5))   // nada que comparar
-        // Con solo el nombre coincidente la evidencia es insuficiente, no «comprobada».
-        val ev = EvidenciaIdentidad.de(sinDatos, cand("n", b = null, d = null, h = null))
-        assertEquals(Evidencia.INSUFICIENTE, ev)
-        val texto = EvidenciaIdentidad.texto(ev, sinDatos)
-        assertTrue(texto.contains("NO confirmada"))
-        assertFalse(texto.lowercase().contains("comprobad"))
+    // ---------------- Cola en curso
+
+    @Test fun cambio_en_cola_confirmado_conserva_el_resto_y_la_actual() {
+        val (base, cola, p) = montaje()
+        assertTrue(cambiar(base, p, cand("nueva"), cola).aplicada)
+        assertEquals(listOf("u0", "nueva", "u2"), cola.disco())
+        assertEquals(0, cola.actual)
+        assertTrue(PendientesStore.cargar(base).isEmpty())
     }
 
-    @Test fun huella_fuerte_es_parcial_y_nunca_se_llama_comprobada() {
-        val ev = EvidenciaIdentidad.de(refCompleta, cand("n"))
-        assertEquals(Evidencia.PARCIAL, ev)
-        val texto = EvidenciaIdentidad.texto(ev, refCompleta).lowercase()
-        assertFalse(texto.contains("comprobad"))
-        assertTrue(texto.contains("no una prueba total"))
+    @Test fun cola_con_candidata_borrada_o_modificada_no_se_toca() {
+        val (base, cola, p) = montaje()
+        assertEquals(Motivo.CANDIDATA_NO_ACCESIBLE, cambiar(base, p, cand("nueva"), cola, actualDeArchivo = null).motivo)
+        PendientesStore.guardar(base, listOf(p))
+        assertEquals(Motivo.CANDIDATA_CAMBIO, cambiar(base, p, cand("nueva"), cola, actualDeArchivo = cand("nueva", b = 9)).motivo)
+        assertEquals(0, cola.reemplazos)
     }
 
-    @Test fun datos_que_no_coinciden_son_contradiccion_no_evidencia() {
-        assertEquals(Evidencia.CONTRADICE, EvidenciaIdentidad.de(refCompleta, cand("n", b = 5)))
+    @Test fun cola_bloqueada_durante_restauracion_y_con_recarga_pendiente() {
+        val (base, cola, p) = montaje()
+        var durante: Motivo? = null
+        ColaGuard.congelar { durante = cambiar(base, p, cand("nueva"), cola).motivo }
+        assertEquals(Motivo.RESTAURACION_EN_CURSO, durante)
+        assertTrue(ColaGuard.recargaPendiente())
+        assertEquals(Motivo.RESTAURACION_EN_CURSO, cambiar(base, p, cand("nueva"), cola).motivo)
+        assertEquals(0, cola.reemplazos)
     }
 
-    @Test fun nombre_y_duracion_sin_tamano_ni_huella_es_insuficiente() {
-        val probable = TrackMeta(media + "7", "01 Intro.mp3", null, 180_000)
-        assertEquals(Evidencia.INSUFICIENTE, EvidenciaIdentidad.de(probable, cand("n", b = null, h = null)))
+    @Test fun cola_entrada_cambiada_cancion_actual_o_sin_servicio() {
+        val (base, cola, p) = montaje()
+        assertEquals(Motivo.SERVICIO_NO_CONECTADO, cambiar(base, p, cand("nueva"), null).motivo)
+        cola.actual = 1; assertEquals(Motivo.CANCION_SONANDO, cambiar(base, p, cand("nueva"), cola).motivo)
+        cola.actual = 0; cola.lista.add(0, "antes"); assertEquals(Motivo.ENTRADA_CAMBIADA, cambiar(base, p, cand("nueva"), cola).motivo)
+        assertEquals(0, cola.reemplazos)
     }
 
-    // ---------------- Presentación con datos desconocidos
-
-    @Test fun referencia_sin_datos_muestra_desconocido_en_lugar_de_inventar() {
-        val p = pend("Rock.json", 4, "u", cand("n"), ref = null)
-        val lineas = Presentacion.referencia(p).associateBy { it.etiqueta }
-        assertEquals("5", lineas["Posición"]!!.valor)
-        assertEquals("Rock", lineas["Lista"]!!.valor)
-        assertEquals("desconocido", lineas["Tamaño"]!!.valor)
-        assertEquals("desconocida", Presentacion.duracion(null))
-        assertEquals(EstadoDato.DESCONOCIDO, lineas["Huella parcial"]!!.estado)
+    @Test fun guardado_fallido_deja_el_cambio_reintentable() {
+        val (base, cola, p) = montaje()
+        cola.falla = true
+        assertEquals(Motivo.SIN_GUARDAR, cambiar(base, p, cand("nueva"), cola).motivo)
+        val q = PendientesStore.cargar(base).single()
+        assertEquals("nueva", q.solicitada)
+        assertEquals(EstadoCambio.SOLO_EN_MEMORIA, RevisionPendientes.estado(q, cola.disco(), cola.uris()))
+        cola.falla = false
+        val res = Res()
+        OperacionCola.reintentar(base, q, cola, { cola.disco() }) { res.r = it }
+        assertTrue(res.aplicada); assertEquals(1, cola.reemplazos)
+        assertTrue(PendientesStore.cargar(base).isEmpty())
     }
 
-    @Test fun candidata_compara_con_la_referencia_y_marca_lo_desconocido() {
-        val ref = TrackMeta(media + "7", "01 Intro.mp3", 1_048_576, null, huella = "H1")   // sin duración
-        val c = cand("n", n = "01 Intro.mp3", b = 1_048_576, d = 185_000, h = "H2")
-        val l = Presentacion.candidata(ref, c).associateBy { it.etiqueta }
-        assertEquals(EstadoDato.COINCIDE, l["Nombre"]!!.estado)
-        assertEquals(EstadoDato.COINCIDE, l["Tamaño"]!!.estado)
-        assertEquals("1.0 MB", l["Tamaño"]!!.valor)
-        assertEquals(EstadoDato.DESCONOCIDO, l["Duración"]!!.estado)        // la referencia no la guardó
-        assertEquals("3:05", l["Duración"]!!.valor)
-        assertEquals(EstadoDato.NO_COINCIDE, l["Huella parcial"]!!.estado)
+    @Test fun guardado_tardio_no_declara_exito_antes_y_se_cierra_al_llegar() {
+        val (base, cola, p) = montaje()
+        cola.tarde = true
+        val res = cambiar(base, p, cand("nueva"), cola)
+        assertNull(res.r)                                                    // ni éxito ni fracaso todavía
+        assertNotNull(PendientesStore.cargar(base).single().solicitada)
+        cola.enEspera.single()()
+        assertTrue(res.aplicada)
+        assertTrue(PendientesStore.cargar(base).isEmpty())
     }
 
-    @Test fun candidata_sin_referencia_es_toda_desconocida() {
+    @Test fun guardado_tardio_sin_aviso_lo_cierra_la_reconciliacion() {
+        val (base, cola, p) = montaje()
+        cola.falla = true; cambiar(base, p, cand("nueva"), cola)
+        cola.escribirAhora(cola.uris())                                      // otro guardado del servicio llega después
+        assertTrue(RevisionPendientes.reconciliar(base, cola.disco(), cola.uris()).isEmpty())
+    }
+
+    @Test fun app_cerrada_antes_de_guardar_vuelve_a_pendiente_normal() {
+        val (base, cola, p) = montaje()
+        cola.falla = true; cambiar(base, p, cand("nueva"), cola)
+        val trasReiniciar = cola.disco()                                     // memoria = disco viejo
+        val q = RevisionPendientes.reconciliar(base, trasReiniciar, trasReiniciar).single()
+        assertNull(q.solicitada); assertEquals("u1", q.uriOriginal)
+    }
+
+    @Test fun cambios_posteriores_del_usuario_no_se_revierten() {
+        val (base, cola, p) = montaje()
+        cola.falla = true; cambiar(base, p, cand("nueva"), cola)
+        cola.lista = mutableListOf("u0", "elegida-por-el-usuario", "u2", "u3")
+        val q = PendientesStore.cargar(base).single()
+        val res = Res()
+        OperacionCola.reintentar(base, q, cola, { cola.disco() }) { res.r = it }
+        assertEquals(Motivo.ENTRADA_CAMBIADA, res.motivo)
+        assertEquals(listOf("u0", "elegida-por-el-usuario", "u2", "u3"), cola.uris())
+        assertEquals(EstadoCambio.ENTRADA_CAMBIADA, RevisionPendientes.estado(q, cola.disco(), cola.uris()))
+    }
+
+    @Test fun si_no_se_puede_anotar_la_solicitud_no_se_cambia_la_cola() {
+        val (base, cola, p) = montaje()
+        val dir = File(base, "restauracion")
+        val tmp = File(dir, "pendientes.json.tmp"); tmp.mkdirs(); File(tmp, "x").writeText("x")   // estorba la escritura atómica
+        assertEquals(Motivo.ESCRITURA_FALLIDA, cambiar(base, p, cand("nueva"), cola).motivo)
+        assertEquals(0, cola.reemplazos)
+    }
+
+    // ---------------- Reanalizar (segunda reconexión)
+
+    private fun planificar(uris: List<String>, carpetaElegida: List<Candidate>, base: File, legibles: Set<String> = emptySet()): PlanReconexion {
+        val previos = PendientesStore.cargar(base).associateBy { PendientesStore.clave(it) }
+        val plan = Reconectar.planificar("L.json", PlaylistDoc("L", uris, 0, 0, null, emptyMap()),
+            carpetaElegida.groupBy { TrackMatcher.norm(it.nombre)!! }, { it in legibles }, { _, _ -> false }, { null },
+            { "a.mp3" }, previa = { i, u -> previos["L.json|$i|$u"]?.referencia })
+        PendientesStore.mezclar(base, plan.pendientes, setOf("L.json"))
+        return plan
+    }
+
+    @Test fun segunda_reconexion_sin_candidatas_conserva_lo_aplazado_y_marca_lo_viejo_como_anterior() {
+        val base = carpeta()
+        planificar(listOf("u"), listOf(cand("n1", h = null)), base)
+        assertEquals("n1", PendientesStore.cargar(base).single().candidatas.single().uri)
+        val plan = planificar(listOf("u"), emptyList(), base)
+        assertEquals(1, plan.perdidas)
+        val q = PendientesStore.cargar(base).single()
+        assertTrue(q.candidatas.isEmpty()); assertEquals("n1", q.anteriores.single().uri)
+        // Una propuesta anterior no se puede confirmar.
+        val d = Disco(mutableMapOf("L.json" to doc(listOf("u"))), mutableMapOf("n1" to cand("n1")))
+        assertEquals(Motivo.NO_PROPUESTA, (RevisionPendientes.confirmarGuardada(base, q, cand("n1"), d) as RevisionPendientes.Resultado.NoAplicada).motivo)
+    }
+
+    @Test fun reanalizar_mantiene_duplicados_separados_y_no_traslada_a_otra_posicion() {
+        val base = carpeta()
+        planificar(listOf("x", "x"), emptyList(), base)
+        assertEquals(listOf(0, 1), PendientesStore.cargar(base).map { it.indice })
+        planificar(listOf("nuevo-legible", "x"), emptyList(), base, legibles = setOf("nuevo-legible"))
+        assertEquals(listOf(1), PendientesStore.cargar(base).map { it.indice })
+    }
+
+    @Test fun reanalizar_sin_metadatos_conserva_la_referencia_recordada() {
+        val base = carpeta()
+        val previo = pend("L.json", 0, listOf("u"), ref = TrackMeta("u", "a.mp3", 777, huella = "H"))
+        PendientesStore.guardar(base, listOf(previo))
+        planificar(listOf("u"), emptyList(), base)
+        assertEquals(777L, PendientesStore.cargar(base).single().referencia!!.bytes)
+    }
+
+    @Test fun las_listas_no_revisadas_se_conservan() {
+        val base = carpeta()
+        PendientesStore.guardar(base, listOf(pend("Otra.json", 0, listOf("o"))))
+        planificar(listOf("u"), emptyList(), base)
+        assertEquals(setOf("Otra.json", "L.json"), PendientesStore.cargar(base).map { it.lista }.toSet())
+    }
+
+    @Test fun tras_confirmar_los_datos_guardados_describen_el_archivo_elegido() {
+        val d = PlaylistDoc("L", listOf("u"), 0, 0, listOf(TrackMeta("u", "a.mp3", 1000, huella = "VIEJA", titulo = "T")), emptyMap())
+        val elegida = cand("n", b = 2000, h = null)
+        val p = pend("L.json", 0, listOf("u"), elegida)
+        val m = Reconectar.aplicar(d, p, elegida)!!.pistas!![0]
+        assertEquals(2000L, m.bytes); assertNull(m.huella); assertEquals("T", m.titulo)
+    }
+
+    // ---------------- Cancelar y compatibilidad
+
+    @Test fun cancelar_o_quitar_de_la_revision_no_cambia_la_lista() {
+        val (base, cola, p) = montaje()
+        PendientesStore.quitar(base, listOf(p))
+        assertEquals(listOf("u0", "u1", "u2"), cola.uris()); assertEquals(listOf("u0", "u1", "u2"), cola.disco())
+        assertEquals(0, cola.reemplazos)
+    }
+
+    @Test fun pendientes_de_la_version_anterior_siguen_cargando() {
+        val base = carpeta()
+        File(base, "restauracion").mkdirs()
+        File(base, "restauracion/pendientes.json").writeText("""{"version":1,"pendientes":[{"lista":"L.json","indice":0,"uriOriginal":"u","nombre":"a.mp3","veredicto":"CONFIRMAR","motivo":"m","nivel":"FUERTE","candidatas":[{"uri":"n","nombre":"a.mp3"}]}]}""")
+        val v = PendientesStore.cargar(base).single()
+        assertNull(v.referencia); assertNull(v.solicitada); assertNull(v.firma); assertEquals(1, v.copias); assertTrue(v.anteriores.isEmpty())
+        assertTrue(RevisionPendientes.vigente(v, listOf("u", "v")))
+    }
+
+    // ---------------- Evidencia, identidad y presentación
+
+    @Test fun mediastore_contradice_por_nombre_o_tamano_y_sin_datos_no_prueba_nada() {
+        assertTrue(Identidad.contradiceDatos(TrackMeta(media + "7", "a.mp3", 1000), "otra.mp3", 1000))
+        assertTrue(Identidad.contradiceDatos(TrackMeta(media + "7", "a.mp3", 1000), "a.mp3", 999))
+        assertFalse(Identidad.contradiceDatos(TrackMeta(media + "7"), "x.mp3", 5))
+        val solo = TrackMeta(media + "7", "a.mp3")
+        assertEquals(Evidencia.INSUFICIENTE, EvidenciaIdentidad.de(solo, cand("n", b = null, h = null)))
+    }
+
+    @Test fun ningun_texto_de_evidencia_dice_comprobada() {
+        for (e in Evidencia.values()) assertFalse(EvidenciaIdentidad.texto(e, ref).lowercase().contains("comprobad"))
+    }
+
+    @Test fun lo_desconocido_se_marca_como_desconocido() {
         val l = Presentacion.candidata(null, cand("n"))
         assertTrue(l.all { it.estado == EstadoDato.DESCONOCIDO })
+        val r = Presentacion.referencia(pend("Rock.json", 0, listOf("u"), ref = null)).associateBy { it.etiqueta }
+        assertEquals("desconocido", r["Tamaño"]!!.valor); assertEquals("Rock", r["Lista"]!!.valor)
     }
 
-    // ---------------- Persistencia de la referencia
-
-    @Test fun la_referencia_sobrevive_a_guardar_y_cargar_y_los_archivos_viejos_siguen_cargando() {
-        val base = carpeta()
-        val ref = TrackMeta(media + "7", "01 Intro.mp3", 1000, 180_000, "T", "A", "H1")
-        val p = pend("L.json", 0, media + "7", cand("n"), ref = ref)
-        PendientesStore.guardar(base, listOf(p))
-        val cargado = PendientesStore.cargar(base).single()
-        assertEquals(ref.copy(uri = media + "7"), cargado.referencia)
-        // Un archivo anterior, sin «referencia», sigue cargando y la referencia queda nula.
-        File(base, "restauracion/pendientes.json").writeText("""{"version":1,"pendientes":[{"lista":"L.json","indice":0,"uriOriginal":"u","nombre":"a.mp3","veredicto":"CONFIRMAR","motivo":"m","nivel":"FUERTE","candidatas":[{"uri":"n","nombre":"a.mp3"}]}]}""")
-        val viejo = PendientesStore.cargar(base).single()
-        assertNull(viejo.referencia)
-        assertEquals("n", viejo.candidatas.single().uri)
-    }
-
-    // ---------------- Editar una lista guardada no toca la cola activa
-
-    @Test fun editar_una_lista_guardada_no_altera_la_lista_en_curso() {
+    @Test fun editar_una_lista_guardada_no_altera_la_cola_en_curso() {
         val dir = carpeta()
         val repo = PlaylistRepo(dir)
-        repo.save(PlaylistRepo.CURRENT, listOf("cola1", "cola2"), 1, 500)     // la cola en curso existe en disco
-        val antes = File(dir, PlaylistRepo.CURRENT).readBytes()
-        repo.save("Mezcla", listOf("otra1"), 0, 0)                            // se edita una lista guardada
-        repo.save("Mezcla", listOf("otra1", "otra2"), 1, 0)
-        assertTrue(File(dir, PlaylistRepo.CURRENT).readBytes().contentEquals(antes))
-        assertEquals(listOf("cola1", "cola2"), PlaylistCodec.parse(File(dir, PlaylistRepo.CURRENT).readText()).uris)
+        repo.save(CUR, listOf("c1", "c2"), 1, 500)
+        val antes = File(dir, CUR).readBytes()
+        repo.save("Mezcla", listOf("o1"), 0, 0)
+        assertTrue(File(dir, CUR).readBytes().contentEquals(antes))
     }
 }

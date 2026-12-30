@@ -850,16 +850,19 @@ class MainActivity : ComponentActivity() {
             val r = res.getOrNull()
             runOnUiThread {
                 if (r == null) toast("No pude revisar esa carpeta: ${res.exceptionOrNull()?.message}")
-                else toast("Ninguna canción se cambió sola: ${r.pending} por confirmar" +
-                    (if (r.missing > 0) "; ${r.missing} sin archivo con ese nombre" else "") + (if (r.suspicious > 0) "; ${r.suspicious} dudosas" else ""))
+                else toast("Ninguna canción se cambió sola: ${r.pending} por revisar" +
+                    (if (r.missing + r.suspicious > 0) "; ${r.missing + r.suspicious} sin archivo que proponer" else ""))
                 prefs.edit().putBoolean("needReconnect", false).apply()
                 FailedTracks.clear(this)
                 TrackInfo.forgetUnreadable()
-                // La lista reparada se carga directo en el reproductor; el servicio la guarda solo.
-                if (!finishQueueReload()) controller?.let { restoreQueue(it) }   // tras una restauración: recarga y abre la compuerta; si no, como siempre
+                // Reconectar no cambia ninguna lista: la cola en memoria NO se recarga desde disco (podría tener un cambio aún sin
+                // guardar y se perdería la posición). Solo tras una restauración se carga la cola restaurada.
+                if (!finishQueueReload()) controller?.let {
+                    if (it.mediaItemCount == 0) restoreQueue(it) else if (it.playbackState == Player.STATE_IDLE) it.prepare()
+                }
                 plPanel.refresh()
                 // Lo que no se pudo identificar con seguridad NO se cambió: se revisa canción por canción
-                BackupUi.revisarPendientes(this, BackupUi.CambioEnCola { p, c, alTerminar -> cambiarEnCola(p, c, alTerminar) }) { plPanel.refresh() }
+                BackupUi.revisarPendientes(this, cambiosDeCola) { plPanel.refresh() }
             }
         }.start()
     }
@@ -998,26 +1001,36 @@ class MainActivity : ComponentActivity() {
     private fun saveQueue(force: Boolean = false) = Unit
 
     /**
-     * Cambia UNA canción de la lista en curso a través del reproductor: el servicio de reproducción es quien la guarda
-     * (desde aquí no se escribe el archivo). Se declara hecho solo cuando el archivo en disco ya tiene la candidata en esa
-     * posición; si no llega a confirmarse en unos segundos, la canción sigue pendiente. Llama a [alTerminar] en el hilo de la pantalla.
+     * Cambios a la lista en curso pedidos desde la revisión de pendientes. Los ejecuta el servicio ([PlaybackService.cola]);
+     * aquí no se escribe ningún archivo de la cola. Los datos de la candidata se consultan en un hilo de fondo y, ya en el
+     * hilo principal, [OperacionCola] comprueba y reemplaza sin nada en medio.
      */
-    private fun cambiarEnCola(p: Pendiente, elegida: Candidate, alTerminar: (Motivo?) -> Unit) {
-        val mc = controller
-        val uriEnReproductor = if (mc != null && p.indice in 0 until mc.mediaItemCount) mc.getMediaItemAt(p.indice).mediaId else null
-        val bloqueo = ColaActiva.bloqueo(p, conectado = mc != null, totalEnReproductor = mc?.mediaItemCount ?: 0,
-            uriEnReproductor = uriEnReproductor, indiceActual = mc?.currentMediaItemIndex ?: -1)
-        if (mc == null || bloqueo != null) { alTerminar(bloqueo ?: Motivo.SERVICIO_NO_CONECTADO); return }
-        mc.replaceMediaItem(p.indice, itemFor(elegida.uri, elegida.nombre))
-        Thread {
-            val limite = System.currentTimeMillis() + 4_000L
-            var ok = false
-            while (!ok && System.currentTimeMillis() < limite) {
-                ok = ColaActiva.confirmada(PlaylistStore.load(this, PlaylistStore.CURRENT)?.uris, p, elegida)
-                if (!ok) Thread.sleep(150)
-            }
-            runOnUiThread { alTerminar(if (ok) null else Motivo.VERIFICACION_FALLIDA) }
-        }.start()
+    private val cambiosDeCola = object : BackupUi.CambioEnCola {
+        private fun cola(): ReproductorCola? = if (controller == null) null else PlaybackService.cola
+
+        override fun enMemoria(): List<String>? = cola()?.uris()
+
+        override fun cambiar(p: Pendiente, mostrada: Candidate, alTerminar: (Motivo?) -> Unit) {
+            val app = applicationContext
+            Thread {
+                val rev = runCatching { Revalidacion.de(p.referencia, mostrada, Backup.consultar(app, mostrada, p.referencia)) }
+                    .getOrDefault(Revalidacion.NoAccesible)
+                val bloqueada = Backup.restauracionBloquea(app)
+                runOnUiThread {
+                    if (bloqueada) alTerminar(Motivo.RESTAURACION_EN_CURSO)
+                    else OperacionCola.cambiar(app.filesDir, p, mostrada, rev, cola(), { Backup.colaEnDisco(app) }) { r -> avisar(r, alTerminar) }
+                }
+            }.start()
+        }
+
+        override fun reintentar(p: Pendiente, alTerminar: (Motivo?) -> Unit) {
+            val app = applicationContext
+            OperacionCola.reintentar(app.filesDir, p, cola(), { Backup.colaEnDisco(app) }) { r -> avisar(r, alTerminar) }
+        }
+
+        private fun avisar(r: RevisionPendientes.Resultado, alTerminar: (Motivo?) -> Unit) {
+            runOnUiThread { alTerminar((r as? RevisionPendientes.Resultado.NoAplicada)?.motivo) }
+        }
     }
 
     private fun restoreQueue(c: MediaController) {

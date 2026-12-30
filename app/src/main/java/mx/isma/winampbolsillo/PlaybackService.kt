@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaSession
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -110,6 +111,7 @@ class PlaybackService : MediaLibraryService() {
         player.shuffleModeEnabled = e.shuffle
         player.repeatMode = if (e.repeatAll) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
         player.volume = e.volumen
+        cola = colaPropia
 
         val openApp = PendingIntent.getActivity(
             this, 0,
@@ -183,6 +185,7 @@ class PlaybackService : MediaLibraryService() {
         if (player == null || stop || !player.playWhenReady || player.mediaItemCount == 0) {
             player?.pause()
             SleepTimer.detach()
+            soltarCola()
             if (player != null && player.mediaItemCount > 0) runCatching {
                 // Guardar dónde se quedó (la música pudo seguir avanzando con la app en segundo plano)
                 QueueStore.savePosition(this, uris(), player.currentMediaItemIndex.coerceAtLeast(0), player.currentPosition.coerceAtLeast(0))
@@ -203,6 +206,31 @@ class PlaybackService : MediaLibraryService() {
         val p = exo ?: return emptyList()
         return List(p.mediaItemCount) { p.getMediaItemAt(it).mediaId }
     }
+
+    /**
+     * Acceso de la pantalla a la cola para la revisión de pendientes (mismo proceso, mismo hilo que el reproductor).
+     * El servicio sigue siendo el único que la modifica y la guarda.
+     */
+    private val colaPropia = object : ReproductorCola {
+        override fun uris(): List<String> = this@PlaybackService.uris()
+        override fun indiceActual(): Int = exo?.currentMediaItemIndex ?: -1
+        override fun reemplazar(indice: Int, uri: String) {
+            val p = exo ?: return
+            // Reemplazar quita e inserta: sin esto la canción nueva caería en otro punto del orden aleatorio.
+            val t = p.currentTimeline
+            val orden = ArrayList<Int>()
+            var w = t.getFirstWindowIndex(true)
+            while (w != C.INDEX_UNSET) { orden.add(w); w = t.getNextWindowIndex(w, Player.REPEAT_MODE_OFF, true) }
+            p.replaceMediaItem(indice, itemFor(uri))
+            if (orden.size == p.mediaItemCount) p.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(orden.toIntArray(), System.nanoTime()))
+        }
+        override fun guardar(alTerminar: () -> Unit) {
+            val p = exo ?: return alTerminar()
+            QueueStore.saveContent(this@PlaybackService, uris(), p.currentMediaItemIndex.coerceAtLeast(0), p.currentPosition.coerceAtLeast(0), alTerminar)
+        }
+    }
+
+    private fun soltarCola() { if (cola === colaPropia) cola = null }
 
     private fun savePos() {
         val p = exo ?: return
@@ -288,6 +316,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         h.removeCallbacks(posTicker)
         savePos()
+        soltarCola()
         SleepTimer.detach()
         session?.run {
             player.release()
@@ -299,5 +328,9 @@ class PlaybackService : MediaLibraryService() {
 
     companion object {
         const val EXTRA_NAME = "fileName"
+
+        /** La cola del servicio vivo, o null. Solo se usa en el hilo principal. */
+        var cola: ReproductorCola? = null
+            private set
     }
 }

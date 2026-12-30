@@ -256,6 +256,7 @@ object Backup {
         val revisadas = HashSet<String>()
         val dir = File(context.filesDir, "playlists")
         val archivos = PlaylistStore.files(context) + File(dir, PlaylistStore.CURRENT)
+        val previos = PendientesStore.cargar(context.filesDir).associateBy { PendientesStore.clave(it) }
         for (f in archivos) {
             val leido = runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) } }.getOrNull() ?: continue
             val plan = Reconectar.planificar(
@@ -264,6 +265,7 @@ object Backup {
                 contradice = { meta, u -> identidadContradice(context, meta, u) },
                 huella = { c -> huella(context, c.uri.toUri(), c.bytes) },
                 nombreDe = { fileNameOf(it) },
+                previa = { i, u -> previos["${f.name}|$i|$u"]?.referencia },
             )
             missing += plan.perdidas; susp += plan.sospechosas
             pend.addAll(plan.pendientes); revisadas.add(f.name)
@@ -276,29 +278,44 @@ object Backup {
 
     fun pendientes(context: Context): List<Pendiente> = PendientesStore.cargar(context.filesDir)
 
-    /**
-     * Confirma UNA canción pendiente, la que eligió la persona entre las candidatas propuestas. Ver [RevisionPendientes.confirmarUna]:
-     * comprueba propuesta, accesibilidad y entrada sin cambios; escribe bajo la compuerta y vuelve a leer para confirmar.
-     * La lista en curso NO se escribe aquí: la posee el servicio de reproducción, así que devuelve COLA_EN_CURSO y la
-     * pantalla la cambia a través del reproductor.
-     */
-    fun confirmarUna(context: Context, p: Pendiente, elegida: Candidate): RevisionPendientes.Resultado {
-        val bloqueada = runCatching { motor(context).pendienteSinResolver() }.getOrElse { "no comprobable" }
-        if (bloqueada != null) return RevisionPendientes.Resultado.NoAplicada(Motivo.RESTAURACION_EN_CURSO)
-        val dir = File(context.filesDir, "playlists")
-        val puertos = object : RevisionPendientes.Puertos {
-            override fun leer(lista: String): PlaylistDoc? =
-                runCatching { AtomicFiles.read(File(dir, lista)) { PlaylistCodec.parse(it) } }.getOrNull()?.valor
-            override fun escribir(lista: String, doc: PlaylistDoc): Boolean =
-                ColaGuard.intentarEscribir { AtomicFiles.write(File(dir, lista), PlaylistCodec.write(doc), conCopia = true) }
-            override fun accesible(uri: String): Boolean = canRead(context, uri)
-        }
-        val r = RevisionPendientes.confirmarUna(p, elegida, puertos)
-        if (r is RevisionPendientes.Resultado.Aplicada) quitarPendiente(context, p)
-        return r
+    /** Datos que tiene AHORA el archivo de una candidata (para compararlos con los que se mostraron), o null si no abre. */
+    fun consultar(context: Context, c: Candidate, referencia: TrackMeta?): Candidate? {
+        if (!canRead(context, c.uri)) return null
+        val uri = c.uri.toUri()
+        val (n, t) = nombreYTamano(context, uri)
+        val h = if (c.huella != null || referencia?.huella != null) huella(context, uri, t) else null
+        return Candidate(c.uri, n ?: "", t, null, h)
     }
 
-    /** Quita UNA canción de la revisión sin tocar ninguna lista («no está en mi música» o cambio ya confirmado en la cola). */
+    /** ¿Hay una restauración en marcha, sin cargar en el reproductor o sin poder deshacerse? Entonces no se cambia nada. */
+    fun restauracionBloquea(context: Context): Boolean =
+        ColaGuard.congelada() || runCatching { motor(context).pendienteSinResolver() != null }.getOrDefault(true)
+
+    /**
+     * Cambia UNA canción de una lista GUARDADA por la candidata que eligió la persona. Ver [RevisionPendientes.confirmarGuardada].
+     * La lista en curso no se toca aquí: la posee el servicio de reproducción ([OperacionCola]). Llamar fuera del hilo de la pantalla.
+     */
+    fun confirmarUna(context: Context, p: Pendiente, mostrada: Candidate): RevisionPendientes.Resultado {
+        if (restauracionBloquea(context)) return RevisionPendientes.Resultado.NoAplicada(Motivo.RESTAURACION_EN_CURSO)
+        val dir = File(context.filesDir, "playlists")
+        val puertos = object : RevisionPendientes.Puertos {
+            // Si la lista ya no existe no se lee su copia .bak: eso la haría reaparecer.
+            override fun leer(lista: String): PlaylistDoc? = File(dir, lista).takeIf { it.exists() }
+                ?.let { f -> runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) } }.getOrNull()?.valor }
+            override fun escribir(lista: String, doc: PlaylistDoc): Boolean =
+                ColaGuard.intentarEscribir { AtomicFiles.write(File(dir, lista), PlaylistCodec.write(doc), conCopia = true) }
+            override fun consultar(c: Candidate, referencia: TrackMeta?): Candidate? = Backup.consultar(context, c, referencia)
+        }
+        return RevisionPendientes.confirmarGuardada(context.filesDir, p, mostrada, puertos)
+    }
+
+    /** Las URIs de una lista (por nombre de ARCHIVO) tal como están en disco, o null si no existe o no se puede leer. */
+    fun urisEnDisco(context: Context, lista: String): List<String>? = File(File(context.filesDir, "playlists"), lista).takeIf { it.exists() }
+        ?.let { f -> runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) } }.getOrNull()?.valor?.uris }
+
+    fun colaEnDisco(context: Context): List<String>? = urisEnDisco(context, PlaylistStore.CURRENT)
+
+    /** Quita UNA canción de la revisión sin tocar ninguna lista («no está en mi música» o entrada que ya cambió). */
     fun quitarPendiente(context: Context, p: Pendiente) {
         runCatching { PendientesStore.quitar(context.filesDir, listOf(p)) }
     }

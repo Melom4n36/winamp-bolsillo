@@ -77,12 +77,18 @@ Regla: **ninguna canción se sustituye por otra sin que la persona lo confirme. 
 | Nombre + tamaño + huella parcial coinciden, una sola candidata, ninguna contradice | **CONFIRMAR (nivel fuerte)**: la entrada NO cambia; se propone la candidata y espera confirmación. «Fuerte» no es «exacta». |
 | Coincide el nombre pero falta evidencia (respaldo antiguo sin tamaño ni huella), una candidata | **CONFIRMAR (nivel débil)**: la entrada no cambia; queda pendiente, con advertencia más fuerte |
 | Varias candidatas vivas (mismo nombre en dos carpetas, etc.) | **AMBIGUA**: no cambia; queda pendiente |
-| Hay archivos con ese nombre pero el tamaño, la huella o la duración (>1.5 s) los contradicen | **PERDIDA**: no cambia |
-| No hay archivos con ese nombre | **PERDIDA**: no cambia |
+| Hay archivos con ese nombre pero el tamaño, la huella o la duración (>1.5 s) los contradicen | **PERDIDA**: no cambia; queda en revisión sin candidatas |
+| No hay archivos con ese nombre | **PERDIDA**: no cambia; queda en revisión sin candidatas |
 
-Además: una URI que sí se abre pero cuyo nombre/tamaño ya no coincide con lo recordado se marca como «dudosa» y no se pierde. La cantidad de entradas de una lista nunca baja. Los pendientes se guardan en `restauracion/pendientes.json` (atómico, con copia) y sobreviven a cerrar la app.
+Además: una URI que sí se abre pero cuyo nombre/tamaño ya no coincide con lo recordado se marca como «dudosa» y no se pierde (desde EXP73 esto también vale para MediaStore). La cantidad de entradas de una lista nunca baja. Los pendientes se guardan en `restauracion/pendientes.json` (atómico, con copia) y sobreviven a cerrar la app.
 
-**Cómo se usa en pantalla (implementado, sin probar en el teléfono):** tras elegir la carpeta, un cuadro cuenta cuántas son «fuertes» (nombre + tamaño + huella parcial), cuántas solo por nombre y cuántas ambiguas. Confirmar las fuertes es una acción; las de solo nombre piden una segunda confirmación con advertencia; las ambiguas nunca se aceptan ahí. Esto cambia lo que se entregó antes: la primera versión sustituía sola con evidencia «fuerte y única», y eso se eliminó porque la huella es parcial.
+**Cómo se usa en pantalla (EXP74; sin probar en el teléfono).** Ya **no existe la confirmación en bloque** («Confirmar las N») que describía la primera versión de este informe. Tras elegir la carpeta aparece la lista «Canciones por revisar» y cada una se decide por separado:
+
+- Se muestran la canción original y cada candidata, marcando lo que coincide, lo que no y lo desconocido. Se puede elegir un archivo, dejarla pendiente o sacarla de la revisión; las dos últimas no tocan la lista.
+- Las canciones sin candidatas también aparecen. Al reconectar otra vez se conservan; las propuestas que ya no se encuentran se muestran como «anteriores» y no se pueden elegir.
+- Antes de cambiar se vuelven a consultar los datos del archivo elegido. Si cambió o ya no abre, no se cambia nada y la propuesta se actualiza.
+- En la cola en curso el cambio lo hace el servicio de reproducción. Se distingue solicitado, aplicado en memoria y guardado; solo lo guardado cuenta como éxito, y lo no confirmado se puede reintentar.
+- Si una canción repetida está en una lista que cambió, no se adivina cuál copia es: se pide reconectar.
 
 **Huella parcial — límite deliberado:** son SHA-256 de los primeros 64 KB, los últimos 64 KB y el tamaño. Dos archivos distintos con los mismos extremos y tamaño dan la misma huella (hay una prueba que lo demuestra y lo documenta), y reetiquetar un MP3 cambia el inicio y por tanto la huella aunque el audio sea el mismo. Por eso solo cuenta como evidencia, nunca como identidad, y por eso nunca basta por sí sola.
 
@@ -108,14 +114,14 @@ Las pruebas muerden (se rompió el código a propósito y fallaron): ignorar la 
 
 ## 6. Limitaciones y lo que sigue solo DISEÑADO
 
-- **Diseñado, no implementado:** pantalla para resolver las ambiguas una por una; modelo `tid` y repositorio de pistas; huella «solo audio» (inmune a reetiquetado); huella completa bajo demanda; migración a SQLite; migración de firma.
+- **Diseñado, no implementado:** modelo `tid` y repositorio de pistas; huella «solo audio» (inmune a reetiquetado); huella completa bajo demanda; migración a SQLite; migración de firma.
 - Las claves de ajustes desconocidas se aceptan si cumplen límites y tipo válido (no hay lista blanca cerrada porque no se capturó la lista completa de claves del ecualizador). Un respaldo hostil podría introducir ajustes que la app ignora.
 - **Respaldos v2 ya generados con el formato anterior** (manifiesto sin `ajustes.json`): si existen se restauran, pero se marcan como NO verificados y se avisa por qué; no hay forma de comprobar su `ajustes.json` después del hecho. Recomendación: volver a respaldar desde la versión nueva. (Aún no hay APK publicado de la versión anterior; si nunca se instaló, no existen.)
 - La compuerta de la cola solo funciona dentro de un proceso (ver 2.1); no tiene válvula por tiempo.
 - Si una restauración no se puede deshacer, la app muestra un diálogo bloqueante y rechaza restaurar, respaldar o confirmar canciones hasta resolverlo. Si el registro está dañado y hay datos en `restauracion/previo`, no hay forma de salir desde la app (decisión conservadora); hay que revisar esa carpeta a mano.
 - La exportación completa de huellas tiene un tope de unos 120 s: en listas muy grandes o tarjeta lenta, las canciones restantes llevan nombre y tamaño pero no huella (se reconectarán como CONFIRMAR, no como AUTO).
 - La exportación escribe directo al destino elegido; si se corta a la mitad queda un zip incompleto, que la restauración rechazará.
-- Las URI de MediaStore (`content://media`) no se comparan por nombre/tamaño.
+- Las URI de MediaStore (`content://media`) se comparan por nombre y tamaño; eso puede contradecir, nunca demostrar, la identidad.
 - Con un respaldo v1 (como el que ya probaste) **todas** las canciones saldrán como «por confirmar»: es la consecuencia intencional de no sustituir por coincidencia de nombre. Un respaldo nuevo (v2) tomado desde la app original **no sirve** para esto porque la app original no tiene este código; el v2 solo aparece al respaldar desde Kosmofonic EXP.
 - Fuera de este encargo, como pediste: miniaturas de portada, contraste y barra de progreso de skins, botón «anterior» combinado de 3 s.
 

@@ -47,7 +47,7 @@ Hay **una sola instalación** (la tuya) y nadie más tiene el APK. Eso simplific
 1. Se lee lo que hay en esa URI (duración, tamaño, etiquetas y, si hace falta, `huellaRapida`).
 2. Puntaje: `huellaRapida` igual = **exacta**. Sin huella: duración (±1.5 s) + título + artista (normalizados) iguales = **probable**; solo uno de los dos grupos = **dudosa**; ninguno = **otra canción** (se rechaza).
 3. Si la URI no valida: se busca por `relPath+nombre`, luego por `huellaRapida` en la biblioteca, luego por (título+artista+duración).
-4. Un único candidato exacto/probable → se reconecta y se actualiza `uri`. Varios candidatos o solo dudosos → **ambigua**: no se reproduce sola; queda marcada para que elijas. Ninguno → **perdida** (se conserva la entrada con sus etiquetas para poder reconectarla después).
+4. Un único candidato exacto/probable → se **propone** y `uri` se actualiza solo cuando lo confirmas. Varios candidatos o solo dudosos → **ambigua**: no se reproduce sola; queda marcada para que elijas. Ninguno → **perdida** (se conserva la entrada con sus etiquetas para poder reconectarla después).
 
 Esto reemplaza el comportamiento actual de `Backup.reconnect` (primer archivo con el mismo nombre gana) y de `canRead` (basta que se abra).
 
@@ -76,13 +76,15 @@ Editar etiquetas (título, artista, carátula) con otra app modifica los bytes d
 
 ### 3.3 Confirmación antes de sustituir
 
+> **Vigente desde EXP74 (30 dic 2026):** ninguna coincidencia, tampoco la «exacta», sustituye sola. Toda sustitución la confirma la persona, canción por canción. `tid`, el repositorio de pistas y la huella de solo audio siguen **diseñados, no implementados**.
+
 Reglas, sin excepción, para reconectar o sustituir una pista:
 
-- **Exacta** (huella igual **y** duración compatible **y** nada contradictorio): se reconecta sola y se registra en el diario.
+- **Exacta** (huella igual **y** duración compatible **y** nada contradictorio): se propone como la evidencia más alta, pero **también espera tu confirmación**.
 - **Probable** (varias señales coinciden, la huella no): **no** sustituye sola. Se queda en una lista «por confirmar» con ambas versiones lado a lado (ruta, duración, etiquetas, tamaño) y tú aceptas o rechazas.
 - **Dudosa o ambigua** (varias candidatas): no se reproduce ni se sustituye; tú eliges.
 - **Perdida**: se conserva la entrada con sus etiquetas.
-- Ninguna acción automática **borra** una entrada ni una pista del respaldo: solo cambia su estado. Mientras no exista la pantalla de confirmación (fase posterior), todo lo que no sea *exacta* se queda **sin reconectar**; es el comportamiento seguro por omisión.
+- Ninguna acción automática **borra** ni **sustituye** una entrada ni una pista del respaldo. Lo que no confirmes se queda **sin reconectar**; es el comportamiento seguro por omisión.
 
 ## 4. Repositorio unificado y persistencia
 
@@ -155,7 +157,7 @@ Todo esto se escribe como lógica pura (sin `Context`) para probarla en JVM con 
 
 ## 6. Reconexión segura de archivos ambiguos
 
-Se usa §3. Dos `01 Intro.mp3` de álbumes distintos dejan de confundirse porque la duración, la huella y las etiquetas los distinguen; si siguen empatados, la entrada queda **ambigua** y la UI (en una fase posterior) pide elegir. Mientras no haya UI, el comportamiento seguro es no reproducirla ni sustituirla (§3.3).
+Se usa §3. Dos `01 Intro.mp3` de álbumes distintos dejan de confundirse porque la duración, la huella y las etiquetas los distinguen; si siguen empatados, la entrada queda **ambigua** y la revisión de pendientes pide elegir. Hoy la app solo usa nombre, tamaño, duración (cuando la conoce) y huella parcial; no sustituye nada sin confirmación (§3.3).
 
 ## 7. Plan de ejecución para tu única instalación
 

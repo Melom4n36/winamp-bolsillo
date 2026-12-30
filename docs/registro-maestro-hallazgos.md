@@ -47,7 +47,7 @@ Prioridad actualizada con tu contexto (instalación única, sin distribución): 
 | REN-12 | Consulta SAF en el hilo principal desde la lista de reproducción | P2 | Auditoría propia | Sin cambios. |
 | AUD-01 | Firma de cola débil (tamaño+primero+último) | P2 | GPT-19 | Prueba de caracterización añadida (QueueSignatureTest). |
 | AUD-02 | Listas guardadas no atómicas; nombres que colisionan o se ocultan con _ | P1 | GPT-20 | Diseño en docs/migracion-firma-y-datos.md §4. |
-| AUD-03 | Reconexión por nombre ambigua con duplicados | P1 | GPT-21 | Diseño en docs/migracion-firma-y-datos.md §6. |
+| AUD-03 | Reconexión por nombre ambigua con duplicados | P1 | GPT-21 | Corregido en código (EXP72–74, ver §6); pendiente de compilar y probar en el teléfono. Diseño de identidad completa en docs/migracion-firma-y-datos.md §3. |
 | AUD-04 | Recorte duro del EQ (preamplificador × bandas), sin limitador ni dither | P1 | GPT-22 | Sin cambios (no se optimiza audio todavía). |
 | AUD-08 | Estado no restaurado: aleatorio, repetición, volumen (ADD-13 fusionado) | P2 | GPT-25 | Permisos ya estaban resueltos (Permisos.kt). |
 | BIB-02 | Resultado negativo de portada sin caducidad | P3 | GPT-28 | Sin cambios. |
@@ -189,3 +189,26 @@ Este seguimiento no reclasifica los 71 hallazgos de la auditoría de compilació
 - **Límite:** Visualizer(0) representa la mezcla global; puede incluir otros sonidos. No identifica Spotify ni demuestra compatibilidad universal.
 - **Ciclo de vida revisado en código:** al apagar pantalla se detiene/libera Visualizer y se descarta la ventana; al reanudar se permite crear otra instancia si sigue sin PCM, tras el umbral existente de unos 3 s y el siguiente sondeo. Cada instancia aplica normalización. Si Android revoca MediaProjection, se cierra la captura y se requiere autorización nueva; no se reutiliza el token.
 - **Pendiente en EXP71:** compilación, JVM/lint y prueba física de Spotify al conectar, bloquear/desbloquear y detener/conectar de nuevo; confirmar además YouTube por PCM y música local. La prueba satisfactoria de EXP70 no verifica automáticamente EXP71. No se ha instalado ni probado esta consolidación en el dispositivo desde este entorno.
+
+## 6. Seguimiento experimental · recuperación de canciones en listas · 30 dic 2026
+
+No reclasifica los 71 hallazgos; amplía el estado de AUD-03. Rama `experimental/barras-exp63`.
+
+| Entrega | Qué cambió |
+|---|---|
+| EXP72 `94bac07` | Núcleo de confirmación individual; la evidencia nunca se llama «comprobada». |
+| EXP73 `13fb3b1` | Revisión canción por canción en pantalla; MediaStore también se compara; se retira la confirmación en bloque. |
+| EXP74 | Cuatro bloqueos señalados en la revisión de ChatGPT (abajo) y tres problemas relacionados. |
+
+Bloqueos corregidos en EXP74:
+
+1. La cola en curso omitía protecciones: ahora revisa propuesta, datos actuales del archivo, restauración o recarga pendiente, entrada y canción actual; las tres últimas y el reemplazo van seguidas en el hilo del reproductor.
+2. Revalidar era solo abrir la URI: ahora se vuelven a leer nombre, tamaño y huella parcial y se comparan con lo mostrado, en listas guardadas y en la cola.
+3. Reanalizar borraba lo aplazado: las canciones sin candidatas quedan en revisión, las propuestas viejas quedan como «anteriores» y las copias se separan por posición.
+4. Cambio en memoria sin guardar quedaba atorado: se anota lo solicitado, se puede reintentar o reconciliar y no se revierten cambios posteriores.
+
+Relacionados: la cola se guarda sin datos de reconocimiento, así que se conserva la referencia ya anotada en el pendiente; tras confirmar, la lista describe el archivo elegido y no el anterior; reconectar ya no recarga la cola desde disco.
+
+**Verificado:** 179 pruebas JVM de respaldo, listas y cola sin fallos (31 de revisión); tipos de `Backup`, `BackupUi` y el núcleo contra `android.jar` con sustitutos para `androidx`. **No verificado:** compilación Android (incluidos `MainActivity` y `PlaybackService`), lint, Gradle y teléfono.
+
+**Límites:** huella parcial no es identidad; el archivo puede cambiar entre la revalidación y el reemplazo; un pendiente cuya entrada cambió se puede quitar, no se reubica; la revisión solo se abre al reconectar la carpeta.

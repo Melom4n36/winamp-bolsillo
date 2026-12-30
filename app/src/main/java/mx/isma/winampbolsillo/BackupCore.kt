@@ -863,7 +863,7 @@ class RestoreEngine(
 // ---------------------------------------------------------------------------------------------- Reconexión de listas
 
 /** Una canción que NO se sustituyó sola y espera decisión de la persona. */
-class Pendiente(
+data class Pendiente(
     val lista: String,                 // nombre de archivo de la lista («Rock.json»)
     val indice: Int,
     val uriOriginal: String,
@@ -874,6 +874,13 @@ class Pendiente(
     val nivel: Nivel = Nivel.DUDOSA,   // cuánta evidencia respalda a la candidata (FUERTE = nombre + tamaño + huella parcial)
     /** Lo que el respaldo recordaba de la canción original (puede faltar en respaldos antiguos: se muestra como «desconocido»). */
     val referencia: TrackMeta? = null,
+    /** Propuestas de revisiones ANTERIORES que ya no son vigentes: se muestran como historia y NO se pueden elegir. */
+    val anteriores: List<Candidate> = emptyList(),
+    /** Cambio pedido a la cola en curso cuyo guardado aún no se confirma (URI elegida). */
+    val solicitada: String? = null,
+    /** Firma (orden y contenido) de la lista cuando se analizó, y cuántas veces estaba [uriOriginal] en ella. */
+    val firma: String? = null,
+    val copias: Int = 1,
 )
 
 /** Resultado de revisar una lista: NO trae una lista modificada, porque reconectar ya no cambia ninguna entrada por sí solo. */
@@ -892,13 +899,15 @@ object Reconectar {
         lista: String, doc: PlaylistDoc, porNombre: Map<String, List<Candidate>>,
         legible: (String) -> Boolean, contradice: (TrackMeta, String) -> Boolean,
         huella: (Candidate) -> String?, nombreDe: (String) -> String?,
+        previa: (Int, String) -> TrackMeta? = { _, _ -> null },
     ): PlanReconexion {
         val pistas = doc.pistas ?: doc.uris.map { TrackMeta(it) }
         var perdidas = 0; var sospechosas = 0
         val pend = ArrayList<Pendiente>()
         for (i in doc.uris.indices) {
             val uri = doc.uris[i]
-            val meta0 = pistas[i]
+            // La cola en curso se guarda sin datos de reconocimiento: si faltan, valen los que ya recordaba el pendiente.
+            val meta0 = pistas[i].takeIf { it.nombre != null || it.bytes != null } ?: previa(i, uri) ?: pistas[i]
             val ok = legible(uri)
             val choca = ok && contradice(meta0, uri)
             if (ok && !choca) continue
@@ -908,11 +917,10 @@ object Reconectar {
                 if (meta.huella != null && c.huella == null && (meta.bytes == null || c.bytes == null || meta.bytes == c.bytes)) c.copy(huella = huella(c)) else c
             }
             val r = TrackMatcher.evaluar(meta, cands)
-            when (r.veredicto) {
-                Veredicto.CONFIRMAR, Veredicto.AMBIGUA ->
-                    pend.add(Pendiente(lista, i, uri, meta.nombre, r.veredicto, r.candidatas, r.motivo, r.nivel ?: Nivel.DUDOSA, referencia = meta))
-                Veredicto.PERDIDA -> if (choca) sospechosas++ else perdidas++
-            }
+            if (r.veredicto == Veredicto.PERDIDA) { if (choca) sospechosas++ else perdidas++ }
+            // También las que no tienen candidatas quedan en la revisión: aplazar no las hace desaparecer.
+            pend.add(Pendiente(lista, i, uri, meta.nombre, r.veredicto, r.candidatas, r.motivo, r.nivel ?: Nivel.DUDOSA, referencia = meta,
+                firma = ColaFirma.de(doc.uris), copias = doc.uris.count { it == uri }))
         }
         return PlanReconexion(perdidas, sospechosas, pend)
     }
@@ -924,7 +932,10 @@ object Reconectar {
         val uris = doc.uris.toMutableList(); uris[p.indice] = elegida.uri
         val pistas = (doc.pistas ?: doc.uris.map { TrackMeta(it) }).toMutableList()
         val m = pistas[p.indice]
-        pistas[p.indice] = m.copy(uri = elegida.uri, nombre = m.nombre ?: p.nombre, bytes = m.bytes ?: elegida.bytes)
+        // Los datos de reconocimiento pasan a describir el archivo ELEGIDO; lo que no se sabe de él queda vacío
+        // (conservar tamaño o huella del archivo viejo haría que la siguiente revisión lo marcara como contradictorio).
+        pistas[p.indice] = m.copy(uri = elegida.uri, nombre = elegida.nombre.ifEmpty { null }, bytes = elegida.bytes,
+            duracionMs = elegida.duracionMs, huella = elegida.huella)
         return PlaylistDoc(doc.nombre, uris, doc.index, doc.positionMs, pistas, doc.extra)
     }
 }
@@ -932,45 +943,91 @@ object Reconectar {
 /** Pendientes guardados en `restauracion/pendientes.json`; sobreviven al cierre de la app. */
 object PendientesStore {
     private fun f(base: File) = File(File(base, "restauracion"), "pendientes.json")
-    private fun clave(p: Pendiente) = "${p.lista}|${p.indice}|${p.uriOriginal}"
+    fun clave(p: Pendiente) = "${p.lista}|${p.indice}|${p.uriOriginal}"
 
-    fun cargar(base: File): List<Pendiente> {
+    private fun candidata(y: Any?): Candidate? {
+        @Suppress("UNCHECKED_CAST") val c = y as? Map<String, Any?> ?: return null
+        return Candidate(c["uri"] as? String ?: return null, c["nombre"] as? String ?: "", (c["bytes"] as? Number)?.toLong(),
+            (c["duracionMs"] as? Number)?.toLong(), c["huella"] as? String)
+    }
+
+    private fun mapa(c: Candidate) = linkedMapOf<String, Any?>("uri" to c.uri, "nombre" to c.nombre, "bytes" to c.bytes, "duracionMs" to c.duracionMs, "huella" to c.huella)
+
+    /** Los campos añadidos son todos opcionales: un archivo anterior se lee igual, y uno nuevo lo puede leer la versión anterior. */
+    @Synchronized fun cargar(base: File): List<Pendiente> {
         val l = AtomicFiles.read(f(base)) { t -> MiniJson.obj(t)["pendientes"] as? List<*> ?: throw BackupException("pendientes", "formato") }?.valor ?: return emptyList()
         return l.mapNotNull { x ->
             @Suppress("UNCHECKED_CAST") val o = x as? Map<String, Any?> ?: return@mapNotNull null
-            val cands = (o["candidatas"] as? List<*>).orEmpty().mapNotNull { y ->
-                @Suppress("UNCHECKED_CAST") val c = y as? Map<String, Any?> ?: return@mapNotNull null
-                Candidate(c["uri"] as? String ?: return@mapNotNull null, c["nombre"] as? String ?: "", (c["bytes"] as? Number)?.toLong(), (c["duracionMs"] as? Number)?.toLong(), c["huella"] as? String)
-            }
             val v = runCatching { Veredicto.valueOf(o["veredicto"] as String) }.getOrNull() ?: return@mapNotNull null
+            val uri = o["uriOriginal"] as? String ?: return@mapNotNull null
             @Suppress("UNCHECKED_CAST") val r = o["referencia"] as? Map<String, Any?>
-            val ref = r?.let { m -> TrackMeta(o["uriOriginal"] as? String ?: "", m["nombre"] as? String, (m["bytes"] as? Number)?.toLong(),
+            val ref = r?.let { m -> TrackMeta(uri, m["nombre"] as? String, (m["bytes"] as? Number)?.toLong(),
                 (m["duracionMs"] as? Number)?.toLong(), m["titulo"] as? String, m["artista"] as? String, m["huella"] as? String) }
             Pendiente(o["lista"] as? String ?: return@mapNotNull null, (o["indice"] as? Number)?.toInt() ?: return@mapNotNull null,
-                o["uriOriginal"] as? String ?: return@mapNotNull null, o["nombre"] as? String, v, cands, o["motivo"] as? String ?: "",
-                runCatching { Nivel.valueOf(o["nivel"] as String) }.getOrDefault(Nivel.DUDOSA), ref)
+                uri, o["nombre"] as? String, v, (o["candidatas"] as? List<*>).orEmpty().mapNotNull { candidata(it) }, o["motivo"] as? String ?: "",
+                runCatching { Nivel.valueOf(o["nivel"] as String) }.getOrDefault(Nivel.DUDOSA), ref,
+                anteriores = (o["anteriores"] as? List<*>).orEmpty().mapNotNull { candidata(it) },
+                solicitada = o["solicitada"] as? String, firma = o["firma"] as? String,
+                copias = (o["copias"] as? Number)?.toInt() ?: 1)
         }
     }
 
-    fun guardar(base: File, l: List<Pendiente>) {
+    @Synchronized fun guardar(base: File, l: List<Pendiente>) {
         if (l.isEmpty()) { f(base).delete(); File(f(base).path + ".bak").delete(); return }
         val arr = l.map { p ->
             linkedMapOf<String, Any?>("lista" to p.lista, "indice" to p.indice, "uriOriginal" to p.uriOriginal, "nombre" to p.nombre,
                 "veredicto" to p.veredicto.name, "motivo" to p.motivo, "nivel" to p.nivel.name,
-                "candidatas" to p.candidatas.map { c -> linkedMapOf<String, Any?>("uri" to c.uri, "nombre" to c.nombre, "bytes" to c.bytes, "duracionMs" to c.duracionMs, "huella" to c.huella) },
+                "candidatas" to p.candidatas.map { mapa(it) },
                 "referencia" to p.referencia?.let { r -> linkedMapOf<String, Any?>("nombre" to r.nombre, "bytes" to r.bytes, "duracionMs" to r.duracionMs,
-                    "titulo" to r.titulo, "artista" to r.artista, "huella" to r.huella) })
+                    "titulo" to r.titulo, "artista" to r.artista, "huella" to r.huella) },
+                "anteriores" to p.anteriores.map { mapa(it) }, "solicitada" to p.solicitada, "firma" to p.firma, "copias" to p.copias)
         }
         AtomicFiles.write(f(base), MiniJson.write(mapOf("version" to 1, "pendientes" to arr), indent = true), conCopia = true)
     }
 
-    /** Une lo nuevo con lo guardado: la misma canción (lista, lugar, URI original) se reemplaza, las demás se conservan. */
-    fun mezclar(base: File, nuevos: List<Pendiente>, listasRevisadas: Set<String>) {
-        val viejos = cargar(base).filter { it.lista !in listasRevisadas }
-        guardar(base, viejos + nuevos)
+    /**
+     * Une una revisión nueva con lo guardado. Solo la MISMA entrada (lista, posición, URI original) hereda datos: las
+     * propuestas anteriores pasan a «anteriores» (no vigentes), se conserva lo que ya se recordaba de la canción original
+     * y el cambio sin confirmar. Las entradas de listas revisadas que ya no aparecen (porque la canción volvió a abrirse
+     * o la lista cambió) salen de la revisión; nunca se trasladan a otra posición. Las listas no revisadas se conservan.
+     */
+    @Synchronized fun mezclar(base: File, nuevos: List<Pendiente>, listasRevisadas: Set<String>) {
+        val todos = cargar(base)
+        val previos = todos.associateBy { clave(it) }
+        val unidos = nuevos.map { n ->
+            val v = previos[clave(n)] ?: return@map n
+            val vigentes = n.candidatas.map { it.uri }.toSet()
+            val ref = n.referencia?.let { a -> v.referencia?.let { b ->
+                a.copy(nombre = a.nombre ?: b.nombre, bytes = a.bytes ?: b.bytes, duracionMs = a.duracionMs ?: b.duracionMs,
+                    titulo = a.titulo ?: b.titulo, artista = a.artista ?: b.artista, huella = a.huella ?: b.huella) } ?: a } ?: v.referencia
+            n.copy(referencia = ref, solicitada = v.solicitada,
+                anteriores = (v.candidatas + v.anteriores).distinctBy { it.uri }.filter { it.uri !in vigentes })
+        }
+        guardar(base, todos.filter { it.lista !in listasRevisadas } + unidos)
     }
 
-    fun quitar(base: File, resueltos: Collection<Pendiente>) {
+    /** Reemplaza el pendiente de esa entrada (si ya no existe, no lo vuelve a crear). false = no se pudo guardar. */
+    @Synchronized fun actualizar(base: File, p: Pendiente): Boolean = runCatching {
+        val todos = cargar(base)
+        val k = clave(p)
+        if (todos.none { clave(it) == k }) return false
+        guardar(base, todos.map { if (clave(it) == k) p else it })
+        true
+    }.getOrDefault(false)
+
+    /**
+     * La entrada [p] quedó cambiada y confirmada: sale de la revisión y las demás de la MISMA lista que tenían la firma
+     * anterior a este cambio se ponen al día (el cambio fue nuestro, no una modificación que las invalide).
+     */
+    @Synchronized fun resuelto(base: File, p: Pendiente, urisDespues: List<String>) {
+        if (p.indice !in urisDespues.indices) { quitar(base, listOf(p)); return }
+        val antes = ColaFirma.de(urisDespues.toMutableList().also { it[p.indice] = p.uriOriginal })
+        val despues = ColaFirma.de(urisDespues)
+        guardar(base, cargar(base).filter { clave(it) != clave(p) }
+            .map { if (it.lista == p.lista && it.firma == antes) it.copy(firma = despues) else it })
+    }
+
+    @Synchronized fun quitar(base: File, resueltos: Collection<Pendiente>) {
         val k = resueltos.map { clave(it) }.toSet()
         guardar(base, cargar(base).filter { clave(it) !in k })
     }

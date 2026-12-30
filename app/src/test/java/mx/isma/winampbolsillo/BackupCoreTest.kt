@@ -444,7 +444,8 @@ class BackupCoreTest {
     @Test fun v1_con_un_solo_candidato_por_nombre_queda_por_confirmar_y_la_entrada_no_se_toca() {
         val d = doc("old/a.mp3", "old/b.mp3")
         val p = plan(d, listOf(cand("n/a.mp3", n = "a.mp3", b = 10, d = null, h = null)))
-        assertEquals(1, p.pendientes.size); assertEquals(Veredicto.CONFIRMAR, p.pendientes[0].veredicto); assertEquals(Nivel.DUDOSA, p.pendientes[0].nivel); assertEquals(1, p.perdidas)
+        assertEquals(2, p.pendientes.size); assertEquals(Veredicto.CONFIRMAR, p.pendientes[0].veredicto); assertEquals(Nivel.DUDOSA, p.pendientes[0].nivel); assertEquals(1, p.perdidas)
+        assertEquals(Veredicto.PERDIDA, p.pendientes[1].veredicto); assertTrue(p.pendientes[1].candidatas.isEmpty())
         assertEquals(listOf("old/a.mp3", "old/b.mp3"), d.uris)                     // el planificador ni siquiera produce una lista nueva
     }
 
@@ -461,7 +462,7 @@ class BackupCoreTest {
         assertTrue(x.motivo.contains("parcial"))
         // la huella cambió: no hay ni propuesta
         val q = plan(doc("old/a.mp3", pistas = listOf(m)), listOf(cand("n/a.mp3", n = "a.mp3", b = 500, d = null, h = null)), huella = { "OTRA" })
-        assertTrue(q.pendientes.isEmpty()); assertEquals(1, q.perdidas)
+        assertTrue(q.pendientes.single().candidatas.isEmpty()); assertEquals(1, q.perdidas)
     }
 
     @Test fun no_existe_ningun_camino_automatico_en_el_codigo() {

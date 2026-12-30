@@ -22,7 +22,8 @@ object QueueStore {
     /** Firma de la lista, para no aplicar una posición guardada de otra lista. Sensible a orden y a cambios en medio (AUD-01). */
     fun signature(uris: List<String>): String = ColaFirma.de(uris)
 
-    fun saveContent(c: Context, uris: List<String>, index: Int, positionMs: Long) {
+    /** [alTerminar] corre en el hilo de escritura cuando ESTE guardado terminó (bien o mal): quien lo pida relee el disco. */
+    fun saveContent(c: Context, uris: List<String>, index: Int, positionMs: Long, alTerminar: (() -> Unit)? = null) {
         val app = c.applicationContext
         val copy = uris.toList()
         io.execute {
@@ -37,6 +38,7 @@ object QueueStore {
                     writePos(app, copy, index, positionMs)
                 }
             }
+            alTerminar?.let { runCatching(it) }
         }
     }
 
