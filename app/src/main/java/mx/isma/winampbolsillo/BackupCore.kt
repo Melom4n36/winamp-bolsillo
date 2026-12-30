@@ -872,6 +872,8 @@ class Pendiente(
     val candidatas: List<Candidate>,
     val motivo: String,
     val nivel: Nivel = Nivel.DUDOSA,   // cuánta evidencia respalda a la candidata (FUERTE = nombre + tamaño + huella parcial)
+    /** Lo que el respaldo recordaba de la canción original (puede faltar en respaldos antiguos: se muestra como «desconocido»). */
+    val referencia: TrackMeta? = null,
 )
 
 /** Resultado de revisar una lista: NO trae una lista modificada, porque reconectar ya no cambia ninguna entrada por sí solo. */
@@ -908,7 +910,7 @@ object Reconectar {
             val r = TrackMatcher.evaluar(meta, cands)
             when (r.veredicto) {
                 Veredicto.CONFIRMAR, Veredicto.AMBIGUA ->
-                    pend.add(Pendiente(lista, i, uri, meta.nombre, r.veredicto, r.candidatas, r.motivo, r.nivel ?: Nivel.DUDOSA))
+                    pend.add(Pendiente(lista, i, uri, meta.nombre, r.veredicto, r.candidatas, r.motivo, r.nivel ?: Nivel.DUDOSA, referencia = meta))
                 Veredicto.PERDIDA -> if (choca) sospechosas++ else perdidas++
             }
         }
@@ -941,9 +943,12 @@ object PendientesStore {
                 Candidate(c["uri"] as? String ?: return@mapNotNull null, c["nombre"] as? String ?: "", (c["bytes"] as? Number)?.toLong(), (c["duracionMs"] as? Number)?.toLong(), c["huella"] as? String)
             }
             val v = runCatching { Veredicto.valueOf(o["veredicto"] as String) }.getOrNull() ?: return@mapNotNull null
+            @Suppress("UNCHECKED_CAST") val r = o["referencia"] as? Map<String, Any?>
+            val ref = r?.let { m -> TrackMeta(o["uriOriginal"] as? String ?: "", m["nombre"] as? String, (m["bytes"] as? Number)?.toLong(),
+                (m["duracionMs"] as? Number)?.toLong(), m["titulo"] as? String, m["artista"] as? String, m["huella"] as? String) }
             Pendiente(o["lista"] as? String ?: return@mapNotNull null, (o["indice"] as? Number)?.toInt() ?: return@mapNotNull null,
                 o["uriOriginal"] as? String ?: return@mapNotNull null, o["nombre"] as? String, v, cands, o["motivo"] as? String ?: "",
-                runCatching { Nivel.valueOf(o["nivel"] as String) }.getOrDefault(Nivel.DUDOSA))
+                runCatching { Nivel.valueOf(o["nivel"] as String) }.getOrDefault(Nivel.DUDOSA), ref)
         }
     }
 
@@ -952,7 +957,9 @@ object PendientesStore {
         val arr = l.map { p ->
             linkedMapOf<String, Any?>("lista" to p.lista, "indice" to p.indice, "uriOriginal" to p.uriOriginal, "nombre" to p.nombre,
                 "veredicto" to p.veredicto.name, "motivo" to p.motivo, "nivel" to p.nivel.name,
-                "candidatas" to p.candidatas.map { c -> linkedMapOf<String, Any?>("uri" to c.uri, "nombre" to c.nombre, "bytes" to c.bytes, "duracionMs" to c.duracionMs, "huella" to c.huella) })
+                "candidatas" to p.candidatas.map { c -> linkedMapOf<String, Any?>("uri" to c.uri, "nombre" to c.nombre, "bytes" to c.bytes, "duracionMs" to c.duracionMs, "huella" to c.huella) },
+                "referencia" to p.referencia?.let { r -> linkedMapOf<String, Any?>("nombre" to r.nombre, "bytes" to r.bytes, "duracionMs" to r.duracionMs,
+                    "titulo" to r.titulo, "artista" to r.artista, "huella" to r.huella) })
         }
         AtomicFiles.write(f(base), MiniJson.write(mapOf("version" to 1, "pendientes" to arr), indent = true), conCopia = true)
     }
