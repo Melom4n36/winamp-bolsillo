@@ -46,8 +46,8 @@ object AccesoPendientes {
     fun rehacer(dirListas: File, base: File, archivo: String): Int? {
         var r: Int? = null
         ColaGuard.intentarEscribir {
-            r = CandadoListas.con {
-                val doc = PlaylistRepo(dirListas).documento(archivo) ?: return@con null
+            r = CandadoListas.con { synchronized(PendientesStore) {
+                val doc = PlaylistRepo(dirListas).documento(archivo) ?: return@synchronized null
                 val todos = PendientesStore.cargar(base)
                 val deLista = todos.filter { it.lista == archivo }
                 fun vigente(p: Pendiente) = doc.uris.getOrNull(p.indice) == p.uriOriginal
@@ -71,7 +71,7 @@ object AccesoPendientes {
                     PendientesStore.guardar(base, quedan.filterNot { PendientesStore.clave(it) in ocupadas } + nuevos)
                 }
                 nuevos.size
-            }
+            } }
         }
         return r
     }

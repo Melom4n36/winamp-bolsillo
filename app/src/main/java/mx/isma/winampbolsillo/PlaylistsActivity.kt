@@ -179,7 +179,10 @@ class PlaylistsActivity : ComponentActivity() {
         Toast.makeText(this, "Buscando en la carpeta…", Toast.LENGTH_SHORT).show()
         Thread {
             runCatching { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            val r = runCatching { Backup.reconnect(this, tree, archivo) }
+            val r = runCatching {
+                if (Backup.restauracionBloquea(this)) throw BackupException("ocupado", PlaylistStore.RESTAURANDO)
+                Backup.reconnect(this, tree, archivo)
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 recargar()

@@ -216,3 +216,16 @@ Relacionados: la cola se guarda sin datos de reconocimiento, así que se conserv
 **EXP75 · dos correcciones de la revisión de EXP74.** (1) Confirmar en una lista guardada lee, valida, escribe y relee bajo la compuerta de restauración y un candado común a todos los escritores de listas; el editor ya no guarda encima de una lista cambiada, borrada o renombrada por fuera: rechaza su cambio, avisa y relee. (2) Cada candidata muestra carpeta o, si no hay ruta legible, su URI, en el detalle, la elección y la confirmación; no es prueba de identidad. Verificado: 192 pruebas JVM; sin el candado fallan 5. No verificado: compilación Android, lint, Gradle y teléfono (incluido `PlaylistEditorActivity`).
 
 **EXP76 · importar playlists M3U/M3U8.** «Mis playlists → Importar lista (.m3u)»: lectura acotada (2 MB, 2048 caracteres por línea, 5000 entradas, 4 MB de referencias), solo UTF-8; vista previa; carpeta opcional; crea siempre una lista nueva sin asignar ninguna canción sola y deja las propuestas en la revisión de pendientes. Las entradas sin localizar y las de red se guardan con un esquema propio (`kosmofonic-m3u://`) que conserva el texto original y no se puede abrir. No toca la cola. Verificado: 210 pruebas JVM (18 nuevas) y tipos con sustitutos para AndroidX. No verificado: compilación Android, lint, Gradle ni teléfono. Límites: si se cierra la app entre guardar la lista y sus pendientes, la lista queda completa y «Reconectar música» regenera la revisión; no se normalizan acentos compuestos/descompuestos al comparar nombres. Hallazgo previo sin corregir: «Nueva playlist» puede reutilizar el archivo de una lista antigua sin nombre guardado cuyo nombre de archivo coincida.
+
+**Bloque de playlists, EXP77–EXP80 (30 dic 2026).**
+
+| Entrega | Implementado | Probado en JVM | Pendiente en Android |
+|---|---|---|---|
+| EXP77 `e0eaf1e` | Crear (vacía, importada o «Guardar cola como lista») usa siempre un archivo libre. Corrige la sobrescritura de listas antiguas sin nombre, reproducida con 8 pruebas que fallaban. | Sí, 11 pruebas | Nueva playlist y guardar la cola en el teléfono |
+| EXP78 `0fd5911` | «Canciones por revisar», revisión por lista, rehacer sin carpeta, buscar en carpeta una sola lista, nombre visible, limpieza al borrar; la cola solo se decide con el reproductor | Sí, 10 pruebas | Diálogos, paso a la pantalla principal, reinicio real |
+| EXP79 `0a01fd9` | Exportar `.m3u8` con vista previa y rutas relativas comprobadas | Sí, 9 pruebas (destino y carpeta simulados) | Selector de documentos, rutas relativas con un proveedor real |
+| EXP80 | Recorrido completo; candado del almacén al rehacer; buscar por lista respeta la restauración | Sí, 3 pruebas | Recorrido completo |
+
+Total: 243 pruebas JVM sin fallos. Tipos comprobados contra `android.jar` con sustitutos para AndroidX: núcleo de listas, `Backup`, `BackupUi`, `FolderScanner`, `PlaylistsActivity`, `Ui`. **Sin comprobar:** `MainActivity`, `PlaylistEditorActivity`, `PlaybackService`, compilación de la app, lint, Gradle y teléfono.
+
+Límites: el hallazgo «Nueva playlist» de EXP76 queda corregido. Editar una lista deja pendientes obsoletos que se rechazan y se pueden quitar o rehacer; un respaldo no incluye los pendientes; la exportación de canciones de Android fuera de la carpeta elegida lleva solo el nombre de archivo.
