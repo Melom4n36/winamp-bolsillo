@@ -121,4 +121,45 @@ class ExportarM3uTest {
     @Test fun una_lista_borrada_no_se_exporta() {
         assertNull(ExportacionM3u.instantanea(repo, "no.json"))
     }
+
+    // ------------------------------------------------------------ canciones distintas con el mismo nombre
+
+    private val intro1 = "content://p/document/primary%3ADisco1%2FIntro.mp3"
+    private val intro2 = "content://p/document/primary%3ADisco2%2FIntro.mp3"
+
+    @Test fun dos_canciones_distintas_llamadas_igual_no_se_funden() {
+        val x = ExportacionM3u.preparar("L", doc(intro1, intro2, intro1), nombreDe = { "Intro.mp3" })
+        val l = lineas(x)
+        assertTrue("distintas: $l", l[0] != l[1])
+        assertEquals("la repetida intencional sigue siendo la misma referencia", l[0], l[2])
+        assertEquals(3, x.homonimas)
+        assertTrue(x.resumen().contains("mismo nombre"))
+        val m = leer(x.bytes)
+        assertEquals(1, m.repetidas)
+        val r = importar("Vuelta", x.bytes)
+        val uris = repo.load("Vuelta")!!.uris
+        assertTrue(uris[0] != uris[1] && uris[0] == uris[2] && uris.all { ReferenciaM3u.es(it) })
+        assertEquals(3, r.porRevisar)
+    }
+
+    @Test fun tambien_si_solo_difieren_en_mayusculas_o_el_nombre_coincide_con_otra_linea() {
+        val original = ReferenciaM3u.uri("intro.MP3")
+        val x = ExportacionM3u.preparar("L", doc(intro1, original), nombreDe = { "Intro.mp3" })
+        assertEquals(listOf(intro1, "intro.MP3"), lineas(x))
+        val y = ExportacionM3u.preparar("L", doc(intro1, intro2), rutaRelativa = { if (it == intro1) "Intro.mp3" else null }, nombreDe = { "Intro.mp3" })
+        assertEquals(listOf("Intro.mp3", intro2), lineas(y))
+    }
+
+    @Test fun el_mismo_documento_visto_por_dos_carpetas_no_es_homonimo() {
+        val porArbol = "content://p/tree/primary%3ADisco1/document/primary%3ADisco1%2FIntro.mp3"
+        val x = ExportacionM3u.preparar("L", doc(intro1, porArbol), nombreDe = { "Intro.mp3" })
+        assertEquals(listOf("Intro.mp3", "Intro.mp3"), lineas(x))
+        assertEquals(0, x.homonimas); assertEquals(2, x.soloNombre)
+    }
+
+    @Test fun con_rutas_comprobadas_cada_una_lleva_la_suya() {
+        val x = ExportacionM3u.preparar("L", doc(intro1, intro2), rutaRelativa = { if (it == intro1) "Disco1/Intro.mp3" else "Disco2/Intro.mp3" })
+        assertEquals(listOf("Disco1/Intro.mp3", "Disco2/Intro.mp3"), lineas(x))
+        assertEquals(0, x.homonimas)
+    }
 }
