@@ -9,6 +9,8 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Le pasa a MilkDrop el audio que está SONANDO en este instante, no el que el decodificador
@@ -35,16 +37,52 @@ object AudioTap {
         core.updatePosition(posUs)
     }
 
-    /** MilkDrop: muestras que ya sonaron desde la última llamada (consume). */
-    fun drain(out: ShortArray): Int = core.drain(out)
+    /**
+     * Solo para el render de MilkDrop. El PCM directo siempre gana; cuando está en cero,
+     * la mezcla global puede aportar una ventana parcial, una sola vez y sin rellenar intervalos.
+     */
+    fun drain(out: ShortArray): Int {
+        val frames = core.drain(out)
+        val mix = currentLiveMix() ?: return frames
+        val ch = channels
+        for (i in 0 until frames * ch) {
+            if (out[i].toInt() != 0) {
+                mix.consumed.set(true)
+                return frames
+            }
+        }
+        if (!mix.consumed.compareAndSet(false, true)) return 0
+        val count = minOf(out.size / ch, mix.samples.size)
+        if (count == 0) return frames
+        val from = mix.samples.size - count
+        for (f in 0 until count) {
+            val sample = (mix.samples[from + f] * 32768f).toInt().coerceIn(-32768, 32767).toShort()
+            for (c in 0 until ch) out[f * ch + c] = sample
+        }
+        mixVisualBlocks.incrementAndGet()
+        return count
+    }
 
     // ---------- Modo "otra app": audio capturado en vivo, con reloj de tiempo real ----------
-    // Fallback oficial de Visualizer(0): solo se ofrece al analizador de barras del skin.
-    // Nunca se entrega a drain()/MilkDrop ni se persiste.
-    @Volatile private var liveMixWaveform: FloatArray? = null
+    // Visualizer(0) entrega ventanas mono de visualización; no son una captura PCM continua.
+    // Solo se conserva la última ventana en memoria para el skin y el render, nunca para reproducción.
+    private class MixFrame(
+        val samples: FloatArray,
+        val receivedNs: Long,
+        val consumed: AtomicBoolean = AtomicBoolean(false),
+    )
+    @Volatile private var liveMixWaveform: MixFrame? = null
+    private val mixVisualBlocks = AtomicLong(0L)
+    val liveMixVisualBlocks: Long get() = mixVisualBlocks.get()
+
+    private fun currentLiveMix(): MixFrame? {
+        if (!live || !enabled) return null
+        val mix = liveMixWaveform ?: return null
+        return mix.takeIf { System.nanoTime() - it.receivedNs <= 250_000_000L }
+    }
 
     fun setLiveMixWaveform(samples: ByteArray?) {
-        if (samples == null) {
+        if (samples == null || samples.isEmpty() || !live || !enabled) {
             liveMixWaveform = null
             return
         }
@@ -52,7 +90,7 @@ object AudioTap {
         for (i in samples.indices) {
             converted[i] = ((samples[i].toInt() and 0xff) - 128) / 128f
         }
-        liveMixWaveform = converted
+        liveMixWaveform = MixFrame(converted, System.nanoTime())
     }
 
     @Volatile var live = false
@@ -60,6 +98,7 @@ object AudioTap {
 
     fun startLive(rate: Int, ch: Int) {
         liveMixWaveform = null
+        mixVisualBlocks.set(0L)
         configure(rate, ch)
         live = true
         core.setPlaying(true)
@@ -71,14 +110,15 @@ object AudioTap {
         reset()
     }
 
-    /** Analizador de la ventana; en modo externo usa el waveform global solo para las barras del skin. */
+    /** Analizador de la ventana; lee la mezcla global sin consumirla para MilkDrop. */
     fun sampleMono(out: FloatArray): Boolean {
-        val mix = if (live && enabled) liveMixWaveform else null
+        val mix = currentLiveMix()?.samples
         if (mix != null && out.isNotEmpty()) {
             val count = minOf(out.size, mix.size)
             val from = mix.size - count
-            mix.copyInto(out, 0, from, from + count)
-            if (count < out.size) out.fill(0f, count, out.size)
+            val offset = out.size - count
+            if (offset > 0) out.fill(0f, 0, offset)
+            mix.copyInto(out, offset, from, from + count)
             return count > 0
         }
         return core.sampleMono(out)
@@ -95,7 +135,7 @@ object AudioTap {
 
     /** Solo se copia audio mientras la pantalla de la app está a la vista (ahorra CPU en segundo plano). */
     @Volatile var enabled = true
-        set(v) { field = v; if (!v) core.reset() }
+        set(v) { field = v; if (!v) { liveMixWaveform = null; core.reset() } }
 
     /** Guarda un bloque PCM (16 bits o float) con la marca de tiempo de su primera muestra. */
     fun push(buf: ByteBuffer, encoding: Int, inChannels: Int, ptsUs: Long) {

@@ -232,9 +232,11 @@ class CaptureService : Service() {
         val pcmRecent = s.lastNonzeroMs > 0 && now - s.lastNonzeroMs <= 3000L
         val noPcmLongEnough = if (s.lastNonzeroMs > 0) now - s.lastNonzeroMs >= 3000L
             else now - captureSinceMs >= 3000L
-        if (pcmRecent && outputVisualizer != null) {
-            stopOutputMixVisualizer("inactivo: PCM directo volvió", retry = true)
-        } else if (noPcmLongEnough && silenced != true && !outputVisualizerAttempted) {
+        if (silenced == true) {
+            if (outputVisualizer != null) stopOutputMixVisualizer("inactivo: Android silenció la captura", retry = true)
+        } else if (pcmRecent) {
+            if (outputVisualizer != null) stopOutputMixVisualizer("inactivo: PCM directo volvió", retry = true)
+        } else if (noPcmLongEnough && r.recordingState == AudioRecord.RECORDSTATE_RECORDING && !outputVisualizerAttempted) {
             startOutputMixVisualizer()
         }
         val mixRecent = outputVisualizerLastSignalMs > 0 && now - outputVisualizerLastSignalMs <= 3000L
@@ -244,6 +246,7 @@ class CaptureService : Service() {
             "\nPico PCM del último bloque: ${s.peak}/32768" +
             "\nAndroid indica silenciamiento: " + (silenced?.let { if (it) "sí" else "no" } ?: "sin información") +
             "\nVisualizer(0) de salida: " + outputVisualizerState + " (pico " + outputVisualizerPeak + "/128)" +
+            "\nBloques de mezcla entregados a MilkDrop: " + AudioTap.liveMixVisualBlocks +
             "\nEntrada de audio del visual habilitada: " + (if (AudioTap.live && AudioTap.enabled) "activa" else "inactiva")
         val title = when {
             silenced == true -> "CAPTURA SILENCIADA POR ANDROID"
@@ -258,7 +261,7 @@ class CaptureService : Service() {
             "CAPTURA SILENCIADA POR ANDROID" -> "El sistema indica que está silenciando el lector."
             "CAPTURA SIN MUESTRAS" -> "El lector no entrega muestras recientes."
             "SIN SENAL DE AUDIO" -> "Android entrega muestras PCM en cero. Visualizer(0): " + outputVisualizerState + "."
-            "ESPECTRO GLOBAL ACTIVO" -> "AudioPlaybackCapture sigue recibiendo PCM en cero. Visualizer(0) detecta la mezcla de salida del dispositivo y solo mueve las barras del skin; MilkDrop no recibe audio. Puede incluir sonidos de otras apps."
+            "ESPECTRO GLOBAL ACTIVO" -> "AudioPlaybackCapture sigue recibiendo PCM en cero. Visualizer(0) aporta muestras parciales de la mezcla de salida para las barras del skin y MilkDrop. Puede incluir sonidos de otras apps."
             "LECTOR DE AUDIO DETENIDO" -> "El lector no está grabando. Intenta conectar otra vez."
             "VISUALIZANDO OTRA APP" -> "AudioPlaybackCapture recibió muestras PCM en los últimos 3 segundos."
             else -> "Esperando las primeras muestras."
@@ -266,7 +269,7 @@ class CaptureService : Service() {
         publish(title, "$explanation\n\n$detail")
     }
 
-    /** Usa el Visualizer documentado para el analizador del skin, no como grabador ni fuente de MilkDrop. */
+    /** Usa Visualizer únicamente para los gráficos del skin y MilkDrop, sin grabar ni reproducir el audio. */
     @SuppressLint("MissingPermission")
     private fun startOutputMixVisualizer() {
         if (outputVisualizerAttempted || !running || paused) return
@@ -284,7 +287,12 @@ class CaptureService : Service() {
             val captureRate = Visualizer.getMaxCaptureRate().coerceAtMost(20_000).coerceAtLeast(1)
             val listenerResult = v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
                 override fun onWaveFormDataCapture(visualizer: Visualizer, waveform: ByteArray, samplingRate: Int) {
-                    if (!running || paused || !AudioTap.live) return
+                    if (!running || paused || ending || !AudioTap.live || visualizer !== outputVisualizer) return
+                    val lastPcm = signal.lastNonzeroMs
+                    if (lastPcm > 0L && SystemClock.elapsedRealtime() - lastPcm <= 3000L) {
+                        AudioTap.setLiveMixWaveform(null)
+                        return
+                    }
                     var peak = 0
                     for (sample in waveform) {
                         peak = maxOf(peak, kotlin.math.abs((sample.toInt() and 0xff) - 128))
