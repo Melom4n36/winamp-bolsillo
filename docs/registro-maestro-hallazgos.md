@@ -229,3 +229,13 @@ Relacionados: la cola se guarda sin datos de reconocimiento, así que se conserv
 Total: 243 pruebas JVM sin fallos. Tipos comprobados contra `android.jar` con sustitutos para AndroidX: núcleo de listas, `Backup`, `BackupUi`, `FolderScanner`, `PlaylistsActivity`, `Ui`. **Sin comprobar:** `MainActivity`, `PlaylistEditorActivity`, `PlaybackService`, compilación de la app, lint, Gradle y teléfono.
 
 Límites: el hallazgo «Nueva playlist» de EXP76 queda corregido. Editar una lista deja pendientes obsoletos que se rechazan y se pueden quitar o rehacer; un respaldo no incluye los pendientes; la exportación de canciones de Android fuera de la carpeta elegida lleva solo el nombre de archivo.
+
+**Tres hallazgos de la revisión de ChatGPT sobre `0529f0f` (30 dic 2026).**
+
+| Commit | Corrección | Probado en JVM |
+|---|---|---|
+| `7224b95` | «Rehacer revisión» usa la misma vigencia que confirmar; con repetidas solo siguen elegibles las candidatas comunes a todas las copias | 4 pruebas nuevas; fallaban con el código anterior |
+| `a58a78c` | Exportar: dos canciones distintas con el mismo nombre y sin ruta relativa van con su referencia interna, con aviso | 4 pruebas nuevas; 2 fallaban con el código anterior |
+| `f073168` | Exportar: cada operación tiene identificador y copia preparada propios (`ExportarUi.kt`), conservados al recrear la pantalla | 9 pruebas de cableado con dobles de Android (`pruebas-cableado/`), aparte de Gradle; al quitar la protección fallan 2 y con temporal compartido fallan 3 |
+
+251 pruebas JVM y 9 de cableado sin fallos; tipos contra `android.jar` con sustitutos para AndroidX. Sin comprobar: compilación, lint, Gradle, teléfono y las líneas de `PlaylistsActivity` que conectan `ExportarUi`. Límites: las homónimas con referencia interna no abren en otros reproductores y al reimportar no reciben propuesta; una línea original sin localizar y una ruta relativa de otro archivo aún pueden coincidir; un archivo de exportación vacío puede quedar en el destino si la escritura falla.
