@@ -137,7 +137,7 @@ object Presentacion {
         ms?.let { String.format(Locale.ROOT, "%d:%02d", it / 60_000, (it / 1000) % 60) } ?: "desconocida"
 
     /** Datos de la entrada original, con «desconocido» donde el respaldo no los guardó. */
-    fun referencia(p: Pendiente): List<Linea> {
+    fun referencia(p: Pendiente, nombreLista: String = p.lista.removeSuffix(".json")): List<Linea> {
         val r = p.referencia
         fun dato(etiqueta: String, valor: String?) =
             if (valor == null) Linea(etiqueta, "desconocido", EstadoDato.DESCONOCIDO) else Linea(etiqueta, valor, EstadoDato.DATO)
@@ -287,6 +287,8 @@ object RevisionPendientes {
     fun reconciliar(base: File, disco: List<String>?, memoria: List<String>?): List<Pendiente> {
         for (p in PendientesStore.cargar(base)) {
             if (p.lista != PlaylistRepo.CURRENT || p.solicitada == null) continue
+            // Sin conocer la memoria del reproductor no se concluye que el cambio «no se aplicó»: solo vale lo que ya está en disco.
+            if (memoria == null && estado(p, disco, null) != EstadoCambio.PERSISTIDO) continue
             when (estado(p, disco, memoria)) {
                 EstadoCambio.PERSISTIDO -> PendientesStore.resuelto(base, p, disco!!)
                 EstadoCambio.NO_APLICADO -> PendientesStore.actualizar(base, p.copy(solicitada = null))

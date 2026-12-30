@@ -41,18 +41,39 @@ object BackupUi {
         fun enMemoria(): List<String>?
         fun cambiar(p: Pendiente, mostrada: Candidate, alTerminar: (Motivo?) -> Unit)
         fun reintentar(p: Pendiente, alTerminar: (Motivo?) -> Unit)
+        /** Desde una pantalla sin reproductor: cómo llegar a la que sí puede cambiar la cola. null = es esta. */
+        val irAlReproductor: (() -> Unit)? get() = null
     }
+
+    @Volatile private var cargando = false
+
+    private fun repo(activity: Activity) = PlaylistRepo(java.io.File(activity.filesDir, "playlists"), activity.filesDir)
 
     /**
      * Revisión de canciones pendientes, UNA por UNA. Ninguna se cambia sola. «Dejar pendiente» y «No está en mi música»
      * nunca tocan la lista.
      */
     fun revisarPendientes(activity: Activity, cola: CambioEnCola, soloLista: String? = null, alTerminar: () -> Unit) {
-        if (activity.isFinishing || activity.isDestroyed) return
-        // Con [soloLista] (una importación) no se reconcilia la cola: desde fuera de la pantalla principal no se ve su memoria.
-        val todas = (if (soloLista == null) RevisionPendientes.reconciliar(activity.filesDir, Backup.colaEnDisco(activity), cola.enMemoria())
-            else Backup.pendientes(activity).filter { it.lista == soloLista })
-            .sortedWith(compareBy({ it.lista }, { it.indice }))
+        if (activity.isFinishing || activity.isDestroyed || cargando) return
+        cargando = true
+        val memoria = cola.enMemoria()          // en el hilo del reproductor, antes de leer el disco en segundo plano
+        Thread {
+            val r = runCatching {
+                RevisionPendientes.reconciliar(activity.filesDir, Backup.colaEnDisco(activity), memoria)
+                val repo = repo(activity)
+                val l = AccesoPendientes.vigentes(Backup.pendientes(activity), repo, soloLista)
+                l to l.map { it.lista }.distinct().associateWith { AccesoPendientes.nombreVisible(repo, it) }
+            }.getOrNull()
+            activity.runOnUiThread {
+                cargando = false
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                if (r == null) { Toast.makeText(activity, "No pude leer la revisión", Toast.LENGTH_LONG).show(); alTerminar() }
+                else mostrar(activity, cola, soloLista, r.first, r.second, alTerminar)
+            }
+        }.start()
+    }
+
+    private fun mostrar(activity: Activity, cola: CambioEnCola, soloLista: String?, todas: List<Pendiente>, nombres: Map<String, String>, alTerminar: () -> Unit) {
         if (todas.isEmpty()) { alTerminar(); return }
         val etiquetas = todas.map { p ->
             val marca = when {
@@ -61,7 +82,7 @@ object BackupUi {
                 p.candidatas.size > 1 -> " · varias posibles"
                 else -> ""
             }
-            "${p.lista.removeSuffix(".json")} · posición ${p.indice + 1} · ${p.nombre ?: "sin nombre"}$marca"
+            "${nombres[p.lista]} · posición ${p.indice + 1} · ${p.nombre ?: "sin nombre"}$marca"
         }.toTypedArray()
         AlertDialog.Builder(activity)
             .setTitle("Canciones por revisar (${todas.size})")
@@ -73,6 +94,7 @@ object BackupUi {
 
     private fun abrir(activity: Activity, p: Pendiente, cola: CambioEnCola, volver: () -> Unit) {
         val enCola = p.lista == PlaylistRepo.CURRENT
+        if (enCola && cola.enMemoria() == null) return sinReproductor(activity, cola, volver)
         val disco = Backup.urisEnDisco(activity, p.lista)
         val memoria = if (enCola) cola.enMemoria() else null
         when (RevisionPendientes.estado(p, disco, memoria)) {
@@ -80,6 +102,16 @@ object BackupUi {
             EstadoCambio.ENTRADA_CAMBIADA, EstadoCambio.SIN_DATOS -> obsoleta(activity, p, volver)
             EstadoCambio.NO_APLICADO, EstadoCambio.PERSISTIDO -> detalle(activity, p, cola, volver)
         }
+    }
+
+    /** Una canción de la cola activa no se decide sin su dueño: ni se compara ni se descarta. */
+    private fun sinReproductor(activity: Activity, cola: CambioEnCola, volver: () -> Unit) {
+        val ir = cola.irAlReproductor
+        val b = AlertDialog.Builder(activity).setTitle("Es de la cola actual").setCancelable(false)
+            .setMessage(if (ir != null) "La cola que suena se revisa desde la pantalla principal." else "El reproductor todavía no está conectado. Inténtalo en un momento.")
+            .setNegativeButton("Dejar pendiente") { _, _ -> volver() }
+        if (ir != null) b.setPositiveButton("Ir a revisarla") { _, _ -> ir() }
+        b.show()
     }
 
     private fun sinGuardar(activity: Activity, p: Pendiente, cola: CambioEnCola, volver: () -> Unit) {
@@ -92,7 +124,7 @@ object BackupUi {
 
     private fun obsoleta(activity: Activity, p: Pendiente, volver: () -> Unit) {
         AlertDialog.Builder(activity).setTitle("La lista cambió").setCancelable(false)
-            .setMessage("La posición ${p.indice + 1} de «${p.lista.removeSuffix(".json")}» ya no es la que se revisó. No la cambiaré. " +
+            .setMessage("La posición ${p.indice + 1} de «${AccesoPendientes.nombreVisible(repo(activity), p.lista)}» ya no es la que se revisó. No la cambiaré. " +
                 "Puedes quitarla de la revisión; si la canción sigue sin abrirse, volverá a aparecer al reconectar la carpeta.")
             .setPositiveButton("Quitar de la revisión") { _, _ -> Backup.quitarPendiente(activity, p); volver() }
             .setNegativeButton("Dejar pendiente") { _, _ -> volver() }
@@ -102,7 +134,7 @@ object BackupUi {
     private fun detalle(activity: Activity, p: Pendiente, cola: CambioEnCola, volver: () -> Unit) {
         val ref = p.referencia ?: TrackMeta(p.uriOriginal, p.nombre)
         val sb = StringBuilder("No cambié nada por mi cuenta.\n\nCanción original:\n")
-        sb.append(Presentacion.texto(Presentacion.referencia(p))).append("\n")
+        sb.append(Presentacion.texto(Presentacion.referencia(p, AccesoPendientes.nombreVisible(repo(activity), p.lista)))).append("\n")
         if (p.candidatas.isEmpty()) sb.append("\nNo encontré ningún archivo que proponer en la última revisión.\n")
         p.candidatas.forEachIndexed { i, c -> sb.append("\n").append(Presentacion.detalle(i + 1, p.referencia, ref, c)).append("\n") }
         if (p.anteriores.isNotEmpty()) {

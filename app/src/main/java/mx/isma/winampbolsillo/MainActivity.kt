@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity() {
     private val openPlaylists = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val d = r.data
         if (r.resultCode != RESULT_OK || d == null) return@registerForActivityResult
+        if (d.getBooleanExtra(PlaylistsActivity.EXTRA_REVIEW_QUEUE, false)) { revisarCola(); return@registerForActivityResult }
         val name = d.getStringExtra(PlaylistsActivity.EXTRA_PLAYLIST) ?: return@registerForActivityResult
         playPlaylist(name, d.getStringExtra(LibraryActivity.EXTRA_HOW), d.getIntExtra(LibraryActivity.EXTRA_START, 0), d.getIntExtra(PlaylistsActivity.EXTRA_ONLY, -1))
     }
@@ -545,6 +546,7 @@ class MainActivity : ComponentActivity() {
             // Sin esto, Play reiniciaba la canción desde 0 (fallo #20 del build 42).
             if (c.mediaItemCount > 0 && c.currentPosition > 0) stopped = false
             pendingQueue?.let { pendingQueue = null; setQueue(it) }
+            if (revisarColaAlConectar) revisarCola()
             plPanel.refresh()
             checkMusicAccess()
             if (!isFinishing && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) maybeAskFirstMusic()
@@ -994,6 +996,15 @@ class MainActivity : ComponentActivity() {
     private fun currentUris(): List<String> {
         val c = controller ?: return emptyList()
         return List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }
+    }
+
+    /** La revisión de la cola activa necesita el reproductor: si aún no conecta, se abre en cuanto lo haga. */
+    private var revisarColaAlConectar = false
+
+    private fun revisarCola() {
+        if (controller == null) { revisarColaAlConectar = true; return }
+        revisarColaAlConectar = false
+        BackupUi.revisarPendientes(this, cambiosDeCola, PlaylistStore.CURRENT) { plPanel.refresh() }
     }
 
     /** La lista en curso ahora la guarda el servicio de reproducción (QueueStore); la pantalla ya no escribe. */

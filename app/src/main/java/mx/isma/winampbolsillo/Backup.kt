@@ -247,14 +247,14 @@ object Backup {
      * NO cambia ninguna entrada: ni siquiera con nombre + tamaño + huella parcial coincidentes (eso es evidencia, no identidad).
      * Todo lo que tiene candidatas queda en «pendientes» y solo se aplica cuando la persona lo confirma.
      */
-    fun reconnect(context: Context, tree: Uri): Reconnect {
+    fun reconnect(context: Context, tree: Uri, soloLista: String? = null): Reconnect {
         exigirSinPendiente(context)
         val porNombre = archivosPorNombre(context, tree)
         var missing = 0; var susp = 0
         val pend = ArrayList<Pendiente>()
         val revisadas = HashSet<String>()
         val dir = File(context.filesDir, "playlists")
-        val archivos = PlaylistStore.files(context) + File(dir, PlaylistStore.CURRENT)
+        val archivos = (PlaylistStore.files(context) + File(dir, PlaylistStore.CURRENT)).filter { soloLista == null || it.name == soloLista }
         val previos = PendientesStore.cargar(context.filesDir).associateBy { PendientesStore.clave(it) }
         for (f in archivos) {
             val leido = runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) } }.getOrNull() ?: continue

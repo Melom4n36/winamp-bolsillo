@@ -98,7 +98,8 @@ object CandadoListas {
     fun esperando(hilo: Thread): Boolean = lock.hasQueuedThread(hilo)
 }
 
-class PlaylistRepo(private val dir: File) {
+/** [base]: carpeta de la app donde viven los pendientes; con ella, borrar o estrenar un archivo limpia los de ese nombre. */
+class PlaylistRepo(private val dir: File, private val base: File? = null) {
     init { dir.mkdirs() }
 
     class Cargada(val nombre: String?, val uris: List<String>, val index: Int, val positionMs: Long)
@@ -139,6 +140,14 @@ class PlaylistRepo(private val dir: File) {
     }
 
     fun files(): List<File> = candidatas()
+    /** Nombre visible de una lista por su ARCHIVO, o null si ya no existe. */
+    fun nombreDeArchivo(archivo: String): String? = File(dir, archivo).takeIf { it.isFile }?.let { mostrado(it) }
+    /** El archivo (identidad estable) de la lista que se ve con ese nombre. */
+    fun archivoDeNombre(name: String): String? = archivoDe(name)?.takeIf { it.isFile }?.name
+    fun documento(archivo: String): PlaylistDoc? = File(dir, archivo).takeIf { it.isFile }?.let { doc(it) }
+
+    /** Un archivo borrado o recién estrenado no hereda revisiones de otra lista que usó ese nombre. */
+    private fun soltarPendientes(archivo: String) { base?.let { b -> runCatching { PendientesStore.mezclar(b, emptyList(), setOf(archivo)) } } }
     fun names(): List<String> = candidatas().map { mostrado(it) }.sortedBy { it.lowercase() }
     fun existe(name: String): Boolean = existente(name) != null
     /** El nombre mostrado tal como está guardado, encontrándolo sin distinguir mayúsculas; null si no existe. */
@@ -176,6 +185,7 @@ class PlaylistRepo(private val dir: File) {
         // Al sobrescribir se conserva el nombre YA guardado (no se renombra por un cambio de mayúsculas al teclear): menos sorpresa.
         val nombre = if (name == CURRENT) null else (previo?.nombre ?: name.trim())
         val d = PlaylistDoc(nombre, uris, if (uris.isEmpty()) 0 else index.coerceIn(0, uris.size - 1), positionMs.coerceAtLeast(0), pistas, previo?.extra.orEmpty())
+        if (existente == null && name != CURRENT) soltarPendientes(f.name)
         AtomicFiles.write(f, PlaylistCodec.write(d), conCopia = true)
     }
 
@@ -185,6 +195,7 @@ class PlaylistRepo(private val dir: File) {
      */
     fun crearNueva(nombre: String, uris: List<String>, pistas: List<TrackMeta>? = null): File {
         val f = archivoLibre(nombre)
+        soltarPendientes(f.name)
         AtomicFiles.write(f, PlaylistCodec.write(PlaylistDoc(nombre, uris, 0, 0, pistas, emptyMap())))
         return f
     }
@@ -214,7 +225,7 @@ class PlaylistRepo(private val dir: File) {
     }
 
     fun borrar(name: String) = CandadoListas.con {
-        archivoDe(name)?.let { f -> f.delete(); File(f.path + ".bak").delete() }
+        archivoDe(name)?.let { f -> f.delete(); File(f.path + ".bak").delete(); if (name != CURRENT) soltarPendientes(f.name) }
         Unit
     }
 

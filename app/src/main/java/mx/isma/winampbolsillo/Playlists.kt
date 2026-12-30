@@ -67,7 +67,7 @@ object TrackInfo {
  * La lógica vive en [PlaylistRepo] (pura, probada en la JVM); aquí solo se añade Android y la compuerta de la cola.
  */
 object PlaylistStore {
-    private fun repo(context: Context) = PlaylistRepo(File(context.filesDir, "playlists"))
+    private fun repo(context: Context) = PlaylistRepo(File(context.filesDir, "playlists"), context.filesDir)
 
     /** Archivos de lista visibles (sin la lista en curso), para respaldo y reconexión. */
     fun files(context: Context): List<File> = repo(context).files()

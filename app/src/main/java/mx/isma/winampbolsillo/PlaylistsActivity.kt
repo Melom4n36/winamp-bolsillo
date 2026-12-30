@@ -33,13 +33,16 @@ class PlaylistsActivity : ComponentActivity() {
         const val EXTRA_PLAYLIST = "playlist"
         /** Posición única dentro de la playlist (para «siguiente» o «al final» de UNA canción); -1 = toda la playlist. */
         const val EXTRA_ONLY = "only"
+        /** La persona quiere revisar las canciones de la cola activa: lo hace la pantalla principal, que tiene el reproductor. */
+        const val EXTRA_REVIEW_QUEUE = "reviewQueue"
     }
 
-    private class Fila(val nombre: String, val canciones: Int, val primera: String?)
+    private class Fila(val nombre: String, val canciones: Int, val primera: String?, val archivo: String?, val porRevisar: Int, val sinRegistro: Boolean)
 
     private var filas: List<Fila> = emptyList()
     private lateinit var list: ListView
     private lateinit var status: TextView
+    private lateinit var botonRevisar: android.widget.Button
 
     private fun dp(v: Int) = K.dp(this, v)
 
@@ -148,7 +151,7 @@ class PlaylistsActivity : ComponentActivity() {
             (if (sinPermiso) "\n\nAndroid no guardó el acceso a la carpeta: revisa ahora, o usa «Reconectar música» después." else "")
         val b = AlertDialog.Builder(this).setTitle("Lista importada").setMessage(texto).setNegativeButton("Cerrar", null)
         if (r.porRevisar > 0) b.setPositiveButton("Revisar canciones") { _, _ ->
-            BackupUi.revisarPendientes(this, sinCola, r.archivo) { recargar() }
+            retomar(r.archivo)
         }
         b.show()
     }
@@ -156,18 +159,64 @@ class PlaylistsActivity : ComponentActivity() {
     /** La revisión de una lista importada nunca llega a la cola en curso. */
     private val sinCola = object : BackupUi.CambioEnCola {
         override fun enMemoria(): List<String>? = null
+        override val irAlReproductor: (() -> Unit) = { setResult(RESULT_OK, Intent().putExtra(EXTRA_REVIEW_QUEUE, true)); finish() }
         override fun cambiar(p: Pendiente, mostrada: Candidate, alTerminar: (Motivo?) -> Unit) = alTerminar(Motivo.SERVICIO_NO_CONECTADO)
         override fun reintentar(p: Pendiente, alTerminar: (Motivo?) -> Unit) = alTerminar(Motivo.SERVICIO_NO_CONECTADO)
+    }
+
+    // ---------- Pendientes: retomar la revisión NO busca de nuevo; buscar es una acción aparte ----------
+
+    private var listaBuscada: String? = null
+
+    private val carpetaParaLista = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        val archivo = listaBuscada
+        if (tree != null && archivo != null) buscarDeNuevo(archivo, tree)
+    }
+
+    private fun retomar(archivo: String?) = BackupUi.revisarPendientes(this, sinCola, archivo) { recargar() }
+
+    private fun buscarDeNuevo(archivo: String, tree: Uri) {
+        Toast.makeText(this, "Buscando en la carpeta…", Toast.LENGTH_SHORT).show()
+        Thread {
+            runCatching { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val r = runCatching { Backup.reconnect(this, tree, archivo) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                recargar()
+                val res = r.getOrNull()
+                if (res == null) aviso("No se buscó", (r.exceptionOrNull() as? BackupException)?.message ?: "No pude revisar esa carpeta.")
+                else if (res.pending == 0) aviso("Búsqueda terminada", "No quedó ninguna canción por revisar en esta lista.")
+                else retomar(archivo)
+            }
+        }.start()
+    }
+
+    private fun rehacerRevision(archivo: String) {
+        AlertDialog.Builder(this).setTitle("Rehacer la revisión")
+            .setMessage("Vuelve a anotar las canciones importadas sin localizar de esta lista, incluidas las que habías quitado de la revisión. La lista no cambia.")
+            .setPositiveButton("Rehacer") { _, _ ->
+                Thread {
+                    val n = runCatching { AccesoPendientes.rehacer(java.io.File(filesDir, "playlists"), filesDir, archivo) }.getOrNull()
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        recargar()
+                        if (n == null) aviso("No se rehízo", PlaylistStore.RESTAURANDO) else retomar(archivo)
+                    }
+                }.start()
+            }
+            .setNegativeButton("Cancelar", null).show()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         m3uUri?.let { outState.putString("m3u", it.toString()) }
+        listaBuscada?.let { outState.putString("buscada", it) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         savedInstanceState?.getString("m3u")?.let { m3uUri = Uri.parse(it) }
+        listaBuscada = savedInstanceState?.getString("buscada")
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = K.CREMA
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
@@ -182,6 +231,8 @@ class PlaylistsActivity : ComponentActivity() {
         root.addView(K.hint(this, "Crea y edita playlists sin tocar lo que está sonando. La cola solo cambia cuando eliges reproducir."))
         root.addView(K.button(this, "+ Nueva playlist") { askNew() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(6) })
         root.addView(K.button(this, "Importar lista (.m3u)") { elegirM3u.launch(arrayOf("*/*")) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        botonRevisar = K.button(this, "Canciones por revisar", primary = false) { retomar(null) }.apply { visibility = View.GONE }
+        root.addView(botonRevisar, LinearLayout.LayoutParams(-1, -2))
         status = K.hint(this, "").apply { setPadding(0, dp(12), 0, dp(12)) }
         root.addView(status)
         list = ListView(this).apply {
@@ -195,13 +246,19 @@ class PlaylistsActivity : ComponentActivity() {
 
     private fun recargar() {
         Thread {
+            val repo = PlaylistRepo(java.io.File(filesDir, "playlists"), filesDir)
+            val pend = runCatching { AccesoPendientes.resumen(repo, filesDir) }.getOrNull()
             val nuevas = PlaylistStore.names(this).map { n ->
                 val l = PlaylistStore.load(this, n)
-                Fila(n, l?.uris?.size ?: 0, l?.uris?.firstOrNull())
+                val a = repo.archivoDeNombre(n)
+                Fila(n, l?.uris?.size ?: 0, l?.uris?.firstOrNull(), a, pend?.porArchivo?.get(a) ?: 0, a != null && a in pend?.sinRegistro.orEmpty())
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 filas = nuevas
+                val total = pend?.total ?: 0
+                botonRevisar.text = "Canciones por revisar ($total)"
+                botonRevisar.visibility = if (total > 0) View.VISIBLE else View.GONE
                 status.text = getString(R.string.pl_sin_playlists)
                 status.visibility = if (nuevas.isEmpty()) View.VISIBLE else View.GONE
                 rows.notifyDataSetChanged()
@@ -257,6 +314,9 @@ class PlaylistsActivity : ComponentActivity() {
         m.menu.add(0, 3, 2, "✎ Editar")
         m.menu.add(0, 4, 3, "Renombrar…")
         m.menu.add(0, 5, 4, "🗑 Borrar…")
+        if (f.porRevisar > 0) m.menu.add(0, 6, 5, "Revisar canciones (${f.porRevisar})")
+        if (f.sinRegistro) m.menu.add(0, 7, 6, "Rehacer revisión (sin buscar)…")
+        if (f.canciones > 0 && f.archivo != null) m.menu.add(0, 8, 7, "Buscar archivos en una carpeta…")
         m.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> devolver(f.nombre, LibraryActivity.PLAY)
@@ -264,6 +324,9 @@ class PlaylistsActivity : ComponentActivity() {
                 3 -> abrir(f.nombre)
                 4 -> askRename(f)
                 5 -> askDelete(f)
+                6 -> retomar(f.archivo)
+                7 -> f.archivo?.let { rehacerRevision(it) }
+                8 -> { listaBuscada = f.archivo; carpetaParaLista.launch(null) }
             }
             true
         }
@@ -290,7 +353,8 @@ class PlaylistsActivity : ComponentActivity() {
             val t = v.getChildAt(1) as LinearLayout
             (t.getChildAt(0) as TextView).text = f.nombre
             (t.getChildAt(1) as TextView).text = if (f.canciones == 0) getString(R.string.pl_vacia)
-                else resources.getQuantityString(R.plurals.pl_n_canciones, f.canciones, f.canciones)
+                else resources.getQuantityString(R.plurals.pl_n_canciones, f.canciones, f.canciones) +
+                    (if (f.porRevisar > 0) " · ${f.porRevisar} por revisar" else "")
             v.getChildAt(2).setOnClickListener { menu(it, f) }
             return v
         }
