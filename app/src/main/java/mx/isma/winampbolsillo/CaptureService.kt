@@ -274,7 +274,7 @@ class CaptureService : Service() {
         var v: Visualizer? = null
         try {
             v = Visualizer(0)
-            val range = v.captureSizeRange
+            val range = Visualizer.getCaptureSizeRange()
             val captureSize = range.lastOrNull() ?: 0
             if (captureSize <= 0 || v.setCaptureSize(captureSize) != Visualizer.SUCCESS) {
                 outputVisualizerState = "no disponible (tamaño)"
