@@ -42,7 +42,7 @@ class CaptureService : Service() {
     @Volatile private var paused = false
     private var captureEpoch = 0L
     private val handler = Handler(Looper.getMainLooper())
-    private var ending = false
+    @Volatile private var ending = false
 
     // Solo contadores de señal. No se conservan muestras de audio en el diagnóstico.
     private data class Signal(
@@ -53,11 +53,21 @@ class CaptureService : Service() {
     )
     @Volatile private var signal = Signal()
     private var captureSinceMs = 0L
-    private var outputVisualizer: Visualizer? = null
+    private val outputMixLock = Any()
+    @Volatile private var outputVisualizer: Visualizer? = null
+    private var outputMixThread: Thread? = null
     private var outputVisualizerAttempted = false
     @Volatile private var outputVisualizerState = "pendiente"
     @Volatile private var outputVisualizerPeak = 0
     @Volatile private var outputVisualizerLastSignalMs = 0L
+    @Volatile private var outputMixMode = "inactivo"
+    @Volatile private var outputMixSize = 0
+    @Volatile private var outputMixHz = 0
+    private var outputMixRateSinceMs = 0L
+    private var outputMixRateCount = 0
+    private var outputMixDeliverySinceMs = 0L
+    private var outputMixDeliveryCount = 0L
+    private var outputMixDeliveryHz = 0
 
     private val monitor = object : Runnable {
         override fun run() {
@@ -234,19 +244,33 @@ class CaptureService : Service() {
             else now - captureSinceMs >= 3000L
         if (silenced == true) {
             if (outputVisualizer != null) stopOutputMixVisualizer("inactivo: Android silenció la captura", retry = true)
+        } else if (r.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            if (outputVisualizer != null) stopOutputMixVisualizer("inactivo: lector detenido", retry = true)
         } else if (pcmRecent) {
             if (outputVisualizer != null) stopOutputMixVisualizer("inactivo: PCM directo volvió", retry = true)
         } else if (noPcmLongEnough && r.recordingState == AudioRecord.RECORDSTATE_RECORDING && !outputVisualizerAttempted) {
             startOutputMixVisualizer()
         }
         val mixRecent = outputVisualizerLastSignalMs > 0 && now - outputVisualizerLastSignalMs <= 3000L
+        val delivered = AudioTap.liveMixVisualBlocks
+        if (outputMixDeliverySinceMs == 0L) {
+            outputMixDeliverySinceMs = now
+            outputMixDeliveryCount = delivered
+        } else if (now - outputMixDeliverySinceMs >= 900L) {
+            outputMixDeliveryHz = ((delivered - outputMixDeliveryCount).coerceAtLeast(0L) * 1000L /
+                (now - outputMixDeliverySinceMs)).toInt()
+            outputMixDeliverySinceMs = now
+            outputMixDeliveryCount = delivered
+        }
         val detail = "Grabador: " +
             (if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) "activo" else "detenido") +
             "\nCuadros estéreo leídos: ${s.frames}" +
             "\nPico PCM del último bloque: ${s.peak}/32768" +
             "\nAndroid indica silenciamiento: " + (silenced?.let { if (it) "sí" else "no" } ?: "sin información") +
             "\nVisualizer(0) de salida: " + outputVisualizerState + " (pico " + outputVisualizerPeak + "/128)" +
-            "\nBloques de mezcla entregados a MilkDrop: " + AudioTap.liveMixVisualBlocks +
+            "\nMétodo de mezcla: " + outputMixMode +
+            "\nVentana: " + outputMixSize + " muestras; lecturas/s: " + outputMixHz +
+            "\nBloques de mezcla entregados a MilkDrop: " + delivered + " (" + outputMixDeliveryHz + "/s)" +
             "\nEntrada de audio del visual habilitada: " + (if (AudioTap.live && AudioTap.enabled) "activa" else "inactiva")
         val title = when {
             silenced == true -> "CAPTURA SILENCIADA POR ANDROID"
@@ -271,70 +295,158 @@ class CaptureService : Service() {
 
     /** Usa Visualizer únicamente para los gráficos del skin y MilkDrop, sin grabar ni reproducir el audio. */
     @SuppressLint("MissingPermission")
-    private fun startOutputMixVisualizer() {
-        if (outputVisualizerAttempted || !running || paused) return
+    private fun startOutputMixVisualizer(polling: Boolean = true) {
+        if (outputVisualizerAttempted || !running || paused || ending) return
         outputVisualizerAttempted = true
         var v: Visualizer? = null
         try {
-            v = Visualizer(0)
-            val range = Visualizer.getCaptureSizeRange()
-            val captureSize = range.lastOrNull() ?: 0
-            if (captureSize <= 0 || v.setCaptureSize(captureSize) != Visualizer.SUCCESS) {
+            val viz = Visualizer(0)
+            v = viz
+            val captureSize = Visualizer.getCaptureSizeRange().lastOrNull() ?: 0
+            if (captureSize <= 0 || viz.setCaptureSize(captureSize) != Visualizer.SUCCESS) {
                 outputVisualizerState = "no disponible (tamaño)"
-                runCatching { v.release() }
+                runCatching { viz.release() }
                 return
             }
-            val captureRate = Visualizer.getMaxCaptureRate().coerceAtMost(20_000).coerceAtLeast(1)
-            val listenerResult = v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
-                override fun onWaveFormDataCapture(visualizer: Visualizer, waveform: ByteArray, samplingRate: Int) {
-                    if (!running || paused || ending || !AudioTap.live || visualizer !== outputVisualizer) return
-                    val lastPcm = signal.lastNonzeroMs
-                    if (lastPcm > 0L && SystemClock.elapsedRealtime() - lastPcm <= 3000L) {
-                        AudioTap.setLiveMixWaveform(null)
-                        return
+            val callbackRate = Visualizer.getMaxCaptureRate().coerceAtMost(20_000).coerceAtLeast(1)
+            // El máximo de getMaxCaptureRate corresponde a callbacks, no a getWaveForm().
+            // Preferimos consultar la ventana actual a 40 Hz fuera del hilo de interfaz.
+            if (!polling) {
+                val result = viz.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                    override fun onWaveFormDataCapture(visualizer: Visualizer, waveform: ByteArray, samplingRate: Int) {
+                        acceptOutputMix(visualizer, waveform)
                     }
-                    var peak = 0
-                    for (sample in waveform) {
-                        peak = maxOf(peak, kotlin.math.abs((sample.toInt() and 0xff) - 128))
-                    }
-                    outputVisualizerPeak = peak
-                    if (peak > 1) {
-                        outputVisualizerLastSignalMs = SystemClock.elapsedRealtime()
-                        outputVisualizerState = "activo; mezcla con señal"
-                    } else {
-                        outputVisualizerState = "activo; sin señal"
-                    }
-                    AudioTap.setLiveMixWaveform(waveform)
-                }
 
-                override fun onFftDataCapture(visualizer: Visualizer, fft: ByteArray, samplingRate: Int) = Unit
-            }, captureRate, true, false)
-            if (listenerResult != Visualizer.SUCCESS || v.setEnabled(true) != Visualizer.SUCCESS) {
-                outputVisualizerState = "no disponible (código " + listenerResult + ")"
-                runCatching { v.release() }
+                    override fun onFftDataCapture(visualizer: Visualizer, fft: ByteArray, samplingRate: Int) = Unit
+                }, callbackRate, true, false)
+                if (result != Visualizer.SUCCESS) {
+                    outputVisualizerState = "no disponible (callback " + result + ")"
+                    runCatching { viz.release() }
+                    return
+                }
+            }
+            val enabled = viz.setEnabled(true)
+            if (enabled != Visualizer.SUCCESS) {
+                outputVisualizerState = "no disponible (activar " + enabled + ")"
+                runCatching { viz.release() }
                 return
             }
-            outputVisualizer = v
-            outputVisualizerState = "activo; esperando señal"
+            synchronized(outputMixLock) {
+                outputVisualizer = viz
+                outputMixMode = if (polling) "consulta periódica (40 Hz objetivo)" else "callback (" + callbackRate / 1000f + " Hz)"
+                outputMixSize = captureSize
+                outputMixHz = 0
+                outputMixRateSinceMs = 0L
+                outputMixRateCount = 0
+                outputVisualizerState = "activo; esperando señal"
+            }
+            if (polling) startOutputMixPolling(viz, captureSize)
         } catch (e: Exception) {
-            outputVisualizerState = "no disponible (" + (e.message ?: e.javaClass.simpleName) + ")"
-            runCatching { v?.release() }
-            outputVisualizer = null
+            val owned = outputVisualizer != null && outputVisualizer === v
+            stopOutputMixVisualizer("no disponible (" + (e.message ?: e.javaClass.simpleName) + ")", retry = false)
+            if (!owned) runCatching { v?.release() }
+        }
+    }
+
+    private fun startOutputMixPolling(visualizer: Visualizer, captureSize: Int) {
+        val worker = Thread({
+            val waveform = ByteArray(captureSize)
+            var failures = 0
+            try {
+                while (running && !paused && !ending && outputVisualizer === visualizer) {
+                    val started = SystemClock.elapsedRealtime()
+                    if (AudioTap.live && AudioTap.enabled) {
+                        val result = synchronized(outputMixLock) {
+                            if (outputVisualizer !== visualizer || !running || paused || ending) null
+                            else runCatching { visualizer.getWaveForm(waveform) }
+                                .getOrDefault(Visualizer.ERROR_INVALID_OPERATION)
+                        } ?: break
+                        if (result == Visualizer.SUCCESS) {
+                            failures = 0
+                            acceptOutputMix(visualizer, waveform)
+                        } else if (++failures >= 3) {
+                            // Si este firmware no admite la consulta periódica, recupera el método de EXP 68.
+                            handler.post {
+                                if (outputVisualizer === visualizer && running && !paused && !ending) {
+                                    stopOutputMixVisualizer("consulta no disponible; volviendo a callback", retry = true)
+                                    val lastPcm = signal.lastNonzeroMs
+                                    if (lastPcm == 0L || SystemClock.elapsedRealtime() - lastPcm > 3000L) {
+                                        startOutputMixVisualizer(polling = false)
+                                    }
+                                }
+                            }
+                            break
+                        }
+                    }
+                    Thread.sleep((MIX_POLL_INTERVAL_MS - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(1L))
+                }
+            } catch (_: InterruptedException) {
+                // Se interrumpe al apagar pantalla, parar la sesión o recuperar PCM directo.
+            }
+        }, "espectro-global")
+        outputMixThread = worker
+        worker.start()
+    }
+
+    /** El mismo procesamiento de ventanas sirve para consultas y callbacks. No acumula muestras. */
+    private fun acceptOutputMix(visualizer: Visualizer, waveform: ByteArray) {
+        synchronized(outputMixLock) {
+            if (!running || paused || ending || !AudioTap.live || !AudioTap.enabled ||
+                visualizer !== outputVisualizer) return
+            val now = SystemClock.elapsedRealtime()
+            val lastPcm = signal.lastNonzeroMs
+            if (lastPcm > 0L && now - lastPcm <= 3000L) {
+                AudioTap.setLiveMixWaveform(null)
+                return
+            }
+            if (outputMixRateSinceMs == 0L) outputMixRateSinceMs = now
+            outputMixRateCount++
+            val elapsed = now - outputMixRateSinceMs
+            if (elapsed >= 1000L) {
+                outputMixHz = (outputMixRateCount * 1000L / elapsed).toInt()
+                outputMixRateCount = 0
+                outputMixRateSinceMs = now
+            }
+            var peak = 0
+            for (sample in waveform) {
+                peak = maxOf(peak, kotlin.math.abs((sample.toInt() and 0xff) - 128))
+            }
+            outputVisualizerPeak = peak
+            if (peak > 1) {
+                outputVisualizerLastSignalMs = now
+                outputVisualizerState = "activo; mezcla con señal"
+            } else {
+                outputVisualizerState = "activo; sin señal"
+            }
+            AudioTap.setLiveMixWaveform(waveform)
         }
     }
 
     private fun stopOutputMixVisualizer(state: String, retry: Boolean) {
-        val v = outputVisualizer
-        outputVisualizer = null
+        val (v, thread) = synchronized(outputMixLock) {
+            val resources = outputVisualizer to outputMixThread
+            outputVisualizer = null
+            outputMixThread = null
+            AudioTap.setLiveMixWaveform(null)
+            outputVisualizerPeak = 0
+            outputVisualizerLastSignalMs = 0L
+            outputVisualizerState = state
+            outputMixMode = "inactivo"
+            outputMixSize = 0
+            outputMixHz = 0
+            outputMixRateSinceMs = 0L
+            outputMixRateCount = 0
+            outputMixDeliverySinceMs = 0L
+            outputMixDeliveryCount = 0L
+            outputMixDeliveryHz = 0
+            if (retry) outputVisualizerAttempted = false
+            resources
+        }
+        thread?.interrupt()
         if (v != null) {
             runCatching { v.setEnabled(false) }
             runCatching { v.release() }
         }
-        AudioTap.setLiveMixWaveform(null)
-        outputVisualizerPeak = 0
-        outputVisualizerLastSignalMs = 0L
-        outputVisualizerState = state
-        if (retry) outputVisualizerAttempted = false
     }
 
     private fun publish(title: String, detail: String) {
@@ -427,6 +539,7 @@ class CaptureService : Service() {
         const val ACTION_STOP = "stop"
         private const val CHANNEL = "captura"
         private const val NOTIF_ID = 42
+        private const val MIX_POLL_INTERVAL_MS = 25L
         @Volatile var active = false
             private set
         @Volatile var instance: CaptureService? = null
