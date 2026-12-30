@@ -262,4 +262,12 @@ Total: 459 pruebas JVM no Robolectric sin fallos (con sustitutos donde hacen fal
 
 Medido (antes → después): seno 1 kHz −1 dBFS con +12 dB, distorsión 33.9 % → 0.00 % en régimen estable; mezcla de 6 tonos con preset Audífonos, 47.3 % → 2.9 %; golpes graves repetidos, 18.0 % → 11.8 %. El nivel baja en los casos que antes recortaban (hasta ~7 dB RMS en el extremo).
 
-Límites: el primer frente de cada pico mayor que los anteriores queda plano; puede oírse bombeo; no es true-peak; no cubre nada posterior al procesador ni la captura externa. Riesgo anterior no corregido ni comprobado: al adelantar cerca del final, con la siguiente canción ya configurada, podría aplicarse su etiqueta ReplayGain a la actual.
+Límites: el primer frente de cada pico mayor que los anteriores queda plano; puede oírse bombeo; no es true-peak; no cubre nada posterior al procesador ni la captura externa.
+
+**Revisión de la protección · tres puntos (30 dic 2026).**
+
+- ReplayGain al adelantar con la siguiente ya configurada: **no se reproduce** en la secuencia leída en Media3 1.11.1. `configure(B)` llama ya a `EqProcessor.configure`, y el `flush` del salto activa por un instante las etiquetas de B sin audio; pero como la lectura va adelantada, ExoPlayer apaga y enciende el renderer, el códec nuevo vuelve a configurar A y el primer bloque de A reinicia el procesador con sus etiquetas. Sin cambio de código. Cubierto con un modelo (mismo formato, otro formato, sin etiquetas), no con ExoPlayer. Depende de esa reconfiguración: revisar al actualizar Media3.
+- `eqProtect` registrada como booleano en `SettingsCodec` (5d11dbf). Un respaldo sin la clave, o con tipo incorrecto, conserva la elección local.
+- Diagnóstico (6e6a90e): se separan exceso previo, atenuación y recorte de salida (contado al escribir la muestra; «últimos 2 s» frente a «antes»).
+
+Evidencia: 11 pruebas de `EqProcessor` con sustitutos (fuera de Gradle); 464 JVM no Robolectric en clases de Gradle ejecutadas con kotlinc (`CadenaEqTest` 16, `BackupCoreTest` 89); 9 de cableado. Sin comprobar en Android: compilación, lint, Gradle, ExoPlayer, pantalla de Ajustes, escucha en el POCO. Límites nuevos del diagnóstico: mide el audio ya procesado, que se oye algo después; con la cadena neutra copia sin medir (entrada flotante fuera de rango no se cuenta).

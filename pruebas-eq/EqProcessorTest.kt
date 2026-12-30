@@ -161,4 +161,92 @@ class EqProcessorTest {
         assertTrue("se recupera lo elegido", !EqSettings.protect)
         assertEquals(7f, EqSettings.preampDb, 0f)
     }
+
+    // ---- Diagnóstico: exceso previo, atenuación y recorte de salida son cosas distintas
+
+    @Test fun el_diagnostico_separa_exceso_atenuacion_y_recorte() {
+        eq("Plano", pre = 12f)
+        val p = nuevo()
+        val fuerte = seno(8000, 0.9)
+        val suave = seno(2000, 0.05)
+
+        p.valores(fuerte)                                   // exceso con protección activa
+        assertTrue(ProtectionStatus.framesOver > 0 && ProtectionStatus.reductionDb > 0f)
+        assertEquals(0L, ProtectionStatus.framesClipped)
+        ProtectionStatus.describe(true, ProtectionStatus.updatedAt).let {
+            assertTrue(it, "pasó del máximo" in it && "No se ha recortado" in it)
+        }
+
+        val antes = ProtectionStatus.framesOver
+        repeat(200) { p.valores(suave) }                    // señal posterior sin exceso
+        assertEquals("el acumulado no crece", antes, ProtectionStatus.framesOver)
+        assertTrue(ProtectionStatus.reductionDb < 0.1f)
+
+        EqSettings.setProtection(Context(), false)          // desactivada, sin haber recortado aún
+        p.valores(suave)
+        assertTrue("No se ha recortado" in ProtectionStatus.describe(false, ProtectionStatus.updatedAt))
+
+        p.valores(fuerte); p.valores(fuerte)
+        assertTrue(ProtectionStatus.framesClipped > 0)
+        assertTrue("en los últimos 2 s" in ProtectionStatus.describe(false, ProtectionStatus.updatedAt))
+
+        Thread.sleep(2100)
+        p.valores(suave)                                    // sigue habiendo audio, ya sin recorte
+        ProtectionStatus.describe(false, ProtectionStatus.updatedAt).let {
+            assertTrue(it, "se recortó antes, no en los últimos 2 s" in it)
+        }
+    }
+
+    // ---- ReplayGain al adelantar con la siguiente canción ya configurada
+    // MODELO de la secuencia de llamadas leída en el código de Media3 1.11.1; NO ejecuta ExoPlayer ni DefaultAudioSink.
+
+    /** Lo que hace TapAudioSink.configure: deja las etiquetas y la cadena configura el procesador. */
+    private fun EqProcessor.configurarComoSink(tags: ReplayGain.Tags?, f: AudioProcessor.AudioFormat) {
+        ReplayGain.incoming = tags; configure(f)
+    }
+
+    private val f44 = AudioProcessor.AudioFormat(44100, 2, C.ENCODING_PCM_16BIT)
+    private val f48 = AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
+
+    private fun referencia(tags: ReplayGain.Tags?, x: FloatArray): ByteArray {
+        ReplayGain.incoming = tags
+        return nuevo().bytes(x)
+    }
+
+    @Test fun adelantar_con_la_siguiente_preparada_vuelve_a_las_etiquetas_de_la_actual() {
+        eq(on = false)
+        val x = seno(2000, 0.4)
+        val casos = listOf(
+            Triple(etiquetas(-6f), etiquetas(-12f), f44),   // mismo formato
+            Triple(etiquetas(-6f), etiquetas(-12f), f48),   // otro formato
+            Triple(null, etiquetas(-12f), f44),             // la actual sin etiquetas
+            Triple(etiquetas(-6f), null, f44),              // la siguiente sin etiquetas
+            Triple(null, etiquetas(-12f), f48),
+        )
+        for ((a, b, formatoB) in casos) {
+            val esperado = referencia(a, x)
+            val p = EqProcessor()
+            p.configurarComoSink(a, f44); p.flush()
+            assertArrayEquals(esperado, p.bytes(x))
+            p.configurarComoSink(b, formatoB)               // B preparada; A sigue
+            assertArrayEquals(esperado, p.bytes(x))
+            // Adelantar dentro de A: ExoPlayer apaga el renderer (flush del sink) y lo vuelve a encender,
+            // y el códec nuevo vuelve a configurar A antes de su primer bloque.
+            p.flush()
+            p.configurarComoSink(a, f44)
+            p.flush()
+            assertArrayEquals(esperado, p.bytes(x))
+        }
+    }
+
+    @Test fun la_correccion_depende_de_que_media3_vuelva_a_configurar_la_actual() {
+        eq(on = false)
+        val x = seno(2000, 0.4)
+        val deB = referencia(etiquetas(-12f), x)
+        val p = EqProcessor()
+        p.configurarComoSink(etiquetas(-6f), f44); p.flush()
+        p.configurarComoSink(etiquetas(-12f), f44)
+        p.flush()                                           // sin reconfigurar A: el procesador tomaría las de B
+        assertArrayEquals(deB, p.bytes(x))
+    }
 }
