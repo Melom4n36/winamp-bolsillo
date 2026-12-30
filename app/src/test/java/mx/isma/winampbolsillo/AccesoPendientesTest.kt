@@ -119,4 +119,67 @@ class AccesoPendientesTest {
         RevisionPendientes.reconciliar(base, listOf("nueva"), null)
         assertTrue(pendientes().isEmpty())
     }
+
+    // ------------------------------------------------------------ rehacer usa la misma vigencia que confirmar
+
+    private val ca = Candidate("content://c/a", "a.mp3", 1)
+    private val cb = Candidate("content://c/b", "b.mp3", 1)
+    private fun editar(nombre: String, orden: List<Int>) {
+        val u = repo.load(nombre)!!.uris
+        repo.save(nombre, orden.map { u[it] })
+    }
+    /** Tras rehacer: una entrada por posición sin localizar, TODAS aplicables; ninguna bloqueada por una firma vieja. */
+    private fun todasVigentes(nombre: String, archivo: String) {
+        val uris = repo.load(nombre)!!.uris
+        val p = pendientes().filter { it.lista == archivo }.sortedBy { it.indice }
+        assertEquals(uris.indices.toList(), p.map { it.indice })
+        for (x in p) assertTrue("posición ${x.indice}", RevisionPendientes.vigente(x, uris))
+        assertTrue(resumen().sinRegistro.isEmpty())
+    }
+
+    @Test fun quitar_una_repetida_y_rehacer_no_deja_entradas_bloqueadas() {
+        val r = importar("Viaje", "a.mp3\na.mp3\nb.mp3", mapOf("a.mp3" to listOf(ca), "b.mp3" to listOf(cb)))
+        editar("Viaje", listOf(0, 2))                                    // [a,a,b] -> [a,b]
+        assertEquals(setOf(r.archivo), resumen().sinRegistro)
+        AccesoPendientes.rehacer(dir, base, r.archivo)
+        todasVigentes("Viaje", r.archivo)
+        val uris = repo.load("Viaje")!!.uris
+        assertTrue("nada se cambia solo", uris.all { ReferenciaM3u.es(it) })
+        val a = pendientes().single { it.indice == 0 }
+        assertTrue(RevisionPendientes.confirmarGuardada(base, a, a.candidatas.single(), PuertosArchivo(dir) { c, _ -> c }) is RevisionPendientes.Resultado.Aplicada)
+        assertEquals(ca.uri, repo.load("Viaje")!!.uris[0])
+    }
+
+    @Test fun mover_una_repetida_y_rehacer_actualiza_las_dos_copias() {
+        val r = importar("Viaje", "a.mp3\nb.mp3\na.mp3", mapOf("a.mp3" to listOf(ca), "b.mp3" to listOf(cb)))
+        editar("Viaje", listOf(0, 2, 1))                                 // [a,b,a] -> [a,a,b]
+        assertEquals("la copia que no se movió también quedó obsoleta", setOf(r.archivo), resumen().sinRegistro)
+        AccesoPendientes.rehacer(dir, base, r.archivo)
+        todasVigentes("Viaje", r.archivo)
+        assertEquals(listOf(2, 2, 1), pendientes().sortedBy { it.indice }.map { it.copias })
+    }
+
+    @Test fun solo_cambia_la_firma_de_las_repetidas() {
+        val r = importar("Viaje", "a.mp3\na.mp3\nb.mp3\nc.mp3")
+        editar("Viaje", listOf(0, 1, 3, 2))                              // las «a» no se mueven
+        assertEquals(setOf(r.archivo), resumen().sinRegistro)
+        AccesoPendientes.rehacer(dir, base, r.archivo)
+        todasVigentes("Viaje", r.archivo)
+    }
+
+    @Test fun lo_que_se_decidio_de_una_copia_no_pasa_a_la_otra() {
+        val otra = Candidate("content://c/a2", "a.mp3", 2)
+        val r = importar("Viaje", "a.mp3\na.mp3\nb.mp3", mapOf("a.mp3" to listOf(ca, otra)))
+        // la primera copia perdió una candidata al revalidar; la segunda conserva las dos
+        val p0 = pendientes().single { it.indice == 0 }
+        PendientesStore.actualizar(base, p0.copy(candidatas = listOf(ca), anteriores = listOf(otra)))
+        editar("Viaje", listOf(0, 2, 1))
+        AccesoPendientes.rehacer(dir, base, r.archivo)
+        todasVigentes("Viaje", r.archivo)
+        for (p in pendientes().filter { it.lista == r.archivo && it.nombre == "a.mp3" }) {
+            assertEquals(listOf(ca.uri), p.candidatas.map { it.uri })     // solo lo que valía para todas las copias
+            assertEquals(listOf(otra.uri), p.anteriores.map { it.uri })
+            assertEquals(Nivel.DUDOSA, p.nivel)
+        }
+    }
 }

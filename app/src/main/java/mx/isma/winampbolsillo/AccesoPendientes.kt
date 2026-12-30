@@ -28,15 +28,41 @@ object AccesoPendientes {
 
     fun resumen(repo: PlaylistRepo, base: File): Resumen {
         val todos = vigentes(PendientesStore.cargar(base), repo)
-        val cubiertas = todos.map { PendientesStore.clave(it) }.toHashSet()
+        val porLista = todos.groupBy { it.lista }
         val sin = repo.files().filter { f ->
             val doc = repo.documento(f.name) ?: return@filter false
-            doc.uris.indices.any { i -> sinLocalizar(doc.uris[i]) && "${f.name}|$i|${doc.uris[i]}" !in cubiertas }
+            val cubiertas = cubiertas(porLista[f.name].orEmpty(), doc.uris)
+            doc.uris.indices.any { i -> sinLocalizar(doc.uris[i]) && i !in cubiertas }
         }.map { it.name }.toSet()
         return Resumen(todos.groupingBy { it.lista }.eachCount(), sin)
     }
 
     private fun sinLocalizar(uri: String) = ReferenciaM3u.es(uri) && !ReferenciaM3u.esRed(uri)
+
+    /** Posiciones con un registro que todavía se puede aplicar: la MISMA regla que confirmar ([RevisionPendientes.vigente]). */
+    private fun cubiertas(deLista: List<Pendiente>, uris: List<String>): Set<Int> =
+        deLista.filter { RevisionPendientes.vigente(it, uris) }.map { it.indice }.toHashSet()
+
+    /**
+     * Registro nuevo para la posición [i] a partir de los [viejos] de la misma referencia. Si era única antes y sigue
+     * siéndolo, es la misma entrada y conserva todo. Con repetidas no se sabe qué copia es cuál: solo quedan elegibles las
+     * candidatas que valían para TODOS esos registros; el resto pasa a «anteriores» y la evidencia baja a dudosa.
+     */
+    private fun reconstruir(viejos: List<Pendiente>, i: Int, firma: String, copias: Int): Pendiente {
+        val uno = viejos.singleOrNull()
+        if (uno != null && uno.copias == 1 && copias == 1) return uno.copy(indice = i, firma = firma, solicitada = null)
+        val comunes = viejos.map { v -> v.candidatas.map { it.uri }.toSet() }.reduce { a, b -> a intersect b }
+        val candidatas = viejos.first().candidatas.filter { c -> c.uri in comunes && viejos.all { v -> c in v.candidatas } }
+        val vigentes = candidatas.map { it.uri }.toSet()
+        val anteriores = viejos.flatMap { it.candidatas + it.anteriores }.distinctBy { it.uri }.filter { it.uri !in vigentes }
+        val (veredicto, motivo) = when (candidatas.size) {
+            0 -> Veredicto.PERDIDA to "La lista cambió: vuelve a buscar en la carpeta"
+            1 -> Veredicto.CONFIRMAR to "La lista cambió: revisa esta propuesta"
+            else -> Veredicto.AMBIGUA to "La lista cambió: hay varios archivos posibles"
+        }
+        return viejos.first().copy(indice = i, firma = firma, copias = copias, candidatas = candidatas, anteriores = anteriores,
+            veredicto = veredicto, motivo = motivo, nivel = Nivel.DUDOSA, solicitada = null)
+    }
 
     /**
      * Rehace SIN carpeta el registro de las entradas importadas sin localizar de una lista guardada (un cierre del proceso
@@ -50,25 +76,23 @@ object AccesoPendientes {
                 val doc = PlaylistRepo(dirListas).documento(archivo) ?: return@synchronized null
                 val todos = PendientesStore.cargar(base)
                 val deLista = todos.filter { it.lista == archivo }
-                fun vigente(p: Pendiente) = doc.uris.getOrNull(p.indice) == p.uriOriginal
-                val cubiertas = deLista.filter { vigente(it) }.map { it.indice }.toHashSet()
-                val obsoletos = deLista.filterNot { vigente(it) }
-                val usados = HashSet<String>()
+                val cubiertas = cubiertas(deLista, doc.uris)
+                // Registros de entradas sin localizar que ya no se pueden aplicar: se sustituyen o sobran.
+                val obsoletos = deLista.filter { sinLocalizar(it.uriOriginal) && !RevisionPendientes.vigente(it, doc.uris) }
                 val firma = ColaFirma.de(doc.uris)
                 val nuevos = ArrayList<Pendiente>()
                 for ((i, uri) in doc.uris.withIndex()) {
                     if (!sinLocalizar(uri) || i in cubiertas) continue
-                    val meta = PlaylistCodec.metaAt(doc, i).let { m -> if (m.nombre != null) m else m.copy(nombre = ReferenciaM3u.nombreDeArchivo(ReferenciaM3u.original(uri) ?: uri)) }
-                    val previo = obsoletos.firstOrNull { it.uriOriginal == uri }
                     val copias = doc.uris.count { it == uri }
-                    if (previo != null) { usados.add(uri); nuevos.add(previo.copy(indice = i, firma = firma, copias = copias, solicitada = null)) }
-                    else nuevos.add(Pendiente(archivo, i, uri, meta.nombre, Veredicto.PERDIDA, emptyList(),
+                    val viejos = obsoletos.filter { it.uriOriginal == uri }
+                    if (viejos.isNotEmpty()) { nuevos.add(reconstruir(viejos, i, firma, copias)); continue }
+                    val meta = PlaylistCodec.metaAt(doc, i).let { m -> if (m.nombre != null) m else m.copy(nombre = ReferenciaM3u.nombreDeArchivo(ReferenciaM3u.original(uri) ?: uri)) }
+                    nuevos.add(Pendiente(archivo, i, uri, meta.nombre, Veredicto.PERDIDA, emptyList(),
                         "Todavía no se ha buscado en ninguna carpeta", referencia = meta, firma = firma, copias = copias))
                 }
-                if (nuevos.isNotEmpty()) {
-                    val quedan = todos.filterNot { it.lista == archivo && !vigente(it) && it.uriOriginal in usados }
-                    val ocupadas = nuevos.map { PendientesStore.clave(it) }.toHashSet()
-                    PendientesStore.guardar(base, quedan.filterNot { PendientesStore.clave(it) in ocupadas } + nuevos)
+                if (nuevos.isNotEmpty() || obsoletos.isNotEmpty()) {
+                    val fuera = (obsoletos + nuevos).map { PendientesStore.clave(it) }.toHashSet()
+                    PendientesStore.guardar(base, todos.filterNot { PendientesStore.clave(it) in fuera } + nuevos)
                 }
                 nuevos.size
             } }
