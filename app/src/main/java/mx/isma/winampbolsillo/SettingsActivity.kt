@@ -69,6 +69,7 @@ class SettingsActivity : ComponentActivity() {
             listOf("OFF" to "Apagado", "TRACK" to "Por canción", "ALBUM" to "Por álbum"), "TRACK",
             "Evita que una canción suene mucho más fuerte que otra, si tus archivos traen esa información (ReplayGain). " +
             "Las que no la traen suenan igual que siempre.")
+        protectionRow()
         switch("Detener la música al quitarla de recientes", "Si lo apagas, sigue sonando hasta que la detengas desde la notificación.", "stopOnSwipe", true)
 
         // ---------- Datos ----------
@@ -116,6 +117,45 @@ class SettingsActivity : ComponentActivity() {
                 "Winamp y MilkDrop son marcas de sus dueños; Kosmofonic no está afiliada a ellos."))
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
     }
+
+    // ---------- Protección contra recorte ----------
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var protectionText: TextView? = null
+    private var protectionOn = true
+    private val refreshProtection = object : Runnable {
+        override fun run() {
+            protectionText?.text = ProtectionStatus.describe(protectionOn, System.nanoTime())
+            handler.postDelayed(this, 500)
+        }
+    }
+
+    @Suppress("UseSwitchCompatOrMaterialCode")
+    private fun protectionRow() {
+        val box = rowBox()
+        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        line.addView(K.body(this, "Protección contra recorte"), LinearLayout.LayoutParams(0, -2, 1f))
+        protectionOn = prefs.getBoolean(EqSettings.KEY_PROTECT, true)
+        val sw = Switch(this).apply { isChecked = protectionOn }
+        sw.setOnCheckedChangeListener { _, v ->
+            protectionOn = v
+            EqSettings.setProtection(this@SettingsActivity, v)
+            protectionText?.text = ProtectionStatus.describe(v, System.nanoTime())
+        }
+        line.addView(sw)
+        box.addView(line)
+        box.addView(K.hint(this, "Si el ecualizador, el preamp o el volumen parejo llevaran el sonido más allá del máximo, " +
+            "baja el volumen solo lo necesario y lo devuelve poco a poco. No mueve tus controles. Con ajustes muy fuertes " +
+            "puede notarse que el volumen baja y sube."))
+        protectionText = K.hint(this, "").apply { setPadding(0, dp(6), 0, 0) }
+        box.addView(protectionText)
+        box.addView(K.hint(this, "La medida es la del propio ecualizador de Kosmofonic: no incluye el volumen del teléfono, " +
+            "la captura de otra app ni picos entre muestras."))
+        box.setOnClickListener { sw.toggle() }
+    }
+
+    override fun onResume() { super.onResume(); handler.post(refreshProtection) }
+    override fun onPause() { handler.removeCallbacks(refreshProtection); super.onPause() }
 
     // ---------- Piezas ----------
     private fun dp(v: Int) = K.dp(this, v)
