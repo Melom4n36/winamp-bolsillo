@@ -74,6 +74,9 @@ class CadenaEq {
     /** Cuadros desde el último [reiniciar] en los que la cadena pasaba del máximo (con o sin protección). */
     var cuadrosSobreTope = 0L
         private set
+    /** Cuadros desde el último [reiniciar] que de verdad se cortaron al escribir la salida. */
+    var cuadrosRecortados = 0L
+        private set
 
     /** Nada que hacer: se puede copiar el audio tal cual. */
     val neutra: Boolean
@@ -91,7 +94,7 @@ class CadenaEq {
     fun reiniciar() {
         for (c in estado) for (s in c) s.fill(0f)
         ganancia = 1f; sosten = 0; pasoApagado = 0f
-        gananciaMinima = 1f; cuadrosSobreTope = 0
+        gananciaMinima = 1f; cuadrosSobreTope = 0; cuadrosRecortados = 0
         reloj = 0
         alInicio = true
         historiaVieja = false
@@ -223,6 +226,7 @@ class CadenaEq {
             } else if (ganancia < 1f) {
                 ganancia = if (pasoApagado > 0f) minOf(1f, ganancia + pasoApagado) else 1f
             }
+            if (pico * ganancia > 1.000002f) cuadrosRecortados++
             for (c in 0 until n) {
                 val x = (cuadro[c] * ganancia).coerceIn(-1f, 1f)
                 if (flotante) salida.putFloat(x) else salida.putShort((x * 32767f).toInt().toShort())

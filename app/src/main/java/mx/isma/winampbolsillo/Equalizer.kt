@@ -80,22 +80,35 @@ object ProtectionStatus {
     @Volatile var reductionDb = 0f
     /** La mayor desde que empezó la canción o se adelantó. */
     @Volatile var maxReductionDb = 0f
-    /** Instantes (cuadros de audio) en que la cadena pasaba del máximo digital, desde el mismo punto. */
+    /** Cuadros en que la señal pasaba del máximo digital ANTES de la protección, desde el mismo punto. */
     @Volatile var framesOver = 0L
+    /** Cuadros que se cortaron en la SALIDA, desde el mismo punto. */
+    @Volatile var framesClipped = 0L
+    /** [System.nanoTime] del último bloque con algún corte en la salida (0 = ninguno). */
+    @Volatile var clippedAt = 0L
     /** [System.nanoTime] de la última medida. */
     @Volatile var updatedAt = 0L
 
-    fun reset() { reductionDb = 0f; maxReductionDb = 0f; framesOver = 0; updatedAt = 0 }
+    fun reset() { reductionDb = 0f; maxReductionDb = 0f; framesOver = 0; framesClipped = 0; clippedAt = 0; updatedAt = 0 }
 
     private const val RECIENTE_NS = 2_000_000_000L
 
-    /** Texto de Ajustes. [now] es [System.nanoTime]. */
+    /**
+     * Texto de Ajustes. [now] es [System.nanoTime]. Separa lo que pasó antes de proteger, lo que se atenuó y lo que
+     * se recortó en la salida; lo acumulado nunca se presenta como algo que esté pasando ahora.
+     */
     fun describe(active: Boolean, now: Long): String {
         val estado = if (active) "Activa" else "Desactivada"
         val t = updatedAt
         if (t == 0L || now - t > RECIENTE_NS) return "$estado. Ahora no hay audio de Kosmofonic que medir."
-        if (active) return "$estado. Atenuación ahora: ${db(reductionDb)} · la mayor en esta canción: ${db(maxReductionDb)}."
-        return "$estado. " + if (framesOver > 0) "Esta canción ha pasado del máximo y se está recortando." else "Esta canción no ha pasado del máximo."
+        val exceso = if (framesOver > 0) "Antes de proteger, la señal pasó del máximo." else "Antes de proteger, no se ha detectado exceso."
+        val atenuacion = "Atenuación ahora: ${db(reductionDb)} · la mayor: ${db(maxReductionDb)}."
+        val recorte = when {
+            framesClipped == 0L -> "No se ha recortado la salida."
+            now - clippedAt <= RECIENTE_NS -> "La salida se recortó en los últimos 2 s."
+            else -> "La salida se recortó antes, no en los últimos 2 s."
+        }
+        return "$estado. $atenuacion $exceso $recorte Medido desde que empezó la canción o se adelantó."
     }
 
     private fun db(v: Float) = String.format(java.util.Locale.US, "%.1f dB", v)
@@ -155,7 +168,10 @@ class EqProcessor : BaseAudioProcessor() {
         ProtectionStatus.reductionDb = chain.aDb(chain.gananciaProteccion)
         ProtectionStatus.maxReductionDb = chain.aDb(chain.gananciaMinima)
         ProtectionStatus.framesOver = chain.cuadrosSobreTope
-        ProtectionStatus.updatedAt = System.nanoTime()
+        val ahora = System.nanoTime()
+        if (chain.cuadrosRecortados > ProtectionStatus.framesClipped) ProtectionStatus.clippedAt = ahora
+        ProtectionStatus.framesClipped = chain.cuadrosRecortados
+        ProtectionStatus.updatedAt = ahora
     }
 
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {

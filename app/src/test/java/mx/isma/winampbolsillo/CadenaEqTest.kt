@@ -245,4 +245,36 @@ class CadenaEqTest {
         c.pasar(seno(1000.0, 0.05, segundos = 10.0))
         assertTrue(c.neutra)
     }
+
+    // ------------------------------------------------------------ diagnóstico
+
+    @Test fun el_recorte_de_salida_se_cuenta_aparte_del_exceso_previo() {
+        val fuerte = seno(1000.0, 0.9, segundos = 0.2)
+        val c = cadena(Ajuste(plano, pre = 12f))
+        c.pasar(fuerte)
+        assertTrue(c.cuadrosSobreTope > 0)
+        assertEquals("protegida no corta", 0L, c.cuadrosRecortados)
+
+        val d = cadena(Ajuste(plano, pre = 12f, prot = false))
+        d.pasar(fuerte)
+        assertTrue(d.cuadrosRecortados > 0)
+        val hasta = d.cuadrosRecortados
+        d.pasar(seno(1000.0, 0.05, segundos = 0.2))
+        assertEquals("sin exceso no crece", hasta, d.cuadrosRecortados)
+        d.reiniciar()
+        assertEquals(0L, d.cuadrosRecortados)
+    }
+
+    @Test fun el_texto_no_presenta_lo_acumulado_como_actual() {
+        ProtectionStatus.reset()
+        ProtectionStatus.updatedAt = 10_000_000_000L
+        ProtectionStatus.framesOver = 5; ProtectionStatus.framesClipped = 5; ProtectionStatus.clippedAt = 1_000_000_000L
+        val viejo = ProtectionStatus.describe(false, 10_000_000_000L)
+        assertTrue(viejo, "se recortó antes" in viejo && "en los últimos 2 s." !in viejo.substringBefore("antes"))
+        ProtectionStatus.clippedAt = 9_500_000_000L
+        assertTrue("La salida se recortó en los últimos 2 s." in ProtectionStatus.describe(false, 10_000_000_000L))
+        ProtectionStatus.framesClipped = 0
+        assertTrue("No se ha recortado" in ProtectionStatus.describe(false, 10_000_000_000L))
+        ProtectionStatus.reset()
+    }
 }
