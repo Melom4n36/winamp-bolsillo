@@ -243,6 +243,7 @@ class PlaylistsActivity : ComponentActivity() {
         root.addView(botonRevisar, LinearLayout.LayoutParams(-1, -2))
         status = K.hint(this, "").apply { setPadding(0, dp(12), 0, dp(12)) }
         root.addView(status)
+        root.addView(lineaAvance)
         list = ListView(this).apply {
             divider = null; clipToPadding = false; adapter = rows
             setOnItemClickListener { _, _, i, _ -> filas.getOrNull(i)?.let { abrir(it.nombre) } }
@@ -251,7 +252,20 @@ class PlaylistsActivity : ComponentActivity() {
         exportacion.restaurar(savedInstanceState)
     }
 
-    override fun onResume() { super.onResume(); recargar() }
+    private val lineaAvance by lazy {
+        K.hint(this, "").apply { visibility = View.GONE; setOnClickListener { Completado.cancelar() } }
+    }
+    private val verAvance: (Completado.Avance?) -> Unit = { a ->
+        lineaAvance.visibility = if (a == null) View.GONE else View.VISIBLE
+        if (a != null) lineaAvance.text = "Anotando datos para reconocer tus canciones: ${a.hechas} de ${a.total}. Toca para cancelar."
+    }
+
+    override fun onResume() { super.onResume(); Completado.observador = verAvance; recargar() }
+    override fun onPause() {
+        if (Completado.observador === verAvance) Completado.observador = null
+        lineaAvance.visibility = View.GONE
+        super.onPause()
+    }
 
     private fun recargar() {
         Thread {
@@ -262,6 +276,7 @@ class PlaylistsActivity : ComponentActivity() {
                 val a = repo.archivoDeNombre(n)
                 Fila(n, l?.uris?.size ?: 0, l?.uris?.firstOrNull(), a, pend?.porArchivo?.get(a) ?: 0, a != null && a in pend?.sinRegistro.orEmpty())
             }
+            runCatching { Completado.barrer(this) }       // listas antiguas: anota lo que aún se pueda consultar
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 filas = nuevas

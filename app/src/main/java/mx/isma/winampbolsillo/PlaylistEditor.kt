@@ -16,24 +16,29 @@ enum class Repetidas { CONSERVAR, OMITIR }
 
 class ResultadoAnadir(val anadidas: Int, val omitidas: Int)
 
-class PlaylistEditor(inicial: List<String>) {
-    private var actual: List<String> = inicial.toList()
-    private val deshacer = ArrayDeque<List<String>>()
-    private val rehacer = ArrayDeque<List<String>>()
+class PlaylistEditor(inicial: List<String>, datos: List<TrackMeta>? = null) {
+    // Cada posición lleva sus datos de reconocimiento: mover, quitar, deshacer y rehacer los arrastran con ella.
+    private var actual: List<TrackMeta> = Reconocimiento.alinear(inicial, datos)
+    private var actualUris: List<String> = inicial.toList()
+    private val deshacer = ArrayDeque<List<TrackMeta>>()
+    private val rehacer = ArrayDeque<List<TrackMeta>>()
 
-    val uris: List<String> get() = actual
+    val uris: List<String> get() = actualUris
+    val pistas: List<TrackMeta> get() = actual
     val size: Int get() = actual.size
     val puedeDeshacer: Boolean get() = deshacer.isNotEmpty()
     val puedeRehacer: Boolean get() = rehacer.isNotEmpty()
 
-    private fun cambiar(nueva: List<String>) {
+    private fun poner(nueva: List<TrackMeta>) { actual = nueva; actualUris = nueva.map { it.uri } }
+
+    private fun cambiar(nueva: List<TrackMeta>) {
         deshacer.addLast(actual); if (deshacer.size > MAX_HISTORIAL) deshacer.removeFirst()
         rehacer.clear()
-        actual = nueva
+        poner(nueva)
     }
 
     /** Cuántas de [candidatas] ya están en la lista (para avisar antes de duplicar). */
-    fun yaEstan(candidatas: Collection<String>): Int { val s = actual.toHashSet(); return candidatas.count { it in s } }
+    fun yaEstan(candidatas: Collection<String>): Int { val s = actualUris.toHashSet(); return candidatas.count { it in s } }
 
     /**
      * Añade [nuevas] al final (o en [posicion]). Una canción repetida DENTRO de [nuevas] se añade una sola vez (es una
@@ -41,7 +46,7 @@ class PlaylistEditor(inicial: List<String>) {
      * explícita de quien llama: así una repetida intencional no se pierde ni se crea por accidente.
      */
     fun anadir(nuevas: List<String>, repetidas: Repetidas, posicion: Int = actual.size): ResultadoAnadir {
-        val ya = actual.toHashSet(); val vistas = HashSet<String>(); val aAnadir = ArrayList<String>()
+        val ya = actualUris.toHashSet(); val vistas = HashSet<String>(); val aAnadir = ArrayList<String>()
         for (u in nuevas) {
             if (u.isEmpty() || u.length > MAX_URI || !vistas.add(u)) continue
             if (repetidas == Repetidas.OMITIR && u in ya) continue
@@ -51,7 +56,8 @@ class PlaylistEditor(inicial: List<String>) {
         if (aAnadir.isEmpty()) return ResultadoAnadir(0, omitidas)
         if (actual.size + aAnadir.size > PlaylistCodec.MAX_PISTAS) throw BackupException("lista", "Una playlist no puede pasar de ${PlaylistCodec.MAX_PISTAS} canciones")
         val p = posicion.coerceIn(0, actual.size)
-        cambiar(actual.subList(0, p) + aAnadir + actual.subList(p, actual.size))
+        val porUri = actual.associateBy { it.uri }        // una repetida comparte los datos de la que ya estaba
+        cambiar(actual.subList(0, p) + aAnadir.map { porUri[it] ?: TrackMeta(it) } + actual.subList(p, actual.size))
         return ResultadoAnadir(aAnadir.size, omitidas)
     }
 
@@ -72,12 +78,12 @@ class PlaylistEditor(inicial: List<String>) {
 
     fun deshacer(): Boolean {
         val a = deshacer.removeLastOrNull() ?: return false
-        rehacer.addLast(actual); actual = a; return true
+        rehacer.addLast(actual); poner(a); return true
     }
 
     fun rehacer(): Boolean {
         val a = rehacer.removeLastOrNull() ?: return false
-        deshacer.addLast(actual); actual = a; return true
+        deshacer.addLast(actual); poner(a); return true
     }
 
     companion object { const val MAX_HISTORIAL = 50; const val MAX_URI = 4096 }
@@ -102,7 +108,7 @@ object CandadoListas {
 class PlaylistRepo(private val dir: File, private val base: File? = null) {
     init { dir.mkdirs() }
 
-    class Cargada(val nombre: String?, val uris: List<String>, val index: Int, val positionMs: Long)
+    class Cargada(val nombre: String?, val uris: List<String>, val index: Int, val positionMs: Long, val pistas: List<TrackMeta>? = null)
 
     private fun doc(f: File): PlaylistDoc? = runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) }?.valor }.getOrNull()
 
@@ -165,7 +171,8 @@ class PlaylistRepo(private val dir: File, private val base: File? = null) {
     }
 
     /** Guarda (o actualiza) conservando los datos de reconocimiento de las canciones que siguen y los campos desconocidos. */
-    fun save(name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0) = CandadoListas.con { escribir(name, uris, index, positionMs) }
+    fun save(name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0, pistas: List<TrackMeta>? = null) =
+        CandadoListas.con { escribir(name, uris, index, positionMs, pistas); Unit }
 
     /**
      * Guarda una copia completa SOLO si la lista sigue existiendo y contiene [base] (lo que quien guarda había leído).
@@ -175,13 +182,28 @@ class PlaylistRepo(private val dir: File, private val base: File? = null) {
         if (load(name)?.uris != base) false else { escribir(name, uris, 0, 0); true }
     }
 
-    private fun escribir(name: String, uris: List<String>, index: Int, positionMs: Long) {
+    /**
+     * Como [guardarSiNoCambio], pero con los datos de cada posición (el editor). [memoria] aprende de lo que había en
+     * disco ANTES de escribir, para que quitar y deshacer no pierda datos anotados después de abrir la pantalla.
+     */
+    fun guardarEntradas(name: String, base: List<String>, entradas: List<TrackMeta>, memoria: MemoriaReconocimiento): Boolean = CandadoListas.con {
+        if (load(name)?.uris != base) false else {
+            memoria.aprender(archivoDe(name)?.let { doc(it) }?.pistas)
+            val completas = memoria.completar(entradas)
+            escribir(name, completas.map { it.uri }, 0, 0, completas)
+            memoria.aprender(completas)
+            true
+        }
+    }
+
+    private fun escribir(name: String, uris: List<String>, index: Int, positionMs: Long, dadas: List<TrackMeta>? = null) {
         val existente = archivoDe(name)
         val f = existente ?: if (name == CURRENT) File(dir, CURRENT) else archivoLibre(name)
         val previo = doc(f)
-        // Con repetidas, la metadata se busca por URI: todas las copias de una canción comparten sus datos de reconocimiento.
-        val meta = previo?.pistas?.associateBy { it.uri }
-        val pistas = if (meta.isNullOrEmpty()) null else uris.map { meta[it] ?: TrackMeta(it) }
+        // Posición por posición: lo que trae quien guarda manda, y lo ya guardado solo llena sus huecos.
+        val antes = Reconocimiento.alinear(uris, previo?.pistas)
+        val nuevas = dadas?.takeIf { d -> d.size == uris.size && uris.indices.all { d[it].uri == uris[it] } }
+        val pistas = Reconocimiento.oNada(nuevas?.mapIndexed { i, m -> Reconocimiento.completar(m, antes[i]) } ?: antes)
         // Al sobrescribir se conserva el nombre YA guardado (no se renombra por un cambio de mayúsculas al teclear): menos sorpresa.
         val nombre = if (name == CURRENT) null else (previo?.nombre ?: name.trim())
         val d = PlaylistDoc(nombre, uris, if (uris.isEmpty()) 0 else index.coerceIn(0, uris.size - 1), positionMs.coerceAtLeast(0), pistas, previo?.extra.orEmpty())
@@ -221,7 +243,7 @@ class PlaylistRepo(private val dir: File, private val base: File? = null) {
     fun load(name: String): Cargada? {
         val f = archivoDe(name) ?: return null
         val l = runCatching { AtomicFiles.read(f) { PlaylistCodec.parse(it) } }.getOrNull() ?: return null
-        return Cargada(l.valor.nombre, l.valor.uris, l.valor.index, l.valor.positionMs)
+        return Cargada(l.valor.nombre, l.valor.uris, l.valor.index, l.valor.positionMs, l.valor.pistas)
     }
 
     fun borrar(name: String) = CandadoListas.con {

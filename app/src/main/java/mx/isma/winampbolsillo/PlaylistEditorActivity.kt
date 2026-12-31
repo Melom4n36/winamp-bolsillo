@@ -75,7 +75,7 @@ class PlaylistEditorActivity : ComponentActivity() {
 
         root.addView(TextView(this).apply { setText(R.string.pl_volver); textSize = 14f; setTextColor(K.TERRACOTA); setPadding(0, 0, 0, dp(4)); setOnClickListener { finish() } })
         root.addView(K.title(this, nombre, 22f))
-        subtitulo = K.hint(this, getString(R.string.pl_leyendo))
+        subtitulo = K.hint(this, getString(R.string.pl_leyendo)).apply { setOnClickListener { if (avance != null) Completado.cancelar() } }
         root.addView(subtitulo)
         root.addView(K.stripes(this), LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(8); bottomMargin = dp(10) })
 
@@ -111,6 +111,17 @@ class PlaylistEditorActivity : ComponentActivity() {
 
     /** Lo que se leyó o guardó por última vez. Solo se usa desde el hilo de [io]. */
     private var enDisco: List<String> = emptyList()
+    /** Datos de reconocimiento vistos en esta sesión. Solo se usa desde el hilo de [io]. */
+    private val memoria = MemoriaReconocimiento()
+    private var avance: Completado.Avance? = null
+    private val verAvance: (Completado.Avance?) -> Unit = { avance = it; titular() }
+
+    override fun onResume() { super.onResume(); Completado.observador = verAvance }
+    override fun onPause() {
+        if (Completado.observador === verAvance) Completado.observador = null
+        avance = null; titular()
+        super.onPause()
+    }
 
     /** Se puede editar cuando la playlist ya cargó y no se está recuperando de un fallo de guardado. */
     private fun editable() = cargada && coord.editable()
@@ -121,7 +132,7 @@ class PlaylistEditorActivity : ComponentActivity() {
     private fun cargarDeDisco(recuperacion: Boolean = false) {
         io.execute {
             val l = runCatching { PlaylistStore.load(this, nombre) }.getOrNull()
-            if (l != null) enDisco = l.uris
+            if (l != null) { enDisco = l.uris; memoria.aprender(l.pistas) }
             ui.post {
                 if (isDestroyed) return@post
                 if (l == null) {
@@ -129,7 +140,7 @@ class PlaylistEditorActivity : ComponentActivity() {
                     else { aviso("No pude abrir esa playlist"); finish() }
                     return@post
                 }
-                editor = PlaylistEditor(l.uris); cargada = true
+                editor = PlaylistEditor(l.uris, l.pistas); cargada = true
                 if (recuperacion) coord.recuperado() else coord.reiniciar()
                 refrescar()
                 pendientesTrasCarga?.let { pendientesTrasCarga = null; alElegir(it) }
@@ -145,11 +156,15 @@ class PlaylistEditorActivity : ComponentActivity() {
     private fun cambioHecho(exito: String? = null) {
         refrescar()
         val gen = coord.editar()
-        val foto = editor.uris
+        val foto = editor.pistas
         io.execute {
-            val res = runCatching { PlaylistStore.saveSiNoCambio(this, nombre, enDisco, foto) }
+            val res = runCatching { PlaylistStore.saveSiNoCambio(this, nombre, enDisco, foto, memoria) }
             val ok = res.getOrNull() == true
-            if (ok) enDisco = foto
+            if (ok) {
+                enDisco = foto.map { it.uri }
+                // Ya quedó guardada. Los datos que falten se anotan después, en otro hilo.
+                if (foto.any { Reconocimiento.incompleta(it) }) runCatching { PlaylistStore.archivo(this, nombre)?.let { Completado.pedir(this, it) } }
+            }
             val causa = when {
                 res.isFailure -> res.exceptionOrNull()?.message ?: "error al escribir en el almacenamiento"
                 res.getOrNull() == null -> PlaylistStore.RESTAURANDO
@@ -277,13 +292,18 @@ class PlaylistEditorActivity : ComponentActivity() {
 
     // ------------------------------------------------------------------ pantalla
 
-    private fun refrescar() {
-        subtitulo.text = when {
+    private fun titular() {
+        val base = when {
             coord.recuperando -> "Recuperando la playlist…"
             !cargada -> getString(R.string.pl_leyendo)
             editor.size == 0 -> getString(R.string.pl_vacia)
             else -> resources.getQuantityString(R.plurals.pl_n_canciones, editor.size, editor.size)
         }
+        subtitulo.text = avance?.let { "$base · anotando datos ${it.hechas} de ${it.total} (toca para cancelar)" } ?: base
+    }
+
+    private fun refrescar() {
+        titular()
         vacio.text = getString(R.string.pl_editor_vacio)
         vacio.visibility = if (cargada && !coord.recuperando && editor.size == 0) View.VISIBLE else View.GONE
         btnDeshacer.alpha = if (editable() && editor.puedeDeshacer) 1f else 0.35f
@@ -320,7 +340,10 @@ class PlaylistEditorActivity : ComponentActivity() {
             val t = v.getChildAt(2) as LinearLayout
             val info = TrackInfo.peek(uri)
             if (info == null) TrackInfo.load(this@PlaylistEditorActivity, uri) { refrescoSuave() }
-            (t.getChildAt(0) as TextView).text = info?.title ?: TrackInfo.fileName(this@PlaylistEditorActivity, uri)
+            // Si el archivo no abre, se muestra lo que se recordaba de la canción en vez de su número interno.
+            val dato = editor.pistas[i]
+            val recordado = if (info != null && info.durationMs <= 0L) dato.titulo ?: dato.nombre?.substringBeforeLast('.') else null
+            (t.getChildAt(0) as TextView).text = recordado ?: info?.title ?: TrackInfo.fileName(this@PlaylistEditorActivity, uri)
             val sub = t.getChildAt(1) as TextView
             sub.text = if (info == null) null else if (info.durationMs <= 0L) getString(R.string.pl_no_legible) else info.artist
             (v.getChildAt(3)).setOnClickListener { mover(i, i - 1) }

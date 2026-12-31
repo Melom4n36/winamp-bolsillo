@@ -103,18 +103,16 @@ object Backup {
     private fun listaEnriquecida(context: Context, f: File, cache: HashMap<String, TrackMeta>, limite: Long): Pair<ByteArray, Boolean> {
         val bruto = f.readBytes()
         val doc = runCatching { PlaylistCodec.parse(bruto.toString(Charsets.UTF_8)) }.getOrNull() ?: return bruto to false
-        val previas = doc.pistas?.associateBy { it.uri }.orEmpty()
-        val pistas = doc.uris.map { u ->
-            cache.getOrPut(u) {
-                val uri = u.toUri()
+        // Lo ya guardado manda: lo de ahora solo llena huecos, y si lo contradice (otro archivo en esa dirección) no entra.
+        val pistas = Reconocimiento.alinear(doc.uris, doc.pistas).map { antes ->
+            val ahora = cache.getOrPut(antes.uri) {
+                val uri = antes.uri.toUri()
                 val (n, t) = nombreYTamano(context, uri)
-                val ti = TrackInfo.peek(u)
-                val ant = previas[u]
-                val usable = n != null          // si la URI ya no se abre, se conserva lo que el respaldo anterior sabía
-                val h = if (usable && System.currentTimeMillis() < limite) huella(context, uri, t) else null
-                TrackMeta(u, if (usable) n else ant?.nombre, if (usable) t else ant?.bytes,
-                    ti?.durationMs?.takeIf { it > 0 } ?: ant?.duracionMs, ti?.title ?: ant?.titulo, ti?.artist ?: ant?.artista, h ?: ant?.huella)
+                val ti = TrackInfo.peek(antes.uri)
+                val h = if (n != null && System.currentTimeMillis() < limite) huella(context, uri, t) else null
+                TrackMeta(antes.uri, n, t, ti?.durationMs?.takeIf { it > 0 }, if (n != null) ti?.title else null, ti?.artist, h)
             }
+            Reconocimiento.completar(antes, ahora)
         }
         return PlaylistCodec.write(PlaylistDoc(doc.nombre, doc.uris, doc.index, doc.positionMs, pistas, doc.extra)).toByteArray() to true
     }

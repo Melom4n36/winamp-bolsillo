@@ -75,13 +75,13 @@ object PlaylistStore {
     fun names(context: Context): List<String> = repo(context).names()
 
     /** false = no se guardó porque hay una restauración en curso (la compuerta está cerrada). Quien llama debe decírselo a la persona. */
-    fun save(context: Context, name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0): Boolean =
-        ColaGuard.intentarEscribir { repo(context).save(name, uris, index, positionMs) }
+    fun save(context: Context, name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0, pistas: List<TrackMeta>? = null): Boolean =
+        ColaGuard.intentarEscribir { repo(context).save(name, uris, index, positionMs, pistas) }
 
     /** Para quien guarda una copia que leyó antes (el editor). null = restauración en curso; false = cambió por fuera. */
-    fun saveSiNoCambio(context: Context, name: String, base: List<String>, uris: List<String>): Boolean? {
+    fun saveSiNoCambio(context: Context, name: String, base: List<String>, entradas: List<TrackMeta>, memoria: MemoriaReconocimiento): Boolean? {
         var guardada = false
-        val ok = ColaGuard.intentarEscribir { guardada = repo(context).guardarSiNoCambio(name, base, uris) }
+        val ok = ColaGuard.intentarEscribir { guardada = repo(context).guardarEntradas(name, base, entradas, memoria) }
         return if (!ok) null else guardada
     }
 
@@ -103,11 +103,14 @@ object PlaylistStore {
     /** El nombre de la playlist existente que coincide sin distinguir mayúsculas, o null. Para avisar antes de sobrescribir. */
     fun existing(context: Context, name: String): String? = repo(context).existente(name)
 
-    class Loaded(val uris: List<String>, val index: Int, val positionMs: Long)
+    class Loaded(val uris: List<String>, val index: Int, val positionMs: Long, val pistas: List<TrackMeta>? = null)
+
+    /** El nombre de ARCHIVO de la lista que se ve como [name], o null. */
+    fun archivo(context: Context, name: String): String? = repo(context).archivoDeNombre(name)
 
     fun load(context: Context, name: String): Loaded? = runCatching {
         val l = repo(context).load(name) ?: return null
-        Loaded(l.uris, l.index, l.positionMs)
+        Loaded(l.uris, l.index, l.positionMs, l.pistas)
     }.getOrNull()
 
     fun delete(context: Context, name: String): Boolean = ColaGuard.intentarEscribir { repo(context).borrar(name) }

@@ -312,6 +312,8 @@ data class TrackMeta(
     val titulo: String? = null,
     val artista: String? = null,
     val huella: String? = null,      // huella PARCIAL (ver Fingerprint): una pista, no una identidad
+    /** Lo que se recordaba antes de que la persona eligiera OTRO archivo para esta entrada. Solo se conserva. */
+    val original: TrackMeta? = null,
 )
 
 class PlaylistDoc(
@@ -337,14 +339,23 @@ object PlaylistCodec {
             pistas = pj.mapIndexed { i, x ->
                 val m = x as? Map<String, Any?>
                 // La URI de «uris» manda; si «pistas» trae otra, esa metadata no corresponde y se ignora (solo queda la URI).
-                if (m == null || m["uri"] != uris[i]) TrackMeta(uris[i]) else TrackMeta(
-                    uris[i], m["nombre"] as? String, (m["bytes"] as? Number)?.toLong(), (m["duracionMs"] as? Number)?.toLong(),
-                    m["titulo"] as? String, m["artista"] as? String, m["huella"] as? String,
-                )
+                if (m == null || m["uri"] != uris[i]) TrackMeta(uris[i]) else meta(uris[i], m,
+                    (m["original"] as? Map<String, Any?>)?.let { o -> meta(o["uri"] as? String ?: uris[i], o, null) })
             }
         }
         val extra = o.filterKeys { it !in CONOCIDAS }
         return PlaylistDoc((o["nombre"] as? String)?.take(200), uris, index, pos, pistas, extra)
+    }
+
+    private fun meta(uri: String, m: Map<String, Any?>, original: TrackMeta?) = TrackMeta(
+        uri, m["nombre"] as? String, (m["bytes"] as? Number)?.toLong(), (m["duracionMs"] as? Number)?.toLong(),
+        m["titulo"] as? String, m["artista"] as? String, m["huella"] as? String, original)
+
+    private fun mapa(t: TrackMeta): Map<String, Any?> = LinkedHashMap<String, Any?>().apply {
+        put("uri", t.uri); t.nombre?.let { put("nombre", it) }; t.bytes?.let { put("bytes", it) }
+        t.duracionMs?.let { put("duracionMs", it) }; t.titulo?.let { put("titulo", it) }
+        t.artista?.let { put("artista", it) }; t.huella?.let { put("huella", it) }
+        t.original?.let { put("original", mapa(it.copy(original = null))) }
     }
 
     /** Siempre incluye «uris» (formato v1) para que versiones anteriores sigan leyendo la lista. */
@@ -355,15 +366,7 @@ object PlaylistCodec {
         o["uris"] = d.uris
         o["index"] = d.index
         o["position"] = d.positionMs
-        d.pistas?.let { p ->
-            o["pistas"] = p.map { t ->
-                LinkedHashMap<String, Any?>().apply {
-                    put("uri", t.uri); t.nombre?.let { put("nombre", it) }; t.bytes?.let { put("bytes", it) }
-                    t.duracionMs?.let { put("duracionMs", it) }; t.titulo?.let { put("titulo", it) }
-                    t.artista?.let { put("artista", it) }; t.huella?.let { put("huella", it) }
-                }
-            }
-        }
+        d.pistas?.let { p -> o["pistas"] = p.map { mapa(it) } }
         o.putAll(d.extra)
         return MiniJson.write(o)
     }
@@ -908,7 +911,7 @@ object Reconectar {
         for (i in doc.uris.indices) {
             val uri = doc.uris[i]
             if (ReferenciaM3u.esRed(uri)) continue          // entrada de red importada: no compatible, no se le busca archivo
-            // La cola en curso se guarda sin datos de reconocimiento: si faltan, valen los que ya recordaba el pendiente.
+            // Una entrada puede no tener datos (lista o cola antigua): entonces valen los que ya recordaba el pendiente.
             val meta0 = pistas[i].takeIf { it.nombre != null || it.bytes != null } ?: previa(i, uri) ?: pistas[i]
             val ok = legible(uri)
             val choca = ok && contradice(meta0, uri)
@@ -933,12 +936,23 @@ object Reconectar {
         if (p.candidatas.none { it.uri == elegida.uri }) return null     // solo se puede elegir entre lo que se propuso
         val uris = doc.uris.toMutableList(); uris[p.indice] = elegida.uri
         val pistas = (doc.pistas ?: doc.uris.map { TrackMeta(it) }).toMutableList()
-        val m = pistas[p.indice]
-        // Los datos de reconocimiento pasan a describir el archivo ELEGIDO; lo que no se sabe de él queda vacío
-        // (conservar tamaño o huella del archivo viejo haría que la siguiente revisión lo marcara como contradictorio).
-        pistas[p.indice] = m.copy(uri = elegida.uri, nombre = elegida.nombre.ifEmpty { null }, bytes = elegida.bytes,
-            duracionMs = elegida.duracionMs, huella = elegida.huella)
+        pistas[p.indice] = metaElegida(pistas[p.indice], elegida)
         return PlaylistDoc(doc.nombre, uris, doc.index, doc.positionMs, pistas, doc.extra)
+    }
+
+    /**
+     * Los datos de la entrada después de que la persona eligió [elegida]. Si es el mismo archivo según nombre y tamaño,
+     * se conservan duración y huella. Si es otro, lo vigente describe el ELEGIDO (conservar tamaño o huella del viejo
+     * haría que la siguiente revisión lo marcara como contradictorio) y lo anterior se guarda íntegro en «original».
+     */
+    fun metaElegida(m: TrackMeta, elegida: Candidate): TrackMeta {
+        val nombre = elegida.nombre.ifEmpty { null }
+        val mismo = m.nombre != null && m.bytes != null && TrackMatcher.norm(m.nombre) == TrackMatcher.norm(nombre) &&
+            m.bytes == elegida.bytes && (m.huella == null || elegida.huella == null || m.huella == elegida.huella)
+        return if (mismo) m.copy(uri = elegida.uri, nombre = nombre, bytes = elegida.bytes,
+            duracionMs = elegida.duracionMs ?: m.duracionMs, huella = elegida.huella ?: m.huella)
+        else m.copy(uri = elegida.uri, nombre = nombre, bytes = elegida.bytes, duracionMs = elegida.duracionMs, huella = elegida.huella,
+            original = m.original ?: m.takeIf { !Reconocimiento.vacia(it) })
     }
 }
 

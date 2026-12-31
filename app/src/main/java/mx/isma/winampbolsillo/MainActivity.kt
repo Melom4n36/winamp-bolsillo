@@ -1107,8 +1107,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun guardarCola(name: String) {
-        if (PlaylistStore.save(this, name, currentUris())) toast("Lista \"$name\" guardada")
-        else toast(PlaylistStore.RESTAURANDO)
+        val uris = currentUris()
+        val app = applicationContext
+        Thread {
+            // Primero se guarda con lo que ya se sabe de la cola; lo que falte se anota después.
+            val r = runCatching {
+                val datos = Reconocimiento.alinear(uris, QueueStore.load(app)?.pistas)
+                PlaylistStore.save(app, name, uris, pistas = datos).also { ok ->
+                    if (ok) PlaylistStore.archivo(app, name)?.let { Completado.pedir(app, it) }
+                }
+            }
+            runOnUiThread {
+                toast(when (r.getOrNull()) {
+                    true -> "Lista \"$name\" guardada"
+                    false -> PlaylistStore.RESTAURANDO
+                    null -> "No pude guardar la lista \"$name\". Inténtalo de nuevo."
+                })
+            }
+        }.start()
     }
 
     /**
