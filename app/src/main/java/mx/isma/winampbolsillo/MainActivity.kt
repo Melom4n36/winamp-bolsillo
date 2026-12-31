@@ -877,12 +877,9 @@ class MainActivity : ComponentActivity() {
             val m = PopupMenu(this@MainActivity, anchor)
             EqSettings.PRESETS.forEachIndexed { i, (name, _) -> m.menu.add(0, i, i, name) }
             m.setOnMenuItemClickListener { item ->
-                val (name, g) = EqSettings.PRESETS[item.itemId]
-                for (k in 0 until 10) EqSettings.gainsDb[k] = g[k].coerceIn(-EqSettings.MAX_DB, EqSettings.MAX_DB)
-                EqSettings.enabled = true
-                EqSettings.changed(); EqSettings.save(this@MainActivity)
+                EqSettings.aplicarPreset(item.itemId); EqSettings.save(this@MainActivity)
                 eqWin.invalidate()
-                toast("Ecualizador: $name")
+                toast("Ecualizador: ${EqSettings.PRESETS[item.itemId].first}")
                 true
             }
             m.show()

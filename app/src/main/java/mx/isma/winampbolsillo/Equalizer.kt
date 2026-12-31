@@ -50,25 +50,38 @@ object EqSettings {
         e.apply()
     }
 
-    /** Presets clásicos (los mismos valores que traían Winamp/XMMS), en dB. */
+    /** Elige un preset de fábrica. «Plano» además deja el preamp en 0: es la referencia neutra del ecualizador. */
+    fun aplicarPreset(indice: Int) {
+        val (nombre, g) = PRESETS[indice]
+        for (i in 0 until 10) gainsDb[i] = g[i].coerceIn(-MAX_DB, MAX_DB)
+        if (nombre == "Plano") preampDb = 0f
+        enabled = true
+        changed()
+    }
+
+    /**
+     * Presets de fábrica: las formas de Winamp/XMMS, moderadas. Las bandas vecinas se suman (sobre todo 12, 14 y
+     * 16 kHz), así que los valores originales llegaban a +27 dB. Estos se calcularon para que la respuesta CONJUNTA
+     * siga a unos 5/12 de cada valor original y quede entre −6 y +6 dB (ver CalibracionPresetsTest).
+     */
     val PRESETS: List<Pair<String, FloatArray>> = listOf(
         "Plano" to floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
-        "Clásica" to floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, -7.2f, -7.2f, -7.2f, -9.6f),
-        "Club" to floatArrayOf(0f, 0f, 8f, 5.6f, 5.6f, 5.6f, 3.2f, 0f, 0f, 0f),
-        "Dance" to floatArrayOf(9.6f, 7.2f, 2.4f, 0f, 0f, -5.6f, -7.2f, -7.2f, 0f, 0f),
-        "Bajos completos" to floatArrayOf(-8f, 9.6f, 9.6f, 5.6f, 1.6f, -4f, -8f, -10.4f, -11.2f, -11.2f),
-        "Bajos y agudos" to floatArrayOf(7.2f, 5.6f, 0f, -7.2f, -4.8f, 1.6f, 8f, 11.2f, 12f, 12f),
-        "Agudos completos" to floatArrayOf(-9.6f, -9.6f, -9.6f, -4f, 2.4f, 11.2f, 12f, 12f, 12f, 12f),
-        "Audífonos" to floatArrayOf(4.8f, 11.2f, 5.6f, -3.2f, -2.4f, 1.6f, 4.8f, 9.6f, 12f, 12f),
-        "En vivo" to floatArrayOf(-4.8f, 0f, 4f, 5.6f, 5.6f, 5.6f, 4f, 2.4f, 2.4f, 2.4f),
-        "Fiesta" to floatArrayOf(7.2f, 7.2f, 0f, 0f, 0f, 0f, 0f, 0f, 7.2f, 7.2f),
-        "Pop" to floatArrayOf(-1.6f, 4.8f, 7.2f, 8f, 5.6f, 0f, -2.4f, -2.4f, -1.6f, -1.6f),
-        "Reggae" to floatArrayOf(0f, 0f, 0f, -5.6f, 0f, 6.4f, 6.4f, 0f, 0f, 0f),
-        "Rock" to floatArrayOf(8f, 4.8f, -5.6f, -8f, -3.2f, 4f, 8.8f, 11.2f, 11.2f, 11.2f),
-        "Ska" to floatArrayOf(-2.4f, -4.8f, -4f, 0f, 4f, 5.6f, 8.8f, 9.6f, 11.2f, 9.6f),
-        "Suave" to floatArrayOf(4.8f, 1.6f, 0f, -2.4f, 0f, 4f, 8f, 9.6f, 11.2f, 12f),
-        "Rock suave" to floatArrayOf(4f, 4f, 2.4f, 0f, -4f, -5.6f, -3.2f, 0f, 2.4f, 8.8f),
-        "Techno" to floatArrayOf(8f, 5.6f, 0f, -5.6f, -4.8f, 0f, 8f, 9.6f, 9.6f, 8.8f),
+        "Clásica" to floatArrayOf(0f, 0f, 0f, 0f, 0.1f, -0.1f, -2.3f, -1.8f, -1.4f, -1.6f),
+        "Club" to floatArrayOf(-0.1f, 0f, 2.1f, 1.6f, 1.8f, 2.1f, 1f, 0.1f, -0.1f, 0f),
+        "Dance" to floatArrayOf(4.1f, 2.6f, 0.6f, 0f, -0.3f, -1.9f, -2.5f, -1.9f, -0.2f, 0.4f),
+        "Bajos completos" to floatArrayOf(-2.7f, 2.6f, 3f, 1.6f, 0.1f, -1.3f, -2.7f, -2.5f, -2f, -1.9f),
+        "Bajos y agudos" to floatArrayOf(3.1f, 2.1f, 0f, -2f, -1.5f, 0.4f, 2.7f, 2.7f, 2.1f, 2.1f),
+        "Agudos completos" to floatArrayOf(-4.1f, -3.4f, -2.7f, -1.3f, 1.4f, 3.9f, 4f, 3f, 2.1f, 2f),
+        "Audífonos" to floatArrayOf(2.4f, 3.7f, 1.5f, -0.9f, -0.9f, 0.4f, 1.7f, 2.2f, 2.1f, 2.2f),
+        "En vivo" to floatArrayOf(-1.9f, -0.3f, 1.2f, 1.5f, 1.9f, 2.1f, 1.3f, 0.6f, 0.4f, 0.4f),
+        "Fiesta" to floatArrayOf(3.2f, 2.5f, 0f, -0.2f, 0f, 0f, -0.1f, -0.1f, 1f, 1.6f),
+        "Pop" to floatArrayOf(-0.5f, 1.3f, 2.1f, 2.2f, 1.6f, 0.2f, -0.8f, -0.6f, -0.3f, -0.2f),
+        "Reggae" to floatArrayOf(0f, 0.1f, -0.2f, -1.5f, 0.2f, 2.2f, 2f, 0.3f, -0.1f, -0.1f),
+        "Rock" to floatArrayOf(3.4f, 1.9f, -1.7f, -2.4f, -0.7f, 1.3f, 3f, 2.7f, 2f, 1.9f),
+        "Ska" to floatArrayOf(-1.1f, -1.6f, -1.2f, -0.1f, 1.5f, 2.1f, 2.9f, 2.4f, 1.8f, 1.7f),
+        "Suave" to floatArrayOf(1.9f, 0.7f, 0f, -0.8f, 0.1f, 1.4f, 2.6f, 2.3f, 1.9f, 2.1f),
+        "Rock suave" to floatArrayOf(1.7f, 1.4f, 0.7f, 0.1f, -1.5f, -2.1f, -1.1f, -0.3f, 0.7f, 1.6f),
+        "Techno" to floatArrayOf(3.4f, 2.1f, -0.1f, -1.6f, -1.5f, -0.1f, 2.6f, 2.4f, 1.7f, 1.5f),
     )
 }
 

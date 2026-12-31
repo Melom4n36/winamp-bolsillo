@@ -43,6 +43,7 @@
       "mx.isma.winampbolsillo.LibraryIndexTest": 10,
       "mx.isma.winampbolsillo.ReplayGainTest": 8,
       "mx.isma.winampbolsillo.CadenaEqTest": 16,
+      "mx.isma.winampbolsillo.CalibracionPresetsTest": 5,
       "mx.isma.winampbolsillo.TombstoneTest": 7,
       "mx.isma.winampbolsillo.BackupCoreTest": 89,
       "mx.isma.winampbolsillo.RevisionPendientesTest": 33,
