@@ -62,6 +62,6 @@ fun main(args: Array<String>) {
         pulsar(e, 239f, 24f); eq("e_pulsado_presets"); cancelar(e)
         EqSettings.preampDb = 0f
         println("$id\t${s.name}\tescala=${s.scale}\teqEscala=${s.eqScale}\teqmain=${s.has("eqmain.bmp")}\tshufrep=${s.has("shufrep.bmp")}" +
-            "\teqSize=${s.bmp("eqmain.bmp")?.let { "${it.width}x${it.height}" }}\tajuste=${s.ajusteVisual}")
+            "\teqSize=${s.bmp("eqmain.bmp")?.let { "${it.width}x${it.height}" }}\tajuste=${s.ajusteVisual}\tayuda=${s.ayuda != null}")
     }
 }
