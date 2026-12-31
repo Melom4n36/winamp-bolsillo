@@ -1,5 +1,7 @@
 # Kosmofonic · Conservar los datos para reconocer canciones (playlists y cola)
 
+> **Corrección del 31 dic 2026:** el campo `original` sí podía perderse o pasar a otra entrada. Ver `registro-maestro-hallazgos.md` §7.1.
+
 31 dic 2026 · rama `experimental/barras-exp63` · base `84255b51d16896ce580ef4c47ee437cc005e6aa0` · código en `471b5bec4f4794aa9a67a6f60e68b5f5866568f4`
 
 ## Qué hace ahora

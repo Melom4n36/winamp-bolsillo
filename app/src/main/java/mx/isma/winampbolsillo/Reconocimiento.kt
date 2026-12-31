@@ -10,6 +10,8 @@ import java.io.File
  *  - Un dato guardado nunca se reemplaza por otro ni por un vacío. Los datos nuevos solo llenan huecos.
  *  - Si lo nuevo CONTRADICE lo guardado (otra canción detrás de la misma dirección), no se mezcla nada.
  *  - Estos datos sirven para proponer candidatas. Nunca cambian una canción por otra.
+ *  - «original» (qué era la entrada antes de que la persona confirmara otra) no es un dato del archivo: pertenece a UNA
+ *    entrada. Nunca se presta a otra; cuando solo hay direcciones, lo decide [Historial].
  */
 object Reconocimiento {
     private fun texto(s: String?) = s?.takeIf { it.isNotBlank() }
@@ -33,38 +35,42 @@ object Reconocimiento {
         return da == null || db == null || Math.abs(da - db) <= TrackMatcher.TOLERANCIA_DURACION_MS
     }
 
-    /** [propia] manda: [otra] solo llena sus huecos, y solo si no la contradice. La dirección sigue siendo la de [propia]. */
+    /**
+     * [propia] manda: [otra] solo llena sus huecos, y solo si no la contradice. La dirección y el «original» siguen siendo
+     * los de [propia]: el historial de otra entrada no se toma nunca.
+     */
     fun completar(propia: TrackMeta, otra: TrackMeta?): TrackMeta {
         if (otra == null || !compatibles(propia, otra)) return propia
         return propia.copy(
             nombre = texto(propia.nombre) ?: texto(otra.nombre), bytes = numero(propia.bytes) ?: numero(otra.bytes),
             duracionMs = numero(propia.duracionMs) ?: numero(otra.duracionMs), titulo = texto(propia.titulo) ?: texto(otra.titulo),
             artista = texto(propia.artista) ?: texto(otra.artista), huella = texto(propia.huella) ?: texto(otra.huella),
-            original = propia.original ?: otra.original,
         )
     }
 
     /**
-     * Los datos que corresponden a [uris], tomados de [previas] POSICIÓN POR POSICIÓN. Si las direcciones no cambiaron se
-     * devuelven tal cual. Si cambiaron, la primera copia de una dirección recibe los datos de la primera copia anterior,
-     * la segunda los de la segunda, etc.; una copia de más hereda los de la última.
+     * Los datos que corresponden a [uris], tomados de [previas]. Si las direcciones no cambiaron se devuelven tal cual. Si
+     * cambiaron, los datos del ARCHIVO pasan por orden de aparición (la primera copia de una dirección recibe los de la
+     * primera anterior, etc.; una copia de más, los de la última) y el «original» lo asigna [Historial].
      */
     fun alinear(uris: List<String>, previas: List<TrackMeta>?): List<TrackMeta> {
         if (previas.isNullOrEmpty()) return uris.map { TrackMeta(it) }
         if (previas.size == uris.size && uris.indices.all { previas[it].uri == uris[it] }) return previas
         val porUri = previas.groupBy { it.uri }
         val usadas = HashMap<String, Int>()
-        return uris.map { u ->
-            val copias = porUri[u] ?: return@map TrackMeta(u)
+        val historial = Historial.asignar(previas, uris)
+        return uris.mapIndexed { i, u ->
+            val copias = porUri[u] ?: return@mapIndexed TrackMeta(u)
             val k = usadas[u] ?: 0; usadas[u] = k + 1
-            copias.getOrElse(k) { copias.last() }
+            copias.getOrElse(k) { copias.last() }.copy(original = historial[i])
         }
     }
 
     /** Lo que se sabe de cada dirección juntando varias listas. Si dos fuentes se contradicen, de esa dirección no se usa nada. */
     fun indice(fuentes: Iterable<List<TrackMeta>>): Map<String, TrackMeta> {
         val out = HashMap<String, TrackMeta>(); val dudosas = HashSet<String>()
-        for (f in fuentes) for (m in f) {
+        for (f in fuentes) for (entrada in f) {
+            val m = entrada.copy(original = null)     // lo que se junta por dirección describe el archivo, no una entrada
             if (vacia(m) || m.uri in dudosas) continue
             val antes = out[m.uri]
             when {
@@ -78,6 +84,82 @@ object Reconocimiento {
 
     /** Sin ningún dato no se escribe la sección «pistas» (el archivo queda como el formato anterior). */
     fun oNada(pistas: List<TrackMeta>): List<TrackMeta>? = pistas.takeIf { l -> l.any { !vacia(it) } }
+}
+
+/**
+ * A qué entrada nueva le corresponde cada «original» cuando solo se conocen las direcciones (la cola). Se reconocen UNA
+ * operación a la vez, que es como se guarda la cola: quitar una canción, insertar un bloque, mover una o reemplazar una.
+ * Se prueban TODAS las formas de explicar el cambio y una posición conserva el historial solo si todas dan el mismo; si no
+ * (por ejemplo, dos copias seguidas de la misma canción), o el cambio no es una de esas operaciones, se queda sin él:
+ * es preferible perder el historial a presentar una suposición como cierta.
+ */
+object Historial {
+    /** Más formas de explicar un movimiento que estas (tramos largos de la misma canción) se tratan como «no se sabe». */
+    private const val MAX_MOVIMIENTOS = 64
+
+    fun asignar(previas: List<TrackMeta>, uris: List<String>): List<TrackMeta?> {
+        val m = previas.size; val n = uris.size
+        if (previas.all { it.original == null }) return List(n) { null }
+        val antes = previas.map { it.uri }
+        if (antes == uris) return previas.map { it.original }
+        var pre = 0; while (pre < m && pre < n && antes[pre] == uris[pre]) pre++
+        var suf = 0; while (suf < m && suf < n && antes[m - 1 - suf] == uris[n - 1 - suf]) suf++
+
+        val historial = MutableList<TrackMeta?>(n) { null }
+        val firme = BooleanArray(n) { true }
+        var explicaciones = 0
+        /** [de]: para cada posición nueva, de qué posición anterior viene (-1 = entrada nueva). */
+        fun explicar(de: (Int) -> Int) {
+            for (j in 0 until n) {
+                val i = de(j); val h = if (i < 0) null else previas[i].original
+                if (explicaciones == 0) historial[j] = h else if (historial[j] != h) firme[j] = false
+            }
+            explicaciones++
+        }
+
+        when {
+            n == m - 1 -> for (k in maxOf(0, m - 1 - suf)..minOf(pre, m - 1)) explicar { j -> if (j < k) j else j + 1 }
+            n > m -> { val d = n - m; for (k in maxOf(0, m - suf)..minOf(pre, m)) explicar { j -> if (j < k) j else if (j < k + d) -1 else j - d } }
+            n == m -> {
+                val f = pre; val l = n - 1 - suf      // primera y última posición que cambiaron
+                if (f == l) explicar { j -> if (j == f) -1 else j }
+                else movimientos(antes, uris, f, l)?.forEach { (p, q) ->
+                    explicar { j -> when {
+                        j == q -> p
+                        p < q && j >= p && j < q -> j + 1
+                        p > q && j > q && j <= p -> j - 1
+                        else -> j
+                    } }
+                }
+            }
+        }
+        return List(n) { if (explicaciones > 0 && firme[it]) historial[it] else null }
+    }
+
+    /** Todos los «mover de p a q» que convierten [antes] en [uris]. null si son demasiados para revisarlos. */
+    private fun movimientos(antes: List<String>, uris: List<String>, f: Int, l: Int): List<Pair<Int, Int>>? {
+        val n = antes.size
+        fun tramoAbajo(desde: Int): Int { var i = desde; while (i > 0 && antes[i - 1] == antes[i]) i--; return i }
+        fun tramoArriba(desde: Int): Int { var i = desde; while (i < n - 1 && antes[i + 1] == antes[i]) i++; return i }
+        val haciaAbajo = (tramoAbajo(f)..f) to (l..tramoArriba(minOf(l + 1, n - 1)))     // p <= f, q >= l
+        val haciaArriba = (l..tramoArriba(l)) to (tramoAbajo(maxOf(f - 1, 0))..f)        // p >= l, q <= f
+        val pares = listOf(haciaAbajo, haciaArriba)
+        if (pares.sumOf { (ps, qs) -> (ps.last - ps.first + 1).toLong() * (qs.last - qs.first + 1) } > MAX_MOVIMIENTOS) return null
+        val out = ArrayList<Pair<Int, Int>>()
+        for ((ps, qs) in pares) for (p in ps) for (q in qs) {
+            if (p == q) continue
+            val vale = uris.indices.all { j ->
+                uris[j] == antes[when {
+                    j == q -> p
+                    p < q && j >= p && j < q -> j + 1
+                    p > q && j > q && j <= p -> j - 1
+                    else -> j
+                }]
+            }
+            if (vale) out.add(p to q)
+        }
+        return out
+    }
 }
 
 /**

@@ -57,7 +57,7 @@ class PlaylistEditor(inicial: List<String>, datos: List<TrackMeta>? = null) {
         if (actual.size + aAnadir.size > PlaylistCodec.MAX_PISTAS) throw BackupException("lista", "Una playlist no puede pasar de ${PlaylistCodec.MAX_PISTAS} canciones")
         val p = posicion.coerceIn(0, actual.size)
         val porUri = actual.associateBy { it.uri }        // una repetida comparte los datos de la que ya estaba
-        cambiar(actual.subList(0, p) + aAnadir.map { porUri[it] ?: TrackMeta(it) } + actual.subList(p, actual.size))
+        cambiar(actual.subList(0, p) + aAnadir.map { porUri[it]?.copy(original = null) ?: TrackMeta(it) } + actual.subList(p, actual.size))
         return ResultadoAnadir(aAnadir.size, omitidas)
     }
 

@@ -252,4 +252,149 @@ class ReconocimientoTest {
         assertTrue("guardar no esperó a la consulta", trabajo.isAlive && espera < 4000)
         seguir.countDown(); trabajo.join()
     }
+
+    // ---------------------------------------------------------------- 8. «original» pertenece a UNA entrada
+
+    private val cc = uri(7)
+    private val xx = uri(8)
+    private val yy = uri(9)
+    private fun antes(n: String) = TrackMeta("content://viejo/$n", "$n.mp3", 111L, huella = "h$n")
+    private fun c(original: String? = null) = vivo(cc).copy(original = original?.let { antes(it) })
+    private fun sembrar(archivo: String, l: List<TrackMeta>) =
+        AtomicFiles.write(File(dir, archivo), PlaylistCodec.write(PlaylistDoc(null, l.map { it.uri }, 0, 0, l, emptyMap())))
+    private fun historiales(archivo: String): List<String?> = PlaylistCodec.parse(File(dir, archivo).readText())
+        .let { d -> d.uris.indices.map { PlaylistCodec.metaAt(d, it).original?.nombre?.removeSuffix(".mp3") } }
+    /** La cola estaba como [previa] y el servicio guarda [uris]; devuelve el historial de cada posición. */
+    private fun trasOperar(previa: List<TrackMeta>, vararg uris: String): List<String?> {
+        sembrar(PlaylistRepo.CURRENT, previa); cola(uris.toList()); return historiales(PlaylistRepo.CURRENT)
+    }
+
+    @Test fun cola_quitar_la_copia_sin_historial_conserva_el_de_la_otra() {
+        assertEquals(listOf(null, "A"), trasOperar(listOf(c(), vivo(xx), c("A")), xx, cc))
+    }
+
+    @Test fun cola_quitar_la_copia_con_historial_no_se_lo_pasa_a_la_otra() {
+        assertEquals(listOf<String?>(null, null), trasOperar(listOf(c("A"), vivo(xx), c()), xx, cc))
+    }
+
+    @Test fun editor_quitar_la_copia_con_historial_no_se_lo_pasa_a_la_otra() {
+        repo.crearNueva("L", listOf(cc, xx, cc), listOf(c("A"), vivo(xx), c()))
+        val l = repo.load("L")!!
+        val e = PlaylistEditor(l.uris, l.pistas); val memoria = MemoriaReconocimiento()
+        e.quitar(setOf(0))
+        assertTrue(repo.guardarEntradas("L", l.uris, e.pistas, memoria))
+        assertEquals(listOf<String?>(null, null), historiales("L.json"))
+        val tras = e.uris; e.deshacer()
+        assertTrue(repo.guardarEntradas("L", tras, e.pistas, memoria))
+        assertEquals("deshacer devuelve el historial a SU entrada", listOf("A", null, null), historiales("L.json"))
+    }
+
+    @Test fun otra_lista_no_hereda_el_historial_de_una_confirmacion_ajena() {
+        sembrar("Vieja.json", listOf(c("A")))
+        repo.crearNueva("Nueva", listOf(cc))
+        completar().archivo("Nueva.json")
+        assertEquals(listOf<String?>(null), historiales("Nueva.json"))
+        assertEquals("los datos del archivo sí se comparten", vivo(cc), pistas("Nueva.json").single())
+        assertEquals(listOf("A"), historiales("Vieja.json"))
+    }
+
+    @Test fun una_copia_anadida_en_el_editor_no_hereda_historial_ni_al_quitar_la_primera() {
+        repo.crearNueva("L", listOf(cc), listOf(c("A")))
+        val e = PlaylistEditor(listOf(cc), listOf(c("A"))); val memoria = MemoriaReconocimiento()
+        e.anadir(listOf(cc), Repetidas.CONSERVAR)
+        assertTrue(repo.guardarEntradas("L", listOf(cc), e.pistas, memoria))
+        assertEquals(listOf("A", null), historiales("L.json"))
+        e.quitar(setOf(0))
+        assertTrue(repo.guardarEntradas("L", listOf(cc, cc), e.pistas, memoria))
+        assertEquals(listOf<String?>(null), historiales("L.json"))
+    }
+
+    @Test fun en_la_cola_con_copias_seguidas_no_se_adivina_cual_se_quito() {
+        assertEquals(listOf<String?>(null), trasOperar(listOf(c("A"), c()), cc))
+        assertEquals(listOf<String?>(null), trasOperar(listOf(c(), c("A")), cc))
+        assertEquals(listOf<String?>(null, null), trasOperar(listOf(c("A"), c("B"), vivo(xx)), cc, xx))
+        assertEquals("si las dos dicen lo mismo, no hay nada que adivinar", listOf("A"), trasOperar(listOf(c("A"), c("A")), cc))
+        assertEquals("lo que está fuera del tramo repetido se conserva",
+            listOf(null, null, "B"), trasOperar(listOf(c("A"), c(), vivo(xx), c("B")), cc, xx, cc))
+    }
+
+    @Test fun insertar_en_la_cola_desplaza_cada_historial_con_su_entrada() {
+        val previa = listOf(c("A"), vivo(xx), c("B"))
+        assertEquals(listOf("A", null, null, null, "B"), trasOperar(previa, cc, yy, yy, xx, cc))
+        assertEquals(listOf("A", null, "B", null), trasOperar(previa, cc, xx, cc, yy))
+        assertEquals(listOf(null, "A", null, "B"), trasOperar(previa, yy, cc, xx, cc))
+        // Una copia pegada a la que ya estaba: no se sabe cuál de las dos es la nueva.
+        assertEquals(listOf<String?>(null, null, null), trasOperar(listOf(vivo(xx), c("A")), xx, cc, cc))
+        // Separada de ella sí se sabe.
+        assertEquals(listOf("A", null, null), trasOperar(listOf(c("A"), vivo(xx)), cc, xx, cc))
+    }
+
+    @Test fun mover_en_la_cola_lleva_el_historial_y_no_adivina_entre_copias() {
+        val previa = listOf(c("A"), vivo(xx), vivo(yy), c("B"))
+        assertEquals(listOf(null, "A", null, "B"), trasOperar(previa, xx, cc, yy, cc))     // A baja una posición
+        assertEquals(listOf("A", null, "B", null), trasOperar(previa, cc, yy, cc, xx))     // se mueve x al final
+        assertEquals(listOf(null, null, null, "A"), trasOperar(listOf(c("A"), vivo(xx), vivo(yy), vivo(uri(1))), xx, yy, uri(1), cc))
+        // Al quedar pegada a su gemela hay dos explicaciones y ninguna se da por cierta.
+        assertEquals(listOf<String?>(null, null, null, null), trasOperar(previa, xx, yy, cc, cc))
+        assertEquals(listOf<String?>(null, null, null, null), trasOperar(previa, cc, cc, xx, yy))
+    }
+
+    /** Límite: intercambiar dos copias deja las mismas direcciones; no hay señal de que algo se movió. */
+    @Test fun intercambiar_dos_copias_no_se_puede_detectar_y_el_historial_se_queda_en_su_posicion() {
+        assertEquals(listOf("A", null), trasOperar(listOf(c("A"), c()), cc, cc))
+    }
+
+    @Test fun un_cambio_que_no_es_una_sola_operacion_no_reparte_historiales() {
+        val previa = listOf(vivo(xx), c("A"), vivo(yy))
+        assertEquals(listOf<String?>(null, null, null), trasOperar(previa, cc, uri(1), uri(2)))
+        assertEquals(listOf<String?>(null), trasOperar(previa, cc))
+    }
+
+    /** Compara la regla con TODAS las operaciones posibles sobre colas cortas: conserva exactamente lo que no admite duda. */
+    @Test fun la_regla_de_la_cola_coincide_con_enumerar_todas_las_operaciones() {
+        val letras = listOf("a", "b", "c")
+        fun colas(largo: Int): List<List<String>> = if (largo == 0) listOf(emptyList()) else colas(largo - 1).flatMap { q -> letras.map { q + it } }
+        var casos = 0
+        for (m in 1..5) for (vieja in colas(m)) for (conHistorial in listOf<(Int) -> Boolean>({ true }, { it % 2 == 0 }, { it == 1 })) {
+            val previas = vieja.mapIndexed { i, u -> TrackMeta(u, original = if (conHistorial(i)) TrackMeta("o$i") else null) }
+            // Cada resultado posible con las posiciones de origen de cada explicación (-1 = entrada nueva).
+            val explicaciones = HashMap<List<String>, MutableList<List<Int>>>()
+            fun anotar(de: List<Int>, nuevas: List<String>) {
+                val uris = de.map { if (it < 0) "" else vieja[it] }.toMutableList()
+                var k = 0; for (j in de.indices) if (de[j] < 0) uris[j] = nuevas[k++]
+                explicaciones.getOrPut(uris) { ArrayList() }.add(de)
+            }
+            val ids = (0 until m).toList()
+            for (k in ids) anotar(ids.filter { it != k }, emptyList())                                                  // quitar
+            for (d in 1..2) for (k in 0..m) for (b in colas(d)) anotar(ids.take(k) + List(d) { -1 } + ids.drop(k), b)     // insertar
+            for (p in ids) for (q in ids) if (p != q) anotar(ids.toMutableList().apply { add(q, removeAt(p)) }, emptyList()) // mover
+            for (k in ids) for (u in letras) if (u != vieja[k]) anotar(ids.map { if (it == k) -1 else it }, listOf(u))     // reemplazar
+            for ((uris, formas) in explicaciones) {
+                if (uris == vieja) continue
+                val esperado = uris.indices.map { j -> formas.map { de -> if (de[j] < 0) null else previas[de[j]].original }.distinct().singleOrNull() }
+                assertEquals("$previas -> $uris", esperado, Historial.asignar(previas, uris)); casos++
+            }
+        }
+        println("historial de la cola: $casos casos")
+        assertTrue(casos > 10_000)
+    }
+
+    @Test fun reemplazar_una_lista_con_la_cola_no_hereda_el_historial_que_tenia() {
+        repo.crearNueva("L", listOf(cc), listOf(c("A")))
+        repo.save("L", listOf(cc), pistas = Reconocimiento.alinear(listOf(cc), listOf(c())))
+        assertEquals(listOf<String?>(null), historiales("L.json"))
+        repo.save("L", listOf(cc), pistas = Reconocimiento.alinear(listOf(cc), listOf(c("B"))))
+        assertEquals("el de la cola viaja con su entrada", listOf("B"), historiales("L.json"))
+    }
+
+    @Test fun las_listas_guardadas_antes_se_leen_y_conservan_igual() {
+        File(dir, "Con.json").writeText("""{"name":"Con","uris":["$cc","$xx"],"index":0,"position":0,"pistas":[{"uri":"$cc","nombre":"c7.mp3","bytes":1007,"original":{"uri":"content://viejo/A","nombre":"A.mp3"}},{"uri":"$xx","nombre":"c8.mp3","bytes":1008}]}""")
+        File(dir, "Sin.json").writeText("""{"uris":["$cc","$cc"],"index":1,"position":5}""")
+        val e = repo.load("Con")!!.let { PlaylistEditor(it.uris, it.pistas) }
+        e.mover(1, 0)
+        assertTrue(repo.guardarEntradas("Con", listOf(cc, xx), e.pistas, MemoriaReconocimiento()))
+        assertEquals(listOf(null, "A"), historiales("Con.json"))
+        repo.save("Sin", listOf(cc))
+        assertNull("sin datos no se inventa la sección", repo.documento("Sin.json")!!.pistas)
+    }
 }

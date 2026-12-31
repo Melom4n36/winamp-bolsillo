@@ -303,3 +303,14 @@ No reclasifica los 71 hallazgos; amplía el estado de AUD-03. Código en `471b5b
 - **Corregido de paso:** el respaldo pisaba datos guardados con los del archivo actual; confirmar una candidata perdía la huella anterior; «Guardar cola como lista» no atrapaba errores.
 - **Verificado:** 508 pruebas JVM (19 nuevas) y 9 de cableado, con sustitutos; tipos contra `android.jar` con sustitutos para AndroidX.
 - **No verificado:** compilación Android, lint, Gradle y teléfono. La fluidez con 500 canciones en el dispositivo no está medida.
+
+### 7.1 Corrección de `original` (31 dic 2026)
+
+Sobre `3f521d4`. No reclasifica los 71 hallazgos.
+
+- **Defecto reproducido:** `original` (qué era una entrada antes de que la persona confirmara otra canción) se trataba como dato del archivo: pasaba a otras listas y a otras copias, y al quitar una repetida en la cola podía perderse o cambiar de entrada. **Corrige** lo dicho en §7: «lo guardado no se reemplaza ni se vacía» no valía para este campo.
+- **Regla vigente:** `original` es de una entrada. Nunca se toma de otra lista, de otra copia ni de una entrada nueva. El editor lo lleva con cada posición. La cola solo guarda direcciones: reconoce una operación a la vez (quitar, insertar un bloque, mover, reemplazar una) y conserva el historial solo si todas las explicaciones posibles coinciden.
+- **Lo que se descarta a propósito:** con copias seguidas de la misma canción (quitar una, pegar otra o dejarlas juntas al mover) el historial de ese tramo se borra en la cola, sin recuperación, salvo que todas digan lo mismo.
+- **Límites:** intercambiar dos copias idénticas no cambia ninguna dirección, así que el historial se queda en su posición. Cargar sobre la cola una lista que se parece a ella como una sola operación no se distingue de esa operación. Con más de 64 formas de explicar un movimiento no se reparte ningún historial.
+- **Pruebas:** 13 nuevas en `ReconocimientoTest` (19 → 32; mínimo actualizado), incluida una que compara la regla con la enumeración de todas las operaciones en colas cortas.
+- **Sin cambios:** formato de listas y respaldos, audio, skins, presets, Normalizada y `PlaybackService`. Ninguna pantalla lee `original` todavía.
