@@ -84,15 +84,70 @@ class CalibracionPresetsTest {
         }
     }
 
-    /** Intención de cada curva: cada preset conserva hacia dónde empuja graves, voces y agudos. */
-    @Test fun los_presets_conservan_su_caracter() {
-        fun en(n: String, f: Double) = respuesta(preset(n), 44100)[rejilla.indices.minByOrNull { abs(rejilla[it] - f) }!!]
-        assertTrue(en("Rock", 60.0) > 1 && en("Rock", 600.0) < -1 && en("Rock", 12000.0) > 2)
-        assertTrue(en("Audífonos", 170.0) > 2 && en("Audífonos", 14000.0) > 2 && en("Audífonos", 800.0) < 0)
-        assertTrue(en("Suave", 14000.0) > 2 && en("Suave", 600.0) < 0)
-        assertTrue(en("Clásica", 12000.0) < -2 && abs(en("Clásica", 170.0)) < 0.5)
-        assertTrue(en("Bajos completos", 170.0) > 2 && en("Bajos completos", 12000.0) < -2)
-        assertTrue(en("Agudos completos", 170.0) < -2 && en("Agudos completos", 12000.0) > 2)
+    // ---- Intención y diferencias, medidas sobre la respuesta real de la cadena
+
+    private val regiones = listOf(40.0 to 100.0, 100.0 to 400.0, 400.0 to 2000.0, 2000.0 to 5000.0, 5000.0 to 16000.0)
+    private val curvas by lazy { EqSettings.PRESETS.associate { (n, g) -> n to respuesta(g, 48000) } }
+    /** Media en dB de graves, medio-graves, voces, presencia y agudos. */
+    private fun zonas(n: String) = DoubleArray(regiones.size) { z ->
+        val (a, b) = regiones[z]
+        curvas.getValue(n).filterIndexed { i, _ -> rejilla[i] >= a && rejilla[i] < b }.average()
+    }
+
+    @Test fun cada_preset_se_distingue_de_plano_y_de_todos_los_demas() {
+        val z = EqSettings.PRESETS.map { it.first to zonas(it.first) }
+        for ((n, v) in z) println("ZONAS %-18s %s".format(n, v.joinToString { "%5.1f".format(it) }))
+        for ((n, v) in z.drop(1)) assertTrue("$n se parece a Plano", v.maxOf { abs(it) } >= 2.5)
+        for (i in z.indices) for (j in i + 1 until z.size) {
+            val (a, va) = z[i]; val (b, vb) = z[j]
+            val dif = va.indices.maxOf { abs(va[it] - vb[it]) }
+            assertTrue("$a y $b difieren solo $dif dB", dif >= 1.8)
+        }
+    }
+
+    @Test fun cada_preset_hace_lo_que_promete() {
+        val (graves, medioGraves, voces, presencia, agudos) = listOf(0, 1, 2, 3, 4)
+        fun z(n: String, i: Int) = zonas(n)[i]
+        fun sube(n: String, i: Int, db: Double = 1.0) = assertTrue("$n zona $i = ${z(n, i)}", z(n, i) >= db)
+        fun baja(n: String, i: Int, db: Double = 1.0) = assertTrue("$n zona $i = ${z(n, i)}", z(n, i) <= -db)
+        baja("Clásica", agudos, 3.0); sube("Club", medioGraves, 2.0); sube("Club", voces, 2.0)
+        sube("Dance", medioGraves, 3.0); baja("Dance", voces, 1.5)
+        sube("Bajos completos", graves, 3.5); sube("Bajos completos", medioGraves, 2.0)
+        sube("Bajos y agudos", graves, 2.5); sube("Bajos y agudos", agudos, 2.5); baja("Bajos y agudos", voces, 2.5)
+        baja("Agudos completos", graves, 3.0); sube("Agudos completos", agudos, 3.0)
+        sube("Audífonos", graves, 2.0); baja("Audífonos", presencia, 2.5)
+        baja("En vivo", graves, 3.0); sube("En vivo", voces, 2.5)
+        sube("Fiesta", graves, 1.5); sube("Fiesta", agudos, 1.5)
+        sube("Pop", presencia, 2.5); baja("Pop", medioGraves, 1.5)
+        sube("Reggae", graves, 3.0); baja("Reggae", voces, 2.0)
+        sube("Rock", presencia, 2.5); baja("Rock", voces, 2.0)
+        baja("Ska", graves, 3.0); sube("Ska", presencia, 2.0)
+        baja("Suave", presencia, 3.0); baja("Suave", agudos, 1.5)
+        sube("Rock suave", medioGraves, 2.0); baja("Rock suave", presencia, 1.0)
+        sube("Techno", graves, 3.0); sube("Techno", agudos, 2.5); baja("Techno", presencia, 2.0)
+        assertTrue(respuesta(preset("Bajos completos"), 44100)[rejilla.indices.minByOrNull { abs(rejilla[it] - 60.0) }!!] >= 5.0)
+    }
+
+    /**
+     * Para que al comparar se oiga timbre y no volumen: energía estimada sobre ruido rosa, ponderada con el filtro K
+     * de ITU-R BS.1770, cercana a «Plano». Es una estimación sintética, no la sonoridad de una canción concreta.
+     */
+    @Test fun el_volumen_estimado_queda_cerca_de_plano() {
+        fun pot(b: DoubleArray, a: DoubleArray, f: Double): Double {
+            val w = 2 * PI * f / 48000
+            fun m(c: DoubleArray) = hypot(c[0] + c[1] * cos(w) + c[2] * cos(2 * w), c[1] * sin(w) + c[2] * sin(2 * w))
+            return (m(b) / m(a)).pow(2)
+        }
+        val k = DoubleArray(rejilla.size) {
+            if (rejilla[it] < 30 || rejilla[it] > 16000) 0.0 else
+                pot(doubleArrayOf(1.53512485958697, -2.69169618940638, 1.19839281085285), doubleArrayOf(1.0, -1.69065929318241, 0.73248077421585), rejilla[it]) *
+                    pot(doubleArrayOf(1.0, -2.0, 1.0), doubleArrayOf(1.0, -1.99004745483398, 0.99007225036621), rejilla[it])
+        }
+        for ((n, r) in curvas) {
+            val db = 10 * log10(rejilla.indices.sumOf { k[it] * 10.0.pow(r[it] / 10) } / k.sum())
+            println("VOLUMEN %-18s %5.2f dB".format(n, db))
+            assertTrue("$n: $db", abs(db) <= 1.5)
+        }
     }
 
     @Test fun plano_deja_bandas_y_preamp_en_cero_y_no_toca_nada_mas() {
@@ -127,6 +182,7 @@ class CalibracionPresetsTest {
         val rms = 10 * log10(x.sumOf { (it * it).toDouble() } / x.size)
         println("MARGEN señal RMS %.1f dB".format(rms))
         assertTrue("señal fuerte: $rms", rms > -14 && rms < -8)
+        val excesos = ArrayList<String>()
         for ((nombre, g) in EqSettings.PRESETS) {
             val c = cadena(g, fs)
             var suma = 0.0; var bloques = 0
@@ -135,7 +191,8 @@ class CalibracionPresetsTest {
                 suma += -20 * log10(c.gananciaProteccion.toDouble()); bloques++
             }
             println("MARGEN %-18s reducción media %4.2f dB, máx %4.2f dB".format(nombre, suma / bloques, -20 * log10(c.gananciaMinima.toDouble())))
-            assertTrue("$nombre: ${suma / bloques}", suma / bloques < 1.0)
+            if (suma / bloques >= 1.0) excesos.add("$nombre: ${suma / bloques}")
         }
+        assertTrue(excesos.toString(), excesos.isEmpty())
     }
 }

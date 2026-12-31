@@ -154,7 +154,7 @@ class EqProcessorTest {
         val guardado = HashMap(c.prefs.mapa)
         EqSettings.setProtection(c, false)
         assertEquals(guardado + (EqSettings.KEY_PROTECT to false), c.prefs.mapa)
-        assertEquals(7f, EqSettings.preampDb, 0f); assertEquals(0.3f, EqSettings.balance, 0f); assertEquals(3.4f, EqSettings.gainsDb[0], 0f)   // primera banda de «Rock» recalibrado (antes 8)
+        assertEquals(7f, EqSettings.preampDb, 0f); assertEquals(0.3f, EqSettings.balance, 0f); assertEquals(2.7f, EqSettings.gainsDb[0], 0f)   // primera banda de «Rock» de Kosmofonic (antes 3.4)
         EqSettings.save(c)
         EqSettings.protect = true
         EqSettings.load(c)
