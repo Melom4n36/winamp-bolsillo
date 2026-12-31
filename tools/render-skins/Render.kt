@@ -58,6 +58,7 @@ fun main(args: Array<String>) {
         EqSettings.aplicarPreset(0); EqSettings.enabled = false; eq("e_plano_off")
         EqSettings.enabled = true; eq("e_plano_on")
         EqSettings.aplicarPreset(EqSettings.PRESETS.indexOfFirst { it.first == "Rock" }); EqSettings.preampDb = -3f; eq("e_rock_on")
+        EqSettings.enabled = false; eq("e_rock_off"); EqSettings.enabled = true
         pulsar(e, 27f, 24f); eq("e_pulsado_on"); cancelar(e)
         pulsar(e, 239f, 24f); eq("e_pulsado_presets"); cancelar(e)
         EqSettings.preampDb = 0f

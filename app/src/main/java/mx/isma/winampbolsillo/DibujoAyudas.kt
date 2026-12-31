@@ -105,13 +105,20 @@ class DibujoAyudas {
         p.isAntiAlias = false
     }
 
-    /** Puntos cuadrados donde empieza, se centra y termina el recorrido; no tapan el dibujo. */
+    /** Corchetes donde empieza y termina el recorrido, punto a punto entre ambos y una raya en 0 dB. */
     fun topes(c: Canvas, k: Int, a: Ayuda, x: Int) {
-        caja(c, k, x + 3f, 36f, 8f, 1f, a.acento)   // +12 dB
-        caja(c, k, x + 3f, 101f, 8f, 1f, a.acento)  // −12 dB
-        var y = 40f
-        while (y < 100f) { caja(c, k, x + 6.5f, y, 1f, 1f, a.acento); y += 6f }
+        corchete(c, k, a, x, 36f, 37.5f)   // +12 dB
+        // −12 dB: por encima de la línea de suelo del dibujo (y≈101), para que no se confunda con ella.
+        corchete(c, k, a, x, 98.5f, 96.5f)
+        var y = 42f
+        while (y < 96f) { caja(c, k, x + 6.5f, y, 1f, 1f, a.acento); y += 6f }
         caja(c, k, x + 4f, 69f, 6f, 1f, a.acento)   // 0 dB
+    }
+
+    private fun corchete(c: Canvas, k: Int, a: Ayuda, x: Int, barra: Float, patas: Float) {
+        caja(c, k, x + 2f, barra, 10f, 1.5f, a.acento)
+        caja(c, k, x + 2f, patas, 1f, 2f, a.acento)
+        caja(c, k, x + 11f, patas, 1f, 2f, a.acento)
     }
 
     /** hp49g: las teclas con funciones de calculadora quedan de fondo; «+», «0» y «−» siguen como escala. */
@@ -131,8 +138,15 @@ class DibujoAyudas {
         caja(c, k, x.toFloat(), 38f, 14f, 63f, (a.fondo and 0x00FFFFFF) or (0x70 shl 24))
     }
 
+    /** Aro fino alrededor de la perilla de Necromech: redondo, para no formar una cuadrícula sobre el dibujo orgánico. */
     fun contornoPerilla(c: Canvas, k: Int, x: Int, y: Int, arrastrando: Boolean) {
-        contorno(c, k, x + 0.5f, y - 0.5f, 12f, 12f, if (arrastrando) BLANCO else METAL)
+        p.isAntiAlias = true
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 0.9f * k
+        p.color = if (arrastrando) BLANCO else METAL
+        c.drawCircle((x + 6.5f) * k, (y + 5.5f) * k, 5.8f * k, p)
+        p.style = Paint.Style.FILL
+        p.isAntiAlias = false
     }
 
     private fun contorno(c: Canvas, k: Int, x: Float, y: Float, ancho: Float, alto: Float, color: Int) {
@@ -158,10 +172,10 @@ class DibujoAyudas {
         val fondo = if (pulsado) atenuar(a.acento) else a.fondo
         val borde = if (activo) a.acento else GRIS
         val rotulo = if (activo) "ON" else "OFF"
-        val luz = if (activo) VERDE else APAGADO
+        val luz = if (!activo) APAGADO else if (a.ledPropio) a.acento else VERDE
         val tinta = if (activo) BLANCO else GRIS_CLARO
         when (a.on) {
-            Etiqueta.NINGUNA -> return
+            Etiqueta.NINGUNA, Etiqueta.LEYENDA -> return
             Etiqueta.DEBAJO -> {
                 placa(c, k, 15f, 30f, 24f, 8f, fondo, borde)
                 caja(c, k, 17.5f, 32.5f, 3f, 3f, luz)
@@ -188,6 +202,8 @@ class DibujoAyudas {
                 placa(c, k, 216f, 17f, 46f, 14f, fondo, a.acento)
                 centrado(c, k, "PRESETS", 239f, 20.75f, tinta, 1.3f)
             }
+            // Leyenda sobre la tecla, como las funciones de una calculadora.
+            Etiqueta.LEYENDA -> centrado(c, k, "PRESETS", 239f, 8.5f, if (pulsado) BLANCO else a.fondo)
         }
     }
 

@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PorterDuffXfermode
+import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.View
@@ -93,7 +95,13 @@ class EqWindowView(context: Context) : View(context) {
         ayuda = a
         blit(eq, 0, 0, W, H, 0, 0)
         blit(eq, 0, 134, 275, 14, 0, 0)
-        a?.parches?.forEach { blit(s.src(it.hoja, k), it.sx, it.sy, it.ancho, it.alto, it.dx, it.dy) }
+        a?.parches?.forEach {
+            if (it.aclarar) pixel.xfermode = PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
+            pixel.alpha = it.alfa
+            blit(s.src(it.hoja, k), it.sx, it.sy, it.ancho, it.alto, it.dx, it.dy)
+            pixel.alpha = 255
+            pixel.xfermode = null
+        }
         // ON
         val on = EqSettings.enabled
         val onX = if (on) (if (visto == "on") 187 else 69) else (if (visto == "on") 128 else 10)

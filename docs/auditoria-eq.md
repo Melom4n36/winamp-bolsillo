@@ -1,38 +1,57 @@
 # Auditoría visual de ecualizadores y botones EQ/PL
 
-**Rama:** `experimental/barras-exp63` · **Partida:** `7d77cfd` (compilación 75, sonido aprobado por Isma) · 31 dic 2026
+**Rama:** `experimental/barras-exp63` · **Partida:** `7d77cfd` (compilación 75, sonido aprobado por Isma) · última revisión sobre `68653de` · 31 dic 2026
 
 Inventario: **67 skins empaquetadas + el clásico base = 68 diseños**, contrastado con `app/src/main/assets`. La calidad visual **no está aprobada**: falta la aceptación de Isma en el teléfono.
 
-## Revisión de Isma (31 dic 2026)
+## Estado tras la revisión de Isma (31 dic 2026)
 
-Estas decisiones sustituyen las clasificaciones anteriores donde haya conflicto. Ninguna propuesta está aprobada. No se autoriza un rediseño general de la ventana principal.
+Estas decisiones sustituyen cualquier clasificación anterior donde haya conflicto. **Ninguna propuesta nueva está aprobada.** La compilación 75 y el sonido del EQ sí lo están; este encargo no toca audio, presets, protección ni reproducción.
 
-| Caso | Clasificación | Lámina |
+### 1. Conservadas por Isma
+
+| Skins | Qué se hizo | Comprobación |
 |---|---|---|
-| CarnivalNight, Fruity_Loops_AMP, intolerant3D & loiden - remake, joc_nightfly, snes_sim_city_by_hankola | Conservar (original) | `revision_04_conservadas.jpg` |
-| «Hilltop» | Conservar; **pendiente de identificar** | — |
-| Cold-Pak, Commander_Keen_4, Oblivion | Corregir | `revision_01_coldpak_keen_oblivion.jpg` |
-| Pip-Boy ámbar y verde, SoundLair_v1_21 | Corregir | `revision_02_pipboy_soundlair.jpg` |
-| hpcalc_hp49g, Necromech | Corregir | `revision_03_hp49g_necromech.jpg` |
-| «BGHip» | **Pendiente de identificar** (candidata: VGACHIP) | `revision_05_vgachip_sin_aplicar.jpg` |
+| CarnivalNight, Fruity_Loops_AMP, intolerant3D & loiden - remake, joc_nightfly, snes_sim_city_by_hankola («están bien») | Diseño original: sin placas, rótulos, paneles ni fichas | Las 9 reconstrucciones coinciden píxel a píxel con el original |
+| Referencias: clásico, 24K, AMPBOY, AMP TECH, ASCII, BENTO, BIONICA, BLUE JEANS, CALCULATOR, EXPENSIVE Hi-Fi | Sin ayudas | Coinciden píxel a píxel con el original |
+| «Hilltop» | Se deja sin cambios | Ver «Pendiente de identificar» |
 
-- **«Está bien» se interpretó como «sin cambios respecto del original».** Si en CarnivalNight u otra se refería a la propuesta anterior, se restaura con su entrada en `AyudaControles`.
-- **«Hilltop»** no aparece en nombres de archivo, entradas de los `.wsz` ni textos. No se tocó nada con ese nombre.
-- **Texto cortado.** Las láminas anteriores pegaban la ventana principal y la del ecualizador sin separación. «OBLIVION» y «VAULT-TEC» cortados están en `eqmain`, la ventana del ecualizador; la principal no cambió.
-- Los 55 diseños restantes se reconstruyen idénticos, píxel a píxel, a la propuesta anterior (`573de95`).
+Las zonas táctiles mayores de EQ/PL se aplican también a estas skins; no cambian el dibujo.
 
-### Diagnóstico de VGACHIP (candidata a «BGHip»)
+### 2. Correcciones candidatas, sin aprobar
 
-- **Es el dibujo de la skin.** Los 28 cuadros de la columna traen chips pintados que no siguen la posición: los cuadros 5 y 18 tienen dos, el 11 y el 25 ocupan casi toda la columna, y del 2 al 6 quedan desplazados. La perilla es un cuadro gris del mismo color, así que no se distingue de ellos.
-- **No es la lógica compartida.** Lectura de código: dB → valor es lineal, la perilla va de y=38 (+12) a y=89 (−12) y el toque usa la inversa de esa fórmula; sin inversión. La cuantización a 28 cuadros desvía como mucho alrededor de 1 unidad.
-- **Propuesta sin aplicar** (`propuesta-vgachip.diff`): pista limpia tomada del cuadro 27, chip único contorneado y marca de 0 dB. Solo afecta a VGACHIP. Se aplica con `git apply` si Isma confirma que es «BGHip».
+| Skin | Candidata | Comentario previo de Isma | Lámina |
+|---|---|---|---|
+| Cold-Pak | Perilla redonda de hielo con aro, pista central; sin barras (igual que la revisión anterior) | Prefiere la forma redonda con aro | `candidata_01_coldpak.jpg` |
+| Commander_Keen_4 | Corchetes en +12 y −12 dB por encima de la línea del suelo, puntos y marca de 0 dB; sin panel ni rótulos | La dirección va bien; faltaba ver dónde empieza y termina | `candidata_02_keen.jpg` |
+| Oblivion | «OBLIVION» cortado eliminado en el EQ (igual que la revisión anterior) | Eliminarlo así es aceptable | `candidata_03_oblivion.jpg` |
+| Pip-Boy 3000 verde y ámbar | «VAULT-TEC» completo, sin emblema cortado; franja repuesta sin el salto de tono | Mantener el rótulo completo y mejorar el tono | `candidata_04a…`, `candidata_04b…` |
+| HP 49G | Teclas decorativas atenuadas, tecla móvil teñida y «PRESETS» donde decía «ANS →NUM», sin tapar ENTER | Candidata, sin rótulo que estorbe | `candidata_05_hp49g.jpg` |
+| Necromech | Textura atenuada y aro redondo (antes contorno cuadrado) | Vigilar que no parezca cuadrícula | `candidata_06_necromech.jpg` |
+| SoundLair_v1_21 | #5CC424 en perillas, curva, placas, luz de ON y fichas EQ/PL, junto a los verdes reales del recurso (#408800, #288D11, #29930F, #2C9424) | Algo claro, menos pálido | `candidata_07_soundlair.jpg` |
+
+Cada lámina compara original, revisión anterior (`68653de`) y candidata, en Rock y Plano. ON/OFF de Rock solo existe en la columna de la candidata.
+
+**Otras propuestas que Isma aún no ha evaluado (21 diseños):** GILTamp_1a, Kirby_Amp, Major_Tom_Remix, Mario-Anniversary, MarioAmp_DX, MetaCon_v1_2, Microchip_2, music-forever, musicmatch, New_Idea_3, Playstation-Amp, Radar_Amp, super_mario_bros_3, Super_Mario_Land, Super_Mario_Land_First_GB_Model, Unreal, VGACHIP, Windows_XP, XBOX2, Yunaofffx y Zelda_Amp_3. Antes y después en `pendientes_01.jpg` a `pendientes_04.jpg`. Que no hayan cambiado desde la propuesta anterior no significa que estén aprobadas.
+
+### 3. Pendiente de identificar
+
+- **«Hilltop»:** no aparece en nombres de archivo, entradas de los `.wsz` ni textos. No se tocó nada con ese nombre.
+- **«BGHip»:** la candidata por inventario es VGACHIP, sin confirmar. Su corrección está en `propuesta-vgachip.diff`, **sin aplicar**. Evidencia en `candidata_vgachip_sin_aplicar.jpg`.
+
+**Diagnóstico de VGACHIP.** Los 28 cuadros de la columna traen chips pintados que no siguen la posición (los cuadros 5 y 18 tienen dos; el 11 y el 25 ocupan casi toda la columna; del 2 al 6 quedan desplazados). La perilla es un cuadro gris del mismo color. La lógica compartida es correcta según lectura de código: dB → posición es lineal (+12 en y=38, −12 en y=89) y el toque usa la inversa. En Rock, centros de la perilla: PRE 75,5 · 60 63,5 · 170 66,5 · 310 71,5 · 600 77,5 · 1K 74,5 · 3K 60,5 · 6K 63,5 · 12K 69,5 · 14K 71,5 · 16K 72,5. En Plano todos en 69,5.
+
+### 4. Defectos confirmados y observaciones visuales
+
+**Confirmados en código o en el recurso:** los de la tabla «Defectos confirmados» más abajo; «OBLIVION» y «VAULT-TEC» cortados dentro de `eqmain` (**ventana del ecualizador**, no la principal); chips pintados en los cuadros de VGACHIP.
+
+**Observaciones visuales** (reconstrucción de escritorio, sin confirmar en el teléfono): todas las líneas «Defecto» de las fichas sobre legibilidad, contraste, estados que no se distinguen o iconos sin significado, y las clases A–D.
 
 ## Cómo se obtuvieron las imágenes
 
-`tools/render-skins/` ejecuta en escritorio el código real de `Skin`, `MainWindowView` y `EqWindowView`, con sustitutos AWT de `android.graphics`, `android.view` y `android.content`, a 1220 px de ancho. **No son capturas del teléfono.** Pueden diferir el filtrado y suavizado, las líneas, la decodificación de imágenes y los colores; la señal de audio del espectro es sintética.
+`tools/render-skins/` ejecuta en escritorio el código real de `Skin`, `MainWindowView` y `EqWindowView`, con sustitutos AWT de `android.graphics`, `android.view` y `android.content`, a 1220 px de ancho. **No son capturas del teléfono.** Pueden diferir el filtrado y suavizado, las líneas, la decodificación de imágenes y los colores; la señal de audio del espectro es sintética. La mezcla «aclarar» y la transparencia de los parches de Pip-Boy están imitadas en el sustituto, así que la franja sin salto de tono debe confirmarse en el teléfono.
 
-Láminas en `docs/auditoria-eq/`: `antes_ventanas_NN.jpg` (las 68: principal con ambas abiertas, EQ en Plano y en Rock), `antes_botones_NN.jpg` (estados normal, activo y pulsado) y `antes_despues_NN.jpg` (primera propuesta, 34 skins; **sustituida** en las 13 que Isma revisó). Las vigentes para esas son `revision_01`…`revision_05`.
+Láminas en `docs/auditoria-eq/`: `antes_ventanas_NN.jpg` (las 68: principal con ambas abiertas, EQ en Plano y en Rock), `antes_botones_NN.jpg` (estados normal, activo y pulsado). `antes_despues_NN.jpg` y `revision_01`…`revision_05` son históricas, **sustituidas** por `candidata_*.jpg` y `pendientes_NN.jpg`.
 
 ## Criterio
 
@@ -101,7 +120,7 @@ Total (clasificación original): A 29 · B 9 · C 29 · D 1. Tras la revisión d
 | 54 | Unreal_Skin_Of_The_Same_Game | C | A | A | C | Alta | Propuesta aplicada; sin aprobar |
 | 55 | Usage_Sacrificiel | A | A | A | A | Ninguna | Conservada |
 | 56 | v2_technics_white_resting_by_johnnyg0 | A | A | A | A | Ninguna | Conservada |
-| 57 | VGACHIP | C | C | A | A | Alta | Pendiente de identificar («BGHip»); propuesta anterior, sin aprobar |
+| 57 | VGACHIP | C | C | A | A | Alta | Pendiente de identificar («BGHip»); propuesta anterior aplicada, sin aprobar |
 | 58 | Winamp3_Classified_v5.5 | A | A | A | A | Ninguna | Conservada |
 | 59 | Winamp5_Classified_v5.5 | A | A | A | A | Ninguna | Conservada |
 | 60 | Winamp98_plus_IE5 | A | A | A | A | Ninguna | Conservada |
@@ -126,7 +145,16 @@ Total (clasificación original): A 29 · B 9 · C 29 · D 1. Tras la revisión d
 
 ## Riesgos y límites
 
-- **Tamaño táctil.** En 393 dp de ancho: EQ ≈ 34×48 dp y PL ≈ 47×48 dp. En 360 dp: ≈ 31×44 y 43×44 dp. El ancho de EQ no llega a 48 dp sin invadir el balance. En las skins con la barra de posición integrada, esta conserva las 2 unidades de abajo (≈ 3 dp menos de alto útil). ON y PRESETS miden 34 dp de alto: arriba está la barra de título y abajo los deslizadores.
+- **Tamaño táctil** (calculado a partir de las zonas, no medido en el teléfono; las zonas no se solapan con volumen ni balance):
+
+| Control | 393 dp de ancho | 360 dp de ancho |
+|---|---|---|
+| EQ | 34 × 49 dp (34 × 46 con barra de posición) | 31 × 44 dp (31 × 42) |
+| PL | 47 × 49 dp (47 × 46) | 43 × 44 dp (43 × 42) |
+| ON/OFF | 57 × 34 dp | 52 × 31 dp |
+| PRESETS | 107 × 34 dp | 98 × 31 dp |
+
+  En pantallas estrechas ninguno de EQ, ON/OFF ni PRESETS llega a 48 dp en los dos lados. El ancho de EQ no crece sin invadir el balance. En las skins con la barra de posición integrada, esta conserva las 2 unidades de abajo. Arriba de ON y PRESETS está la barra de título y abajo los deslizadores.
 - **Deslizadores.** ON y PRESETS llegan hasta y=38 y tienen prioridad sobre el margen superior (y=34..38) del preamp y de las bandas de 12K, 14K y 16K. El dibujo de los deslizadores empieza en y=38.
 - **±20 dB.** El arte de varias skins rotula ±20 dB; la app trabaja en ±12 dB. No se modificó el arte.
 - **ascii y Garfield** usan el `balance.bmp` del clásico en la ventana principal (fuera de este encargo).
@@ -136,7 +164,6 @@ Total (clasificación original): A 29 · B 9 · C 29 · D 1. Tras la revisión d
 ## Propuestas que esperan tu decisión
 
 1. Rotular EQ/PL en **ascii** (hoy «#»). No se hizo por ser una de tus referencias.
-2. Ayuda para la ventana principal de **Carnival Night** con EQ/PL apagados (grises, legibles): no se tocó.
 
 ## Recorrido inicial (propuesta, sin implementar)
 
@@ -217,14 +244,14 @@ Revisión de Isma (31 dic): **conservar**. Se quitan todas sus ayudas, también 
 Archivo `Cold-Pak.wsz` · 22 recursos propios · HD completa · respaldo: eqmain 275x313.  
 Defecto: ON/AUTO/PRE casi invisibles y sin estado; deslizadores de hielo casi invisibles; curva invisible; sin frecuencias. Rótulos pequeños del arte; conserva su subrayado anterior.  
 Intervención: Placas ON/OFF y PRESETS, panel, carriles, marcas y frecuencias.  
-Revisión de Isma (31 dic): **corregir**. Rechazadas las barras azules. Ahora se ve la pieza de hielo redonda original con un aro de contraste; siguen los carriles, el panel, ON/OFF, PRESETS y las frecuencias de la propuesta anterior.
+Revisión de Isma (31 dic): **corregir**. Rechazadas las barras azules. Ahora se ve la pieza de hielo redonda original con un aro de contraste; siguen los carriles, el panel, ON/OFF, PRESETS y las frecuencias de la propuesta anterior. Sin aprobar.
 
 ### 11 · Commander_Keen_4
 
 Archivo `Commander_Keen_4.wsz` · 17 recursos propios · HD completa · respaldo: eqmain 275x293.  
 Defecto: ON y PRESETS sin rótulo; curva verde sobre blanco y cian.  
 Intervención: Rótulos ON/OFF y PRESETS debajo del dibujo y panel de gráfica.  
-Revisión de Isma (31 dic): **corregir**. Topes en +12 y −12 dB, marca de 0 dB y puntos de recorrido; curva oscura sobre el dibujo. Se retiran el panel de gráfica y los rótulos ON/OFF y PRESETS para no tapar el escenario.
+Revisión de Isma (31 dic): **corregir**. Candidata sin aprobar: corchetes en +12 y −12 dB, marca de 0 dB y puntos de recorrido; curva oscura sobre el dibujo; sin panel ni rótulos.
 
 ### 12 · Deus_Ex_Amp_by_AJ
 
@@ -243,7 +270,7 @@ Intervención: Sin cambios.
 Archivo `elder_scrolls_iv___oblivion_amp_v2_by_shadesmaclean_dd1i9dv.wsz` · 16 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: ON es un casco sin rótulo; curva casi invisible. Iconos sin EQ/PL reconocibles.  
 Intervención: Rótulo ON/OFF, panel de gráfica y fichas propias EQ y PL sobre los botones.  
-Revisión de Isma (31 dic): **corregir**. La palabra «OBLIVION» venía cortada en el arte de la ventana del ecualizador (no en la principal). Se cubre con pergamino de la propia skin. Lo demás de la propuesta anterior sigue sin aprobar.
+Revisión de Isma (31 dic): **corregir**. La palabra «OBLIVION» venía cortada en la ventana del ecualizador (no en la principal) y se cubre con pergamino de la propia skin; Isma la dio por aceptable así. Lo demás de la propuesta sigue sin aprobar.
 
 ### 15 · expensivehifi11
 
@@ -262,14 +289,14 @@ Intervención: Ninguna; legibles y con estados distinguibles.
 Archivo `Fallout_Pip-Boy_3000_Amber_v4.wsz` · 20 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: Engrane y sobre en lugar de EQ/PL.  
 Intervención: Fichas propias EQ y PL sobre los botones.  
-Revisión de Isma (31 dic): **corregir**. «VAULT-TEC» y el emblema venían cortados en el arte de la ventana del ecualizador (no en la principal). Se repone el rótulo completo que la skin usa en su principal y se retira el emblema cortado. Queda un salto de tono muy leve en la franja del título.
+Revisión de Isma (31 dic): **corregir**. «VAULT-TEC» y el emblema venían cortados en la ventana del ecualizador (no en la principal). Candidata sin aprobar: rótulo completo, sin emblema, franja repuesta con columnas limpias de la barra.
 
 ### 18 · Fallout_Pip-Boy_3000_Green_v4
 
 Archivo `Fallout_Pip-Boy_3000_Green_v4.wsz` · 20 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: Engrane y sobre en lugar de EQ/PL.  
 Intervención: Fichas propias EQ y PL sobre los botones.  
-Revisión de Isma (31 dic): **corregir**. Igual que la versión ámbar.
+Revisión de Isma (31 dic): **corregir**. «VAULT-TEC» y el emblema venían cortados en la ventana del ecualizador (no en la principal). Candidata sin aprobar: rótulo completo, sin emblema, franja repuesta con columnas limpias de la barra.
 
 ### 19 · Fruity_Loops_AMP
 
@@ -301,7 +328,7 @@ Intervención: Ninguna; legibles y con estados distinguibles.
 Archivo `hpcalc_hp49g.wsz` · 17 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: El botón de preajustes dice «ENTER».  
 Intervención: Rótulo PRESETS debajo.  
-Revisión de Isma (31 dic): **corregir**. Se atenúan las filas de teclas con funciones de calculadora, se tiñe la tecla que se mueve y se retira el rótulo PRESETS añadido (la tecla ENTER sigue siendo el botón). «+», «0» y «−» siguen visibles.
+Revisión de Isma (31 dic): **corregir**. Candidata sin aprobar: teclas decorativas atenuadas, tecla móvil teñida y «PRESETS» como leyenda encima de ENTER, en lugar de «ANS →NUM». ON/OFF lo indica la tecla de la skin.
 
 ### 24 · internet-archive-winamp-skin-by-luigihann
 
@@ -382,7 +409,7 @@ Intervención: Subrayado cuando la ventana está abierta.
 Archivo `Necromech.wsz` · 19 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: ON y PRESETS invisibles; sin frecuencias; curva tenue.  
 Intervención: Placas, panel y frecuencias.  
-Revisión de Isma (31 dic): **corregir**. Velo del 44 % sobre la textura de las columnas y contorno claro en cada perilla; mismo dibujo orgánico.
+Revisión de Isma (31 dic): **corregir**. Candidata sin aprobar: velo sobre la textura de las columnas y aro redondo en cada perilla; mismo dibujo orgánico.
 
 ### 37 · NeoN_Orange_v1
 
@@ -456,7 +483,7 @@ Intervención: Ninguna; legibles y con estados distinguibles.
 Archivo `SoundLair_v1_21.wsz` · 16 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: ON y PRESETS diminutos; deslizadores poco visibles. Muy tenues.  
 Intervención: Placas, panel, marcas y fichas EQ/PL.  
-Revisión de Isma (31 dic): **corregir**. Verde #5CC424 (antes #8CFF7A), más cercano a los verdes de la skin. También cambia en las fichas EQ/PL de la principal, que usan el mismo color.
+Revisión de Isma (31 dic): **corregir**. Candidata sin aprobar: #5CC424 en perillas, curva, placas, luz de ON y fichas EQ/PL.
 
 ### 49 · STARTREK
 

@@ -69,13 +69,14 @@ class AyudaControlesTest {
         assertFalse(a.marcas)
     }
 
-    @Test fun los_parches_solo_existen_en_tres_skins_y_caben() {
+    @Test fun los_parches_solo_existen_en_cuatro_skins_y_caben() {
         val con = carpeta.listFiles()!!.filter { AyudaControles.candidato(it.name) && ayudaDe(it.name).parches.isNotEmpty() }
-        assertEquals(3, con.size)
+        assertEquals(4, con.size)
         for (f in con) {
             java.util.zip.ZipFile(f).use { zip ->
                 for (p in ayudaDe(f.name).parches) {
                     assertTrue("${f.name}: fuera de la ventana EQ", p.dx >= 0 && p.dy >= 0 && p.dx + p.ancho <= 275 && p.dy + p.alto <= 116)
+                    assertTrue("${f.name}: mezcla inválida", p.alfa in 0..255)
                     val e = zip.entries().asSequence().first { it.name.substringAfterLast('/').equals(p.hoja, true) }
                     val cab = zip.getInputStream(e).use { s -> ByteArray(26).also { java.io.DataInputStream(s).readFully(it) } }
                     val b = java.nio.ByteBuffer.wrap(cab).order(java.nio.ByteOrder.LITTLE_ENDIAN)

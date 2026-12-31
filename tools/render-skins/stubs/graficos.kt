@@ -58,7 +58,7 @@ object Color {
     fun parseColor(s: String) = 0xFF000000.toInt() or s.removePrefix("#").toInt(16)
 }
 
-class PorterDuff { enum class Mode { DST_IN } }
+class PorterDuff { enum class Mode { DST_IN, LIGHTEN } }
 class PorterDuffXfermode(val mode: PorterDuff.Mode)
 
 class Paint(flags: Int = 0) {
@@ -97,7 +97,26 @@ class Canvas(bitmap: Bitmap) {
     }
     fun drawBitmap(b: Bitmap, src: Rect?, dst: Rect, p: Paint?) {
         val s = src ?: Rect(0, 0, b.width, b.height)
-        g(p).apply { drawImage(b.img, dst.left, dst.top, dst.right, dst.bottom, s.left, s.top, s.right, s.bottom, null); dispose() }
+        if (p?.xfermode?.mode == PorterDuff.Mode.LIGHTEN) { aclarar(b, s, dst); return }
+        g(p).apply {
+            if (p != null && p.alpha < 255) composite = java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, p.alpha / 255f)
+            drawImage(b.img, dst.left, dst.top, dst.right, dst.bottom, s.left, s.top, s.right, s.bottom, null); dispose()
+        }
+    }
+    /** LIGHTEN: máximo por canal (vecino más próximo; suficiente para el escritorio). */
+    private fun aclarar(b: Bitmap, s: Rect, d: Rect) {
+        val capa = Bitmap.createBitmap(d.right - d.left, d.bottom - d.top, Bitmap.Config.ARGB_8888)
+        capa.img.createGraphics().apply { drawImage(b.img, 0, 0, capa.width, capa.height, s.left, s.top, s.right, s.bottom, null); dispose() }
+        val base = pila.last()
+        for (y in 0 until capa.height) for (x in 0 until capa.width) {
+            val bx = d.left + x; val by = d.top + y
+            if (bx !in 0 until base.width || by !in 0 until base.height) continue
+            val o = capa.img.getRGB(x, y); val f = base.img.getRGB(bx, by)
+            if (o ushr 24 < 128) continue
+            var r = 0xFF shl 24
+            for (c in intArrayOf(16, 8, 0)) r = r or (maxOf((o shr c) and 0xFF, (f shr c) and 0xFF) shl c)
+            base.img.setRGB(bx, by, r)
+        }
     }
     fun drawRect(l: Float, t: Float, r: Float, b: Float, p: Paint) {
         g(p).apply {

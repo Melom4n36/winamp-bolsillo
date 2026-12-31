@@ -10,7 +10,7 @@ import java.util.Locale
  */
 object AyudaControles {
     /** Cómo se rotula ON o PRESETS: debajo del dibujo original, o en una placa que lo cubre. */
-    enum class Etiqueta { NINGUNA, DEBAJO, ENCIMA }
+    enum class Etiqueta { NINGUNA, DEBAJO, ENCIMA, LEYENDA }
 
     enum class Principal {
         NADA,
@@ -21,7 +21,11 @@ object AyudaControles {
     }
 
     /** Copia un recorte de una hoja de la propia skin sobre la ventana del ecualizador (antes de gráfica y controles). */
-    data class Parche(val hoja: String, val sx: Int, val sy: Int, val ancho: Int, val alto: Int, val dx: Int, val dy: Int)
+    data class Parche(
+        val hoja: String, val sx: Int, val sy: Int, val ancho: Int, val alto: Int, val dx: Int, val dy: Int,
+        val aclarar: Boolean = false, // solo pasan los puntos más claros que el fondo (letras sin su recuadro)
+        val alfa: Int = 255,          // mezcla con lo ya dibujado, para fundir dos tonos
+    )
 
     data class Ayuda(
         val on: Etiqueta = Etiqueta.NINGUNA,
@@ -36,20 +40,35 @@ object AyudaControles {
         val curva: Boolean = false,    // curva en el color de acento, sin panel
         val teclas: Boolean = false,   // atenúa las teclas decorativas y resalta la tecla que se mueve
         val calma: Boolean = false,    // atenúa la textura de la columna y contornea la perilla
+        val ledPropio: Boolean = false, // la luz de ON usa el color de acento de la skin
         val parches: List<Parche> = emptyList(), // arte cortado que se tapa o se repone
         val principal: Principal = Principal.NADA,
         val acento: Int,
         val fondo: Int,
     )
 
-    // Arriba del ecualizador del Pip-Boy, «VAULT-TEC» y su emblema vienen cortados por la mitad en el arte. La franja
-    // izquierda se repone con la que la skin ya dibuja completa en su ventana principal (mismo degradado y mismas
-    // columnas); el emblema, que no tiene versión completa, se tapa con fondo limpio de la barra de título.
-    private val PARCHES_PIPBOY: List<Parche> =
-        listOf(
-            Parche("main.bmp", 20, 41, 88, 12, 20, 0),
-            Parche("eqmain.bmp", 164, 134, 16, 12, 108, 0), Parche("eqmain.bmp", 164, 134, 3, 12, 124, 0),
-        ) + (180 until 236 step 8).map { Parche("eqmain.bmp", 164, 134, 8, 13, it, 0) }
+    // Arriba del ecualizador del Pip-Boy, «VAULT-TEC» y su emblema vienen cortados por la mitad en el arte. Se repone
+    // el fondo de la barra de título columna a columna, con sus mismas zonas limpias (planas en el centro y oscurecidas
+    // hacia el borde), y encima solo las letras del rótulo completo que la skin dibuja en su ventana principal.
+    private fun columnaTitulo(sx: Int, dx: Int) = Parche("eqmain.bmp", sx, 134, 1, 12, dx, 0)
+
+    private fun planoTitulo(desde: Int, hasta: Int, alto: Int) =
+        (desde until hasta step 8).map { Parche("eqmain.bmp", 164, 134, minOf(8, hasta - it), alto, it, 0) }
+
+    private val PARCHES_PIPBOY: List<Parche> = buildList {
+        for (x in 20 until 32) add(columnaTitulo(250 - (x - 20), x))            // borde oscurecido
+        listOf(238, 237, 237, 236).forEachIndexed { i, sx -> add(columnaTitulo(sx, 32 + i)) }
+        // Entre el borde (x=236) y el plano (x=164) no hay columna intermedia: se funde la primera sobre el segundo.
+        addAll(planoTitulo(36, 127, 12))
+        for (i in 0 until 12) add(columnaTitulo(236, 36 + i).copy(alfa = 255 * (12 - i) / 13))
+        add(Parche("main.bmp", 20, 41, 88, 12, 20, 0, aclarar = true))
+        addAll(planoTitulo(180, 236, 13))                                        // emblema cortado
+        for (i in 0 until 12) add(Parche("eqmain.bmp", 236, 134, 1, 13, 224 + i, 0, alfa = 255 * (i + 1) / 13))
+    }
+
+    // hp49g: la leyenda «ANS →NUM» de la tecla ENTER se cambia por «PRESETS», sin tapar la tecla.
+    private val PARCHES_HP49G: List<Parche> =
+        (224 until 254 step 2).map { Parche("eqmain.bmp", 220, 142, 2, 6, it, 8) }
 
     private data class Entrada(val firma: String, val ayuda: Ayuda)
 
@@ -80,7 +99,7 @@ object AyudaControles {
         ),
         "hpcalc_hp49g.wsz" to Entrada(
             "26666ad6ec7f851935020c9d7fce78825d17a3c08d285d01ddb8b14647b84c84",
-            Ayuda(teclas = true, acento = 0xFF6A5AE0.toInt(), fondo = 0xFF2E5A64.toInt()),
+            Ayuda(presets = Etiqueta.LEYENDA, parches = PARCHES_HP49G, teclas = true, acento = 0xFF6A5AE0.toInt(), fondo = 0xFF262C62.toInt()),
         ),
         "kirby_amp.wsz" to Entrada(
             "a57db6f743627f11f429d752dcb04f45c9d41c38c33a66775b336dacf246b35c",
@@ -132,7 +151,7 @@ object AyudaControles {
         ),
         "soundlair_v1_21.wsz" to Entrada(
             "46bb925dbf5ac030332491d1d000d8bb0b8743eeb4c3a15c57b9f564451a81b1",
-            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, marcas = true, principal = Principal.CHIPS, acento = 0xFF5CC424.toInt(), fondo = 0xFF1C0C06.toInt()),
+            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, marcas = true, ledPropio = true, principal = Principal.CHIPS, acento = 0xFF5CC424.toInt(), fondo = 0xFF1C0C06.toInt()),
         ),
         "super_mario_bros_3.wsz" to Entrada(
             "b266b52ff464e6e6f5c9ff588aa5339d5e525db1ac92c3c62a306229533b74fc",
