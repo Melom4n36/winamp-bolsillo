@@ -13,7 +13,7 @@ class AjusteSkinTest {
             Triple("New_Idea_3_-_Alien_Metalloid_.wsz", "631610947a3de7bfeaef19a18190bd1a96389410ca865132465b16d040af8cd2", AjusteSkin.Tipo.ALIEN),
             Triple("Deus_Ex_Amp_by_AJ.wsz", "98b831a74f444856d2ceb099210b91a89e06afbb288b0ee66ee1d3619421dd84", AjusteSkin.Tipo.DEUS),
             Triple("snes_sim_city_by_hankola.wsz", "41dd23d287f86d4d199472ef52d4048103f6aba782d4d51637ca21aaccd50595", AjusteSkin.Tipo.SIMCITY),
-            Triple("Cold-Pak.wsz", "63d13e8bb8d0f4253453d05be7e04a83f792fe2ad13e77832bfd643e26c6c785", AjusteSkin.Tipo.COLDPAK),
+            Triple("Cold-Pak.wsz", "40ee49f1668e4e8f13baa695457a233772e1a036cff0034ed0ca2086ddd7b2b0", AjusteSkin.Tipo.COLDPAK),
             Triple("SFCommandSkin.wsz", "f766154ea6dd7850bbb688387e85d4bca096b669b00b9deaf96792eec290010d", AjusteSkin.Tipo.STARFLEET)
         )
         for ((nombre, firma, esperado) in casos) {

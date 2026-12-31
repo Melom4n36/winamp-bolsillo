@@ -18,6 +18,7 @@ object AyudaControles {
         TEXTO_SI_APAGADO,  // solo texto cuando el botón apagado queda vacío
         CHIP_PL_ACTIVO,    // PL pierde su rótulo al activarse
         SUBRAYADO,         // activo e inactivo eran casi iguales
+        LINEA_AMBAR,       // línea bajo el rótulo del arte: ámbar si está abierto, más clara y ancha al pulsar
     }
 
     /** Copia un recorte de una hoja de la propia skin sobre la ventana del ecualizador (antes de gráfica y controles). */
@@ -44,6 +45,7 @@ object AyudaControles {
         val parches: List<Parche> = emptyList(), // arte cortado que se tapa o se repone
         val carrilLimpio: Boolean = false, // VGACHIP: pistas sin los chips dibujados, con marca de 0 dB
         val principal: Principal = Principal.NADA,
+        val tintaPulsada: Int? = null, // texto y borde de PRESETS al pulsar, si [fondo] no contrasta sobre [acento]
         val acento: Int,
         val fondo: Int,
     )
@@ -75,12 +77,12 @@ object AyudaControles {
 
     private val entradas: Map<String, Entrada> = mapOf(
         "cold-pak.wsz" to Entrada(
-            "63d13e8bb8d0f4253453d05be7e04a83f792fe2ad13e77832bfd643e26c6c785",
-            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, guias = true, aro = true, bandas = true, acento = 0xFF7FD8FF.toInt(), fondo = 0xFF0E2444.toInt()),
+            "40ee49f1668e4e8f13baa695457a233772e1a036cff0034ed0ca2086ddd7b2b0",
+            Ayuda(principal = Principal.SUBRAYADO, on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, guias = true, aro = true, bandas = true, acento = 0xFF7FD8FF.toInt(), fondo = 0xFF0E2444.toInt()),
         ),
         "commander_keen_4.wsz" to Entrada(
             "79d8c0709fa278a0bab1543c025cf4dace9e625a4769073d1d87ba3dc4ac4cb4",
-            Ayuda(topes = true, curva = true, acento = 0xFF0A1A70.toInt(), fondo = 0xFF0A1440.toInt()),
+            Ayuda(presets = Etiqueta.DEBAJO, topes = true, curva = true, tintaPulsada = 0xFFFFE14A.toInt(), acento = 0xFF0A1A70.toInt(), fondo = 0xFF0A1440.toInt()),
         ),
         "elder_scrolls_iv___oblivion_amp_v2_by_shadesmaclean_dd1i9dv.wsz" to Entrada(
             "6c29a84dba500b079f848b0ebbb50a5cc76d796285753cfa6b31b3f6a00a92de",
@@ -119,7 +121,7 @@ object AyudaControles {
             Ayuda(on = Etiqueta.DEBAJO, presets = Etiqueta.DEBAJO, acento = 0xFFFFD83A.toInt(), fondo = 0xFF14100A.toInt()),
         ),
         "metacon_v1_2.wsz" to Entrada(
-            "d9e0173a9e74d3740cd2d0ddab0f73e62b40dfba9963b4b4f74ef615c77aba3b",
+            "559f93964defdeb12d829042a2386a7b60306699ad2fd32c04de55111af1fa2a",
             Ayuda(on = Etiqueta.DEBAJO, presets = Etiqueta.DEBAJO, acento = 0xFF9CE86A.toInt(), fondo = 0xFF15100C.toInt()),
         ),
         "microchip_2.wsz" to Entrada(
@@ -143,7 +145,7 @@ object AyudaControles {
             Ayuda(on = Etiqueta.DEBAJO, presets = Etiqueta.DEBAJO, principal = Principal.CHIPS, acento = 0xFF66FF66.toInt(), fondo = 0xFF101314.toInt()),
         ),
         "playstation-amp.wsz" to Entrada(
-            "f2f59de66d87ef9e2ba716721f6690c50671d8820b105527ce868ff2ba44c543",
+            "c571475423c6fe93bb00661390361be1eefd1eef6ff4710f1b469b76cde34a05",
             Ayuda(on = Etiqueta.DEBAJO, acento = 0xFFFF7A7A.toInt(), fondo = 0xFF26262C.toInt()),
         ),
         "radar_amp.wsz" to Entrada(
@@ -154,6 +156,40 @@ object AyudaControles {
         "sfcommandskin.wsz" to Entrada(
             "f766154ea6dd7850bbb688387e85d4bca096b669b00b9deaf96792eec290010d",
             Ayuda(principal = Principal.SUBRAYADO, acento = 0xFFFFC24A.toInt(), fondo = 0xFF0A0A1A.toInt()),
+        ),
+        // Revisión del 31 dic: candidatas sin aprobar. En las de referencia o «conservar», solo esto.
+        "ampboy.wsz" to Entrada(
+            "1d2e8b8faacbdf438ead5f1664266eefc1ffa1b36dc6630263fbb1757f02ac84",
+            Ayuda(principal = Principal.SUBRAYADO, acento = 0xFFE05A10.toInt(), fondo = 0xFFFFFFFF.toInt()),
+        ),
+        "ascii.wsz" to Entrada(
+            "71b610205b04993b9eae2e6a879140ed7542d89895b8568ed7cdc52bf1094d9b",
+            Ayuda(principal = Principal.CHIPS, acento = 0xFFFFFF00.toInt(), fondo = 0xFF000000.toInt()),
+        ),
+        "bionica_v2_classic_green.wsz" to Entrada(
+            "ed4d0b713829a63c63d6067fa79fda9bec31038ef7e3b947d1b6e8352a6cf8eb",
+            Ayuda(presets = Etiqueta.DEBAJO, acento = 0xFFD4F000.toInt(), fondo = 0xFF262B12.toInt()),
+        ),
+        "calculator.wsz" to Entrada(
+            "99be9845bf229fd7bfbe4b858d5453f1d1cee1d137ae598f1e4f5acac7e076c6",
+            Ayuda(principal = Principal.SUBRAYADO, acento = 0xFF1E2AB8.toInt(), fondo = 0xFFFFFFFF.toInt()),
+        ),
+        "fruity_loops_amp.wsz" to Entrada(
+            "d5d2fddef7a950c3d7440f73552818102e14a1efc17d95541c422d561aec800e",
+            Ayuda(principal = Principal.CHIPS, presets = Etiqueta.DEBAJO, acento = 0xFFFFC24A.toInt(), fondo = 0xFF26262A.toInt()),
+        ),
+        // Sus rótulos EQ y PL apenas cambian de tono al abrir o pulsar: una línea ámbar marca el estado.
+        "intolerant3d & loiden - remake.wsz" to Entrada(
+            "395874285f3413e89dcadcdd2dfe4c32903e4581ac101daad568c757007700e3",
+            Ayuda(principal = Principal.LINEA_AMBAR, presets = Etiqueta.DEBAJO, acento = 0xFFE8953C.toInt(), fondo = 0xFF2A1808.toInt()),
+        ),
+        "joc_nightfly.wsz" to Entrada(
+            "7ebad309b34ff3ad3e20698150e31818ba9de32de084d9b2ba16e11066bcc792",
+            Ayuda(presets = Etiqueta.DEBAJO, acento = 0xFF8FD8FF.toInt(), fondo = 0xFF101A20.toInt()),
+        ),
+        "snes_sim_city_by_hankola.wsz" to Entrada(
+            "41dd23d287f86d4d199472ef52d4048103f6aba782d4d51637ca21aaccd50595",
+            Ayuda(presets = Etiqueta.DEBAJO, acento = 0xFFFFE14A.toInt(), fondo = 0xFF101070.toInt()),
         ),
         "soundlair_v1_21.wsz" to Entrada(
             "46bb925dbf5ac030332491d1d000d8bb0b8743eeb4c3a15c57b9f564451a81b1",
@@ -172,7 +208,7 @@ object AyudaControles {
             Ayuda(on = Etiqueta.DEBAJO, presets = Etiqueta.DEBAJO, acento = 0xFFD8FF5A.toInt(), fondo = 0xFF0F3D1B.toInt()),
         ),
         "unreal_skin_of_the_same_game.wsz" to Entrada(
-            "093da993de1e4d262984ee0b841b39ae74531434b1d32bcba442082d00c1962b",
+            "20540c3e1fbe9e1b667c960021c43d384f8e3e26af78d934748e329cdec8e954",
             Ayuda(principal = Principal.CHIP_PL_ACTIVO, acento = 0xFFFF4A3A.toInt(), fondo = 0xFF140000.toInt()),
         ),
         "vgachip.wsz" to Entrada(

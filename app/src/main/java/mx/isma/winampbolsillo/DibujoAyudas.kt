@@ -62,7 +62,17 @@ class DibujoAyudas {
                 caja(c, k, x + 4f, 68.6f, 15f, 2.4f, a.fondo)
                 caja(c, k, x + 5f, 69.1f, 13f, 1.4f, a.acento)
             }
+            Principal.LINEA_AMBAR -> when {
+                pulsado -> linea(c, k, x + 1.5f, 20f, AMBAR_CLARO, a.fondo)
+                activo -> linea(c, k, x + 4f, 15f, AMBAR, a.fondo)
+            }
         }
+    }
+
+    /** Raya de estado dentro del botón, bajo el rótulo, con borde oscuro para que no se funda con el arte. */
+    private fun linea(c: Canvas, k: Int, x: Float, ancho: Float, color: Int, borde: Int) {
+        caja(c, k, x, 66.6f, ancho, 2.8f, borde)
+        caja(c, k, x + 0.7f, 67.2f, ancho - 1.4f, 1.6f, color)
     }
 
     private fun chip(c: Canvas, k: Int, a: Ayuda, rotulo: String, cx: Float, activo: Boolean, pulsado: Boolean) {
@@ -201,15 +211,16 @@ class DibujoAyudas {
 
     fun botonPresets(c: Canvas, k: Int, a: Ayuda, pulsado: Boolean) {
         val fondo = if (pulsado) a.acento else a.fondo
-        val tinta = if (pulsado) a.fondo else BLANCO
+        val tinta = if (pulsado) a.tintaPulsada ?: a.fondo else BLANCO
+        val borde = if (pulsado) a.tintaPulsada ?: a.acento else a.acento
         when (a.presets) {
             Etiqueta.NINGUNA -> return
             Etiqueta.DEBAJO -> {
-                placa(c, k, 223f, 30f, 32f, 8f, fondo, a.acento)
+                placa(c, k, 223f, 30f, 32f, 8f, fondo, borde)
                 centrado(c, k, "PRESETS", 239f, 31.5f, tinta)
             }
             Etiqueta.ENCIMA -> {
-                placa(c, k, 216f, 17f, 46f, 14f, fondo, a.acento)
+                placa(c, k, 216f, 17f, 46f, 14f, fondo, borde)
                 centrado(c, k, "PRESETS", 239f, 20.75f, tinta, 1.3f)
             }
             // Leyenda sobre la tecla, como las funciones de una calculadora.
@@ -225,6 +236,8 @@ class DibujoAyudas {
     private companion object {
         val BLANCO = 0xFFFFFFFF.toInt()
         val GRIS = 0xFF8A8A8A.toInt()
+        val AMBAR = 0xFFFFB01E.toInt()
+        val AMBAR_CLARO = 0xFFFFE6A0.toInt()
         val GRIS_CLARO = 0xFFC4C4C4.toInt()
         val VERDE = 0xFF35F05A.toInt()
         val APAGADO = 0xFF3C4440.toInt()

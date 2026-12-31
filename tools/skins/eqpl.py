@@ -48,7 +48,7 @@ def originales(celdas):
 
 
 def pl_descubre_la_luz(actual, original):
-    """expensivehifi: la ficha PL iba centrada encima de la luz; se desplaza a la izquierda, como la de EQ."""
+    """expensivehifi y MetaCon: la ficha PL iba centrada encima de la luz; se desplaza a la izquierda, como la de EQ."""
     hoja = original.copy()
     g = P.word_glyph("PL")
     gw, gh = max(len(r) for r in g), len(g)
@@ -60,7 +60,7 @@ def pl_descubre_la_luz(actual, original):
 
 
 def encendido_con_su_dibujo_pulsado(actual, original):
-    """NeoN: apagado y encendido eran idénticos; el encendido usa el rombo relleno que la skin dibuja al pulsar."""
+    """NeoN y Bento: apagado y encendido eran idénticos; el encendido usa el dibujo que la skin ya muestra al pulsar."""
     return {EQ_ON: actual.crop(_caja(EQ_OFF_P)), PL_ON: actual.crop(_caja(PL_OFF_P))}
 
 
@@ -72,6 +72,12 @@ CAMBIOS = {
     "v2_technics_white_resting_by_johnnyg0": originales(EQ),
     "expensivehifi11": pl_descubre_la_luz,
     "NeoN_Orange_v1": encendido_con_su_dibujo_pulsado,
+    # Alternativas 1 a 5 (revisión del 31 dic). La 8, snes_sim_city, no se aplica: Isma pidió conservarla.
+    "Cold-Pak": originales(EQ + PL),
+    "Playstation-Amp": originales(EQ + PL),
+    "Unreal_Skin_Of_The_Same_Game": originales([EQ_OFF, EQ_OFF_P]),
+    "MetaCon_v1_2": pl_descubre_la_luz,
+    "Bento_Classified": encendido_con_su_dibujo_pulsado,
 }
 
 
