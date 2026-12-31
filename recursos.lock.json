@@ -72,7 +72,8 @@
       "mx.isma.winampbolsillo.LimitesZipTest": 5,
       "mx.isma.winampbolsillo.ContrasteListaTest": 3,
       "mx.isma.winampbolsillo.TapCoreTest": 10,
-      "mx.isma.winampbolsillo.SkinSwitchTest": 6
+      "mx.isma.winampbolsillo.SkinSwitchTest": 6,
+      "mx.isma.winampbolsillo.PresetActualTest": 5
     },
     "robolectric": {
       "mx.isma.winampbolsillo.DiagnosticsRobolectricTest": 2

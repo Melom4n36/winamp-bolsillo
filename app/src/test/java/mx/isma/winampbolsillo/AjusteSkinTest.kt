@@ -14,7 +14,7 @@ class AjusteSkinTest {
             Triple("Deus_Ex_Amp_by_AJ.wsz", "98b831a74f444856d2ceb099210b91a89e06afbb288b0ee66ee1d3619421dd84", AjusteSkin.Tipo.DEUS),
             Triple("snes_sim_city_by_hankola.wsz", "41dd23d287f86d4d199472ef52d4048103f6aba782d4d51637ca21aaccd50595", AjusteSkin.Tipo.SIMCITY),
             Triple("Cold-Pak.wsz", "63d13e8bb8d0f4253453d05be7e04a83f792fe2ad13e77832bfd643e26c6c785", AjusteSkin.Tipo.COLDPAK),
-            Triple("SFCommandSkin.wsz", "3d86a487405b157c2b9da972b93b70e2dd23259102066b61a67a12e2b9f7b23d", AjusteSkin.Tipo.STARFLEET)
+            Triple("SFCommandSkin.wsz", "f766154ea6dd7850bbb688387e85d4bca096b669b00b9deaf96792eec290010d", AjusteSkin.Tipo.STARFLEET)
         )
         for ((nombre, firma, esperado) in casos) {
             assertTrue(AjusteSkin.candidato(nombre))

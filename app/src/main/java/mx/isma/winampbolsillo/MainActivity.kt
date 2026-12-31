@@ -900,16 +900,19 @@ class MainActivity : ComponentActivity() {
         override fun onEqChanged() { EqSettings.save(this@MainActivity); describirEq() }
         override fun onClose() = mainListener.onEq()
         override fun onPresets(anchor: View) {
-            val m = PopupMenu(this@MainActivity, anchor)
-            EqSettings.PRESETS.forEachIndexed { i, (name, _) -> m.menu.add(0, i, i, name) }
-            m.setOnMenuItemClickListener { item ->
-                EqSettings.aplicarPreset(item.itemId); EqSettings.save(this@MainActivity)
-                describirEq()
-                eqWin.invalidate()
-                toast("Ecualizador: ${EqSettings.PRESETS[item.itemId].first}")
-                true
-            }
-            m.show()
+            // Diálogo de una sola elección: marca el preset que está puesto (ninguno si el ajuste es manual).
+            val nombres = EqSettings.PRESETS.map { it.first }.toTypedArray()
+            android.app.AlertDialog.Builder(this@MainActivity)
+                .setTitle(PresetActual.titulo(EqSettings.gainsDb, EqSettings.preampDb, EqSettings.enabled))
+                .setSingleChoiceItems(nombres, PresetActual.indice(EqSettings.gainsDb, EqSettings.preampDb)) { d, i ->
+                    EqSettings.aplicarPreset(i); EqSettings.save(this@MainActivity)
+                    describirEq()
+                    eqWin.invalidate()
+                    toast("Ecualizador: ${nombres[i]}")
+                    d.dismiss()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
         }
     }
 

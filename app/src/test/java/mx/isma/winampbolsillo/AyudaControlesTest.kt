@@ -20,7 +20,8 @@ class AyudaControlesTest {
     @Test fun cada_ayuda_corresponde_a_un_archivo_empaquetado_exacto() {
         val porNombre = carpeta.listFiles()!!.filter { it.name.endsWith(".wsz") }.associateBy { it.name.lowercase() }
         assertEquals(67, porNombre.size)
-        assertEquals(29, AyudaControles.archivos.size)
+        // 29 propuestas aprobadas + SFCommandSkin (candidata sin aprobar: indicador de EQ/PL abierto).
+        assertEquals(30, AyudaControles.archivos.size)
         for (nombre in AyudaControles.archivos) {
             val f = porNombre[nombre]
             assertNotNull("no está empaquetada: $nombre", f)

@@ -17,7 +17,7 @@ internal object AjusteSkin {
         "deus_ex_amp_by_aj.wsz" to Entrada("98b831a74f444856d2ceb099210b91a89e06afbb288b0ee66ee1d3619421dd84", Tipo.DEUS),
         "snes_sim_city_by_hankola.wsz" to Entrada("41dd23d287f86d4d199472ef52d4048103f6aba782d4d51637ca21aaccd50595", Tipo.SIMCITY),
         "cold-pak.wsz" to Entrada("63d13e8bb8d0f4253453d05be7e04a83f792fe2ad13e77832bfd643e26c6c785", Tipo.COLDPAK),
-        "sfcommandskin.wsz" to Entrada("3d86a487405b157c2b9da972b93b70e2dd23259102066b61a67a12e2b9f7b23d", Tipo.STARFLEET)
+        "sfcommandskin.wsz" to Entrada("f766154ea6dd7850bbb688387e85d4bca096b669b00b9deaf96792eec290010d", Tipo.STARFLEET)
     )
     fun candidato(nombre: String): Boolean = nombre.lowercase(Locale.ROOT) in entradas
     fun identificar(nombre: String, firma: String): Tipo? =

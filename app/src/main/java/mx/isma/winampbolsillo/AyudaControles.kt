@@ -150,6 +150,11 @@ object AyudaControles {
             "8d1a054a364b9c477b0b4914af979a8c85a98eef0f35aea7713e6589764695ed",
             Ayuda(principal = Principal.TEXTO_SI_APAGADO, acento = 0xFF00FF00.toInt(), fondo = 0xFF001000.toInt()),
         ),
+        // Sus botones originales dicen EQ y PL, pero abiertos y cerrados se ven iguales: la línea cambia a ámbar.
+        "sfcommandskin.wsz" to Entrada(
+            "f766154ea6dd7850bbb688387e85d4bca096b669b00b9deaf96792eec290010d",
+            Ayuda(principal = Principal.SUBRAYADO, acento = 0xFFFFC24A.toInt(), fondo = 0xFF0A0A1A.toInt()),
+        ),
         "soundlair_v1_21.wsz" to Entrada(
             "46bb925dbf5ac030332491d1d000d8bb0b8743eeb4c3a15c57b9f564451a81b1",
             Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, marcas = true, ledPropio = true, principal = Principal.CHIPS, acento = 0xFF5CC424.toInt(), fondo = 0xFF1C0C06.toInt()),
