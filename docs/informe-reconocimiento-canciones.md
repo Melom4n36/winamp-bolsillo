@@ -36,7 +36,7 @@ El completado en segundo plano también escribe en el archivo de la cola, desde 
 
 ## Resultados
 
-**Pruebas JVM** (kotlinc + JUnit, no Gradle, con sustitutos de Android y Media3): 508 sin fallos (489 anteriores y 19 nuevas) y 9 de cableado. La corrida completa se hizo antes de un último ajuste de una línea que solo quitaba un aviso del compilador (`!!` sobrante); después no se repitió.
+**Pruebas JVM** (kotlinc + JUnit, no Gradle, con sustitutos de Android y Media3): 508 sin fallos (489 anteriores y 19 nuevas) y 9 de cableado. Todo se repitió sobre el código ya confirmado.
 
 Las 19 nuevas cubren: lista nueva; quitar, deshacer, rehacer y mover con repetidas; entrada inaccesible con candidatas sin sustituir; cola con posición; cola y lista antiguas; cancelación, interrupción, fallo de escritura y reintento; lista modificada o borrada durante el proceso; restauración en curso; 500 canciones.
 
