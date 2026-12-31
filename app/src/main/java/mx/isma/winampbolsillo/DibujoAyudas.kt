@@ -149,6 +149,16 @@ class DibujoAyudas {
         p.isAntiAlias = false
     }
 
+    /** Marca de 0 dB a ambos lados de la pista (centro de la perilla en posición neutra). */
+    fun neutro(c: Canvas, k: Int, a: Ayuda, x: Int) {
+        caja(c, k, x - 2f, 69f, 4f, 1f, a.acento)
+        caja(c, k, x + 12f, 69f, 4f, 1f, a.acento)
+    }
+
+    fun contornoChip(c: Canvas, k: Int, a: Ayuda, x: Int, y: Int, arrastrando: Boolean) {
+        contorno(c, k, x + 0.5f, y - 0.5f, 12f, 12f, if (arrastrando) BLANCO else a.acento)
+    }
+
     private fun contorno(c: Canvas, k: Int, x: Float, y: Float, ancho: Float, alto: Float, color: Int) {
         caja(c, k, x, y, ancho, 1f, color)
         caja(c, k, x, y + alto - 1f, ancho, 1f, color)

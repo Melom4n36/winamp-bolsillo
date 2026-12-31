@@ -42,6 +42,7 @@ object AyudaControles {
         val calma: Boolean = false,    // atenúa la textura de la columna y contornea la perilla
         val ledPropio: Boolean = false, // la luz de ON usa el color de acento de la skin
         val parches: List<Parche> = emptyList(), // arte cortado que se tapa o se repone
+        val carrilLimpio: Boolean = false, // VGACHIP: pistas sin los chips dibujados, con marca de 0 dB
         val principal: Principal = Principal.NADA,
         val acento: Int,
         val fondo: Int,
@@ -171,7 +172,7 @@ object AyudaControles {
         ),
         "vgachip.wsz" to Entrada(
             "2f222fe30e80422372f5c65e3c0ca255e41d7ebb9e94e1ecd3ffe978e1d5de00",
-            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, bandas = true, tira = true, acento = 0xFFFFE14A.toInt(), fondo = 0xFF0C1A0C.toInt()),
+            Ayuda(carrilLimpio = true, on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, bandas = true, tira = true, acento = 0xFFFFE14A.toInt(), fondo = 0xFF0C1A0C.toInt()),
         ),
         "windows_xp.wsz" to Entrada(
             "5e6f5af6aef49dc72d4deb5c8638765636438fa5a25aa05197fb67e2dd6ede9a",

@@ -1,6 +1,6 @@
 # Auditoría visual de ecualizadores y botones EQ/PL
 
-**Rama:** `experimental/barras-exp63` · **Partida:** `7d77cfd` (compilación 75, sonido aprobado por Isma) · última revisión sobre `68653de` · 31 dic 2026
+**Rama:** `experimental/barras-exp63` · **Partida:** `7d77cfd` (compilación 75, sonido aprobado por Isma) · última revisión sobre `e7c5842` · 31 dic 2026
 
 Inventario: **67 skins empaquetadas + el clásico base = 68 diseños**, contrastado con `app/src/main/assets`. La calidad visual **no está aprobada**: falta la aceptación de Isma en el teléfono.
 
@@ -28,24 +28,30 @@ Las zonas táctiles mayores de EQ/PL se aplican también a estas skins; no cambi
 | Pip-Boy 3000 verde y ámbar | «VAULT-TEC» completo, sin emblema cortado; franja repuesta sin el salto de tono | Mantener el rótulo completo y mejorar el tono | `candidata_04a…`, `candidata_04b…` |
 | HP 49G | Teclas decorativas atenuadas, tecla móvil teñida y «PRESETS» donde decía «ANS →NUM», sin tapar ENTER | Candidata, sin rótulo que estorbe | `candidata_05_hp49g.jpg` |
 | Necromech | Textura atenuada y aro redondo (antes contorno cuadrado) | Vigilar que no parezca cuadrícula | `candidata_06_necromech.jpg` |
+| VGACHIP (la que Isma llamó «BGHip») | Pistas sin chips pintados, un solo chip contorneado que sigue el valor y marca de 0 dB. Aplicada solo a esta skin | Confirmó que es VGACHIP; **el aspecto no está aprobado** | `candidata_08_vgachip.jpg` |
 | SoundLair_v1_21 | #5CC424 en perillas, curva, placas, luz de ON y fichas EQ/PL, junto a los verdes reales del recurso (#408800, #288D11, #29930F, #2C9424) | Algo claro, menos pálido | `candidata_07_soundlair.jpg` |
 
-Cada lámina compara original, revisión anterior (`68653de`) y candidata, en Rock y Plano. ON/OFF de Rock solo existe en la columna de la candidata.
+Cada lámina compara original, revisión anterior (`68653de`; en VGACHIP, `e7c5842`) y candidata, en Rock y Plano. ON/OFF de Rock solo existe en la columna de la candidata.
 
-**Otras propuestas que Isma aún no ha evaluado (21 diseños):** GILTamp_1a, Kirby_Amp, Major_Tom_Remix, Mario-Anniversary, MarioAmp_DX, MetaCon_v1_2, Microchip_2, music-forever, musicmatch, New_Idea_3, Playstation-Amp, Radar_Amp, super_mario_bros_3, Super_Mario_Land, Super_Mario_Land_First_GB_Model, Unreal, VGACHIP, Windows_XP, XBOX2, Yunaofffx y Zelda_Amp_3. Antes y después en `pendientes_01.jpg` a `pendientes_04.jpg`. Que no hayan cambiado desde la propuesta anterior no significa que estén aprobadas.
+**Otras propuestas que Isma aún no ha evaluado (20 diseños):** GILTamp_1a, Kirby_Amp, Major_Tom_Remix, Mario-Anniversary, MarioAmp_DX, MetaCon_v1_2, Microchip_2, music-forever, musicmatch, New_Idea_3, Playstation-Amp, Radar_Amp, super_mario_bros_3, Super_Mario_Land, Super_Mario_Land_First_GB_Model, Unreal, Windows_XP, XBOX2, Yunaofffx y Zelda_Amp_3. Antes y después en `pendientes_01.jpg` a `pendientes_04.jpg`. Que no hayan cambiado desde la propuesta anterior no significa que estén aprobadas.
 
 ### 3. Pendiente de identificar
 
 - **«Hilltop»:** no aparece en nombres de archivo, entradas de los `.wsz` ni textos. No se tocó nada con ese nombre.
-- **«BGHip»:** la candidata por inventario es VGACHIP, sin confirmar. Su corrección está en `propuesta-vgachip.diff`, **sin aplicar**. Evidencia en `candidata_vgachip_sin_aplicar.jpg`.
-
-**Diagnóstico de VGACHIP.** Los 28 cuadros de la columna traen chips pintados que no siguen la posición (los cuadros 5 y 18 tienen dos; el 11 y el 25 ocupan casi toda la columna; del 2 al 6 quedan desplazados). La perilla es un cuadro gris del mismo color. La lógica compartida es correcta según lectura de código: dB → posición es lineal (+12 en y=38, −12 en y=89) y el toque usa la inversa. En Rock, centros de la perilla: PRE 75,5 · 60 63,5 · 170 66,5 · 310 71,5 · 600 77,5 · 1K 74,5 · 3K 60,5 · 6K 63,5 · 12K 69,5 · 14K 71,5 · 16K 72,5. En Plano todos en 69,5.
 
 ### 4. Defectos confirmados y observaciones visuales
 
 **Confirmados en código o en el recurso:** los de la tabla «Defectos confirmados» más abajo; «OBLIVION» y «VAULT-TEC» cortados dentro de `eqmain` (**ventana del ecualizador**, no la principal); chips pintados en los cuadros de VGACHIP.
 
 **Observaciones visuales** (reconstrucción de escritorio, sin confirmar en el teléfono): todas las líneas «Defecto» de las fichas sobre legibilidad, contraste, estados que no se distinguen o iconos sin significado, y las clases A–D.
+
+### Identidad confirmada: «BGHip» es VGACHIP
+
+Isma lo confirmó el 31 dic. `propuesta-vgachip.diff` **está aplicado** (se conserva como registro de qué cambió) y afecta solo a VGACHIP: el código nuevo depende de `carrilLimpio`, que ninguna otra skin activa. **Aceptación visual de Isma: pendiente.** En la comparación de las 68 antes y después de aplicarlo solo cambian las imágenes del ecualizador de VGACHIP.
+
+A valorar en la revisión: la perilla es un cuadro liso, sin las patitas de los chips dibujados, y bajo la franja de frecuencias asoma parte del número de serie del arte (ya ocurría en la propuesta anterior).
+
+**Diagnóstico de VGACHIP.** Los 28 cuadros de la columna traen chips pintados que no siguen la posición (los cuadros 5 y 18 tienen dos; el 11 y el 25 ocupan casi toda la columna; del 2 al 6 quedan desplazados). La perilla es un cuadro gris del mismo color. La lógica compartida es correcta según lectura de código: dB → posición es lineal (+12 en y=38, −12 en y=89) y el toque usa la inversa. En Rock, centros de la perilla: PRE 75,5 · 60 63,5 · 170 66,5 · 310 71,5 · 600 77,5 · 1K 74,5 · 3K 60,5 · 6K 63,5 · 12K 69,5 · 14K 71,5 · 16K 72,5. En Plano todos en 69,5.
 
 ## Cómo se obtuvieron las imágenes
 
@@ -120,7 +126,7 @@ Total (clasificación original): A 29 · B 9 · C 29 · D 1. Tras la revisión d
 | 54 | Unreal_Skin_Of_The_Same_Game | C | A | A | C | Alta | Propuesta aplicada; sin aprobar |
 | 55 | Usage_Sacrificiel | A | A | A | A | Ninguna | Conservada |
 | 56 | v2_technics_white_resting_by_johnnyg0 | A | A | A | A | Ninguna | Conservada |
-| 57 | VGACHIP | C | C | A | A | Alta | Pendiente de identificar («BGHip»); propuesta anterior aplicada, sin aprobar |
+| 57 | VGACHIP | C | C | A | A | Alta | Identidad confirmada («BGHip»); candidata aplicada, aceptación pendiente |
 | 58 | Winamp3_Classified_v5.5 | A | A | A | A | Ninguna | Conservada |
 | 59 | Winamp5_Classified_v5.5 | A | A | A | A | Ninguna | Conservada |
 | 60 | Winamp98_plus_IE5 | A | A | A | A | Ninguna | Conservada |
@@ -538,7 +544,7 @@ Intervención: Ninguna; legibles y con estados distinguibles.
 Archivo `VGACHIP.wsz` · 17 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: ON y PRESETS invisibles; curva invisible; sin frecuencias.  
 Intervención: Placas, panel y frecuencias con franja continua.  
-Revisión de Isma (31 dic): **pendiente de identificar**. Ver el diagnóstico en la sección de la revisión; no se cambió.
+Revisión de Isma (31 dic): **corregir**; confirmó que «BGHip» es esta skin. Candidata aplicada, sin aprobar: pistas sin chips pintados, perilla contorneada y marca de 0 dB (`candidata_08_vgachip.jpg`).
 
 ### 58 · Winamp3_Classified_v5.5
 

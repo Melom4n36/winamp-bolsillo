@@ -68,8 +68,13 @@ class EqWindowView(context: Context) : View(context) {
 
     private fun drawSlider(eq: Skin.Src?, value: Float, x: Int, selected: Boolean) {
         val n = (value / 100f * 27).roundToInt().coerceIn(0, 27)
-        blit(eq, 13 + (n % 14) * 15, 164 + (n / 14) * 65, 14, 63, x, 38)
         val a = ayuda
+        if (a?.carrilLimpio == true) {
+            // Cuadro 27, filas 20..62: las únicas sin chip pintado. Se repiten para cubrir los 63 px.
+            blit(eq, 208, 249, 14, 20, x, 38)
+            blit(eq, 208, 249, 14, 43, x, 58)
+            ayudas.neutro(oc, k, a, x)
+        } else blit(eq, 13 + (n % 14) * 15, 164 + (n / 14) * 65, 14, 63, x, 38)
         if (a != null) {
             if (a.calma) ayudas.velo(oc, k, a, x)
             if (a.teclas) ayudas.atenuarTeclas(oc, k, x)
@@ -83,6 +88,7 @@ class EqWindowView(context: Context) : View(context) {
             if (a.aro) ayudas.aro(oc, k, a, x, thumbY, selected)
             if (a.teclas) ayudas.resaltar(oc, k, a, x, thumbY, selected)
             if (a.calma) ayudas.contornoPerilla(oc, k, x, thumbY, selected)
+            if (a.carrilLimpio) ayudas.contornoChip(oc, k, a, x, thumbY, selected)
         }
     }
 
