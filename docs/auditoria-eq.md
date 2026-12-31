@@ -5,6 +5,110 @@ La auditoría partió de `7d77cfd` (compilación 75, sonido aprobado por Isma).
 
 Inventario: **67 skins empaquetadas + el clásico base = 68 diseños**, contrastado con `app/src/main/assets`. Isma aprobó el aspecto visual de **los 68 diseños (68 de 68)**. **Nada de este trabajo visual se ha compilado ni probado en el POCO X7 Pro.**
 
+**Después de esa aprobación hay cambios nuevos sin aprobar** (EQ/PL en 7 skins y selector de presets). La aprobación de EQ/PL de intolerant3D quedó reabierta. Ver «Segunda ronda».
+
+## Segunda ronda: EQ, PL, PRESETS y selector (31 dic, pendiente de tu aprobación)
+
+La aprobación de 68 de 68 **no cubre nada de esta sección**. Isma reabrió `intolerant3D & loiden - remake` (EQ/PL) y pidió revisar los 68 diseños. Todo lo de aquí es lectura de código, render de escritorio o prueba JVM con sustitutos: **no se compiló Android ni se probó en el teléfono**.
+
+**Causa del defecto de Intolerant3D.** Su arte ya traía «EQ» y «PL»; una edición nuestra (`indicator_badges`, 30 skins) pintó encima fichas negras desplazadas. Se leía doble y pulsado se veía igual que normal. El aviso «conservar» del 31 dic no lo quitó porque las fichas están dentro de la imagen de la skin, no en las ayudas. Lo mismo vale para CarnivalNight y joc_nightfly: conservan nuestras fichas porque su arte no trae rótulo.
+
+**Resultado EQ/PL:** 7 corregidos como candidatos · 10 con defecto y alternativa sin aplicar · 51 correctos.
+
+**Resultado botón PRESETS:** 6 sin nada que lo identifique (alternativa sin aplicar) · 62 correctos.
+
+**Regla seguida.** Se aplicó lo que devuelve el arte propio de la skin o mueve una ficha nuestra, más el indicador de abierto donde no chocaba con una decisión previa. No se aplicó nada que cambie una propuesta aprobada ni que agregue ayudas a una skin de referencia o marcada «conservar».
+
+Láminas en `docs/auditoria-eq-presets/`: `candidatas_eq_pl.jpg` (aplicadas), `alternativas_eq_pl.jpg` (1 a 10) y `alternativas_presets.jpg` (A a F). En el código actual no hay ninguna alternativa. Las alternativas se generaron en una copia temporal; si apruebas alguna, se implementa y se vuelve a comprobar.
+
+**Zonas y estados** (código y `Toque.kt`, 72 comprobaciones): las celdas EQ/PL (219 y 242, y 58–70) caen dentro de sus zonas táctiles y PRESETS (217–261, 18–30) dentro de la suya. Los indicadores EQ/PL salen solo de `eqOn`/`plOn`, que cambian únicamente en `onEq()` y `togglePlaylist()`: no se encontró vía para que quede una marca tras cerrar. Entre antes y después solo cambian las imágenes de la principal de 7 skins, en la zona EQ/PL; las ventanas del ecualizador no cambian.
+
+### Selector de presets (común a las 68)
+
+| Aspecto | Antes | Ahora (candidato) | Cómo se comprobó |
+|---|---|---|---|
+| Forma | Menú emergente anclado a toda la ventana | Diálogo de una sola elección con «Cancelar» | Código |
+| Preset elegido | No se marcaba | Marcado; el título lo nombra | Lógica en `PresetActualTest` |
+| Ajuste manual | Indistinguible | «Ajuste manual», sin ninguno marcado | `PresetActualTest` |
+| Preamp movido / EQ apagado | No se decía | Se dice en el título | `PresetActualTest` |
+| Elegir | Aplica, enciende el EQ, guarda y avisa | Igual, y cierra | Código |
+| Cancelar, atrás o tocar fuera | No cambia nada | No cambia nada | Código |
+
+El preset marcado se deduce comparando las bandas con las de fábrica: si las mueves y vuelven exactamente al mismo valor, se marca de nuevo. No cambiaron curvas, nombres, datos ni procesamiento (`Equalizer.kt` intacto). El diálogo **no se ha dibujado ni compilado para Android**; su aspecto lo decide el tema del sistema.
+
+### Matriz de los 68 diseños
+
+| # | Skin | EQ/PL | Evidencia o defecto (render de la principal) | Botón PRESETS | Nota (render del EQ) | Selector |
+|---|---|---|---|---|---|---|
+| 00 | Clasico | Correcto | Texto y luz verde al abrir | Correcto |  | Común |
+| 01 | 24kwinamp | Correcto | Texto; perilla clara al abrir | Correcto |  | Común |
+| 02 | AMPBOY | **Defecto**, alternativa 6 | Cerrado y abierto son idénticos | Correcto | «PRESET» | Común |
+| 03 | AmpTech4 | Correcto | Letras ámbar al abrir | Correcto | Es la perilla «MEMORY», bajo «OPTIONAL PRESETS» | Común |
+| 04 | ascii | **Defecto**, alternativa 9 | EQ y PL son dos «#» iguales | Correcto | El arte dice «pre» | Común |
+| 05 | Bento_Classified | **Defecto**, alternativa 5 | Cerrado y abierto son idénticos | Correcto |  | Común |
+| 06 | Bionica_v2_classic_green | Correcto | Fichas nuestras sobre las dianas; cambian al abrir (el arte no trae rótulo) | **Defecto**, alternativa A | Sin nada que identifique el botón | Común |
+| 07 | Blue_Jeans_v13 | Correcto | Amarillo a blanco al abrir | Correcto | El arte dice «PRE» | Común |
+| 08 | calculator | **Defecto**, alternativa 7 | Cerrado y abierto son idénticos | Correcto |  | Común |
+| 09 | CarnivalNight | Correcto | Fichas nuestras (el arte no trae rótulo); cambian al abrir | Correcto | Contraste bajo sobre el dibujo | Común |
+| 10 | Cold-Pak | **Defecto**, alternativa 1 | Rótulo duplicado: el del arte y nuestra ficha | Correcto |  | Común |
+| 11 | Commander_Keen_4 | Correcto | Fichas nuestras; cambian al abrir | **Defecto**, alternativa B | Solo un dibujo de arma | Común |
+| 12 | Deus_Ex_Amp_by_AJ | Correcto | Letras blancas al abrir | Correcto |  | Común |
+| 13 | Doritos_NachoAmp | Correcto | Luz roja pequeña al abrir | Correcto | Cursiva tenue | Común |
+| 14 | elder_scrolls_iv___oblivion_amp_v2_by_shadesmaclean_dd1i9dv | Correcto | Fichas aprobadas | Correcto |  | Común |
+| 15 | expensivehifi11 | **Corregido** (candidata) | La ficha PL tapaba su luz; se desplaza a la izquierda | Correcto | Rótulo encima del botón | Común |
+| 16 | Fallout - Pip Boy 2000 1.2 | Correcto | Fichas nuestras sobre las figuras | Correcto |  | Común |
+| 17 | Fallout_Pip-Boy_3000_Amber_v4 | Correcto | Fichas aprobadas | Correcto |  | Común |
+| 18 | Fallout_Pip-Boy_3000_Green_v4 | Correcto | Fichas aprobadas | Correcto |  | Común |
+| 19 | Fruity_Loops_AMP | **Defecto**, alternativa 10 | «888» / «123 456»: no dicen cuál es EQ ni PL | **Defecto**, alternativa C | Perilla, luz y llave sin texto | Común |
+| 20 | Garfield | Correcto | Fichas nuestras; tapan los ojos del dibujo | Correcto |  | Común |
+| 21 | GILTamp_1a | Correcto | Fichas nuestras | Correcto |  | Común |
+| 22 | Hitman47 | Correcto | Texto; el cuadro se enciende | Correcto |  | Común |
+| 23 | hpcalc_hp49g | Correcto | Texto; aparece un cuadro al abrir | Correcto | Leyenda aprobada sobre ENTER | Común |
+| 24 | internet-archive-winamp-skin-by-luigihann | Correcto | Rótulos del arte y luces rojas | Correcto | Gris sobre gris | Común |
+| 25 | intolerant3D & loiden - remake | **Corregido** (candidata) | Rótulo doble y sin estado al pulsar; vuelven los botones originales. Apagado queda tenue | **Defecto**, alternativa D | Placa lisa | Común |
+| 26 | joc_nightfly | Correcto | Fichas nuestras (el arte no trae rótulo) | **Defecto**, alternativa E | Sin nada que identifique el botón | Común |
+| 27 | Kirby_Amp | Correcto | Fichas nuestras | Correcto | El arte dice «PRE» | Común |
+| 28 | Major_Tom_Remix | Correcto | Fichas nuestras (el rótulo original es ilegible) | Correcto | Rojo pequeño, tenue | Común |
+| 29 | Mario-Anniversary | Correcto | Fichas y bloques que cambian | Correcto |  | Común |
+| 30 | MarioAmp_DX | Correcto | Fichas nuestras; pisan parte de los «?» | Correcto |  | Común |
+| 31 | MetaCon_v1_2 | **Defecto**, alternativa 4 | La ficha PL tapa su luz verde | Correcto |  | Común |
+| 32 | Microchip_2 | Correcto | Fichas aprobadas | Correcto |  | Común |
+| 33 | MountainDew | Correcto | Fichas nuestras (el arte no trae rótulo) | Correcto | El arte dice «PROFILE» | Común |
+| 34 | music-forever | Correcto | Fichas; el original no marcaba abierto | Correcto |  | Común |
+| 35 | musicmatch | Correcto | Subrayado aprobado | Correcto |  | Común |
+| 36 | Necromech | Correcto | Fichas nuestras | Correcto |  | Común |
+| 37 | NeoN_Orange_v1 | **Corregido** (candidata) | Cerrado y abierto eran idénticos; abierto usa el rombo relleno de la skin | Correcto |  | Común |
+| 38 | netscape_winamp | Correcto | Letras rojas al abrir | Correcto |  | Común |
+| 39 | New_Idea_3_-_Alien_Metalloid_ | Correcto | Fichas aprobadas | Correcto |  | Común |
+| 40 | ORTV_Green_Amp | Correcto | Texto; abierto se atenúa | Correcto |  | Común |
+| 41 | OS8_AMP_-_Aquamarine | Correcto | Texto y luz verde | Correcto |  | Común |
+| 42 | Playstation-Amp | **Defecto**, alternativa 2 | Restos de letras detrás de nuestras fichas | Correcto |  | Común |
+| 43 | Purple_Glow | Correcto | Rótulos del arte; la barra se aclara | Correcto | Al pulsar, el texto del arte desaparece | Común |
+| 44 | Radar_Amp | Correcto | Texto; cambia al abrir | Correcto |  | Común |
+| 45 | SFCommandSkin | **Corregido** (candidata) | Rótulo duplicado; vuelven los botones originales y línea ámbar al abrir | Correcto | Pulsado azul muy oscuro | Común |
+| 46 | snes_sim_city_by_hankola | **Defecto**, alternativa 8 | Cerrado y abierto son idénticos | **Defecto**, alternativa F | Icono de carretera | Común |
+| 47 | Sony CDX-MP3 | **Corregido** (candidata) | Al pulsar, nuestras celdas salían deformadas; vuelve el sprite original | Correcto | Gris apagado en reposo | Común |
+| 48 | SoundLair_v1_21 | Correcto | Fichas aprobadas | Correcto |  | Común |
+| 49 | STARTREK | Correcto | Fondo rojo al abrir | Correcto |  | Común |
+| 50 | super_mario_bros_3 | Correcto | Fichas nuestras | Correcto |  | Común |
+| 51 | Super_Mario_Land | Correcto | Fichas; aparecen hojas al abrir | Correcto |  | Común |
+| 52 | Super_Mario_Land_First_GB_Model | Correcto | Fichas; aparecen hojas al abrir | Correcto |  | Común |
+| 53 | tricorder | Correcto | Texto; abierto muestra iconos de gráfica y lista | Correcto | El arte dice «MENU» | Común |
+| 54 | Unreal_Skin_Of_The_Same_Game | **Defecto**, alternativa 3 | «EQ]» deformado en reposo y al pulsar | Correcto |  | Común |
+| 55 | Usage_Sacrificiel | **Corregido** (candidata) | Abierto, nuestra ficha pisaba «EQU»/«LIST» | Correcto | El arte dice «PRES.» | Común |
+| 56 | v2_technics_white_resting_by_johnnyg0 | **Corregido** (candidata) | La ficha EQ dejaba trazos; vuelve el EQ del arte (queda girado y pequeño) | Correcto |  | Común |
+| 57 | VGACHIP | Correcto | Fichas nuestras | Correcto |  | Común |
+| 58 | Winamp3_Classified_v5.5 | Correcto | Texto y luz verde | Correcto |  | Común |
+| 59 | Winamp5_Classified_v5.5 | Correcto | Letras azules al abrir | Correcto |  | Común |
+| 60 | Winamp98_plus_IE5 | Correcto | Casillas marcadas | Correcto |  | Común |
+| 61 | Winamp_XP_Lookalike | Correcto | Borde naranja al abrir | Correcto |  | Común |
+| 62 | Windows_XP | Correcto | Subrayado aprobado | Correcto |  | Común |
+| 63 | wskin01 | Correcto | Fichas nuestras; junto a PL hay un trazo blanco del arte | Correcto |  | Común |
+| 64 | XBOX2 | Correcto | Fichas nuestras; PL cubre una perilla dibujada | Correcto | «PRESET» muy tenue | Común |
+| 65 | XBOX_MasterAmp | Correcto | Texto del arte, muy junto («EQPL») | Correcto |  | Común |
+| 66 | Yunaofffx | Correcto | Fichas aprobadas | Correcto | El arte dice «PR» | Común |
+| 67 | Zelda_Amp_3 | Correcto | Fichas aprobadas | Correcto |  | Común |
+
 ## Estado de aprobación visual (31 dic 2026)
 
 Sustituye cualquier estado o clasificación anterior donde haya conflicto. La aprobación es del **aspecto mostrado en reconstrucciones de escritorio**: no significa que la app se haya compilado ni probado en el POCO X7 Pro.
