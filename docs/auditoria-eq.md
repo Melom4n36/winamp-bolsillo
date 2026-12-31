@@ -5,7 +5,7 @@ La auditoría partió de `7d77cfd` (compilación 75, sonido aprobado por Isma).
 
 Inventario: **67 skins empaquetadas + el clásico base = 68 diseños**, contrastado con `app/src/main/assets`. Isma aprobó el aspecto visual de **los 68 diseños (68 de 68)**. **Nada de este trabajo visual se ha compilado ni probado en el POCO X7 Pro.**
 
-**Después de esa aprobación hay cambios nuevos sin aprobar** (EQ/PL en 7 skins y selector de presets). La aprobación de EQ/PL de intolerant3D quedó reabierta. Ver «Segunda ronda».
+**Después de esa aprobación hay cambios nuevos sin aprobar** (EQ/PL en 16 skins, PRESETS en 6 y selector de presets). La aprobación de EQ/PL de intolerant3D quedó reabierta. Ver «Segunda ronda».
 
 ## Segunda ronda: EQ, PL, PRESETS y selector (31 dic, pendiente de tu aprobación)
 
@@ -13,15 +13,31 @@ La aprobación de 68 de 68 **no cubre nada de esta sección**. Isma reabrió `in
 
 **Causa del defecto de Intolerant3D.** Su arte ya traía «EQ» y «PL»; una edición nuestra (`indicator_badges`, 30 skins) pintó encima fichas negras desplazadas. Se leía doble y pulsado se veía igual que normal. El aviso «conservar» del 31 dic no lo quitó porque las fichas están dentro de la imagen de la skin, no en las ayudas. Lo mismo vale para CarnivalNight y joc_nightfly: conservan nuestras fichas porque su arte no trae rótulo.
 
-**Resultado EQ/PL:** 7 corregidos como candidatos · 10 con defecto y alternativa sin aplicar · 51 correctos.
+**Resultado EQ/PL (vigente):** 16 candidatas · 1 defecto sin aplicar (snes_sim_city) · 51 correctos.
 
-**Resultado botón PRESETS:** 6 sin nada que lo identifique (alternativa sin aplicar) · 62 correctos.
+**Resultado botón PRESETS (vigente):** 6 candidatas · 62 correctos.
 
-**Regla seguida.** Se aplicó lo que devuelve el arte propio de la skin o mueve una ficha nuestra, más el indicador de abierto donde no chocaba con una decisión previa. No se aplicó nada que cambie una propuesta aprobada ni que agregue ayudas a una skin de referencia o marcada «conservar».
+**Primera pasada (`e70d828`).** Se aplicó solo lo que devolvía el arte propio de la skin o movía una ficha nuestra (7 skins), más el indicador de abierto donde no chocaba con una decisión previa. Lo que cambiaba una propuesta aprobada o una skin de referencia o «conservar» quedó como alternativa sin aplicar: 10 de EQ/PL y 6 de PRESETS.
 
-Láminas en `docs/auditoria-eq-presets/`: `candidatas_eq_pl.jpg` (aplicadas), `alternativas_eq_pl.jpg` (1 a 10) y `alternativas_presets.jpg` (A a F). En el código actual no hay ninguna alternativa. Las alternativas se generaron en una copia temporal; si apruebas alguna, se implementa y se vuelve a comprobar.
+**Decisiones de revisión (31 dic), aplicadas como candidatas.** Ninguna está aprobada visualmente.
 
-**Zonas y estados** (código y `Toque.kt`, 72 comprobaciones): las celdas EQ/PL (219 y 242, y 58–70) caen dentro de sus zonas táctiles y PRESETS (217–261, 18–30) dentro de la suya. Los indicadores EQ/PL salen solo de `eqOn`/`plOn`, que cambian únicamente en `onEq()` y `togglePlaylist()`: no se encontró vía para que quede una marca tras cerrar. Entre antes y después solo cambian las imágenes de la principal de 7 skins, en la zona EQ/PL; las ventanas del ecualizador no cambian.
+| Decisión | Skins | Cambio |
+|---|---|---|
+| Alternativas 1–5 | Cold-Pak, Playstation-Amp, Unreal, MetaCon, Bento_Classified | Celdas de SHUFREP (`tools/skins/eqpl.py`); Cold-Pak añade línea de abierto |
+| Alternativas 6, 7, 9, 10 | AMPBOY, calculator, ascii, Fruity_Loops_AMP | Ayuda dibujada encima; el `.wsz` no cambia |
+| Alternativa 8 **no aplicada** | snes_sim_city_by_hankola | Isma pidió conservarla: abierto y cerrado siguen idénticos |
+| PRESETS A, C–F | Bionica, Fruity_Loops_AMP, intolerant3D, joc_nightfly, snes_sim_city | Rótulo debajo del dibujo |
+| PRESETS B ajustada | Commander_Keen_4 | Al pulsar, texto y borde amarillos sobre el azul (antes, azul sobre azul) |
+| intolerant3D EQ/PL | intolerant3D | Arte original más una línea: ámbar = abierto, clara y ancha = pulsado; sin fichas |
+| Se conservan | SFCommandSkin, Usage, Sony, v2_technics, expensivehifi11, NeoN | Sin cambios respecto de `e70d828`. La de expensivehifi11 es candidata nueva aunque la skin estuviera aprobada sin cambios |
+
+PRESETS F toca snes_sim_city, la misma skin que se conserva frente a la alternativa 8: se aplicó porque la revisión lo pide expresamente y se puede retirar sola. C, D, E y la alternativa 10 también tocan skins antes marcadas «conservar», solo en lo indicado. CarnivalNight no cambia.
+
+**Para mirar al aprobar.** Cold-Pak: el «EQ PL» del arte queda tenue sobre el hielo. intolerant3D: cerrado sigue tenue. Unreal: al pulsar, la «Q» sale recortada; así viene en el sprite original. ascii y Fruity_Loops_AMP: asoma parte del dibujo sobre los rótulos.
+
+Láminas vigentes (aprobado y candidata lado a lado) en `docs/auditoria-eq-presets/`: `candidatas_eq_pl.jpg` (16), `intolerant3d_estados.jpg` y `candidatas_presets.jpg` (6). `alternativas_eq_pl.jpg` y `alternativas_presets.jpg` quedan como registro de lo que se revisó, incluida la 8. La copia temporal con que se hicieron perdió el ajuste de SHUF/REP en Cold-Pak y snes_sim_city, fuera del recorte; el código real no lo pierde.
+
+**Zonas y estados** (código y `Toque.kt`, 72 comprobaciones): las celdas EQ/PL (219 y 242, y 58–70) caen dentro de sus zonas táctiles y PRESETS (217–261, 18–30) dentro de la suya. Los indicadores EQ/PL salen solo de `eqOn`/`plOn`, que cambian únicamente en `onEq()` y `togglePlaylist()`: no se encontró vía para que quede una marca tras cerrar. Respecto de `55a478f` cambian solo: la zona EQ/PL de la principal de Cold-Pak, Playstation-Amp, Unreal, MetaCon, Bento, AMPBOY, calculator, ascii, Fruity_Loops e intolerant3D, y la zona PRESETS de la ventana EQ de las 6.
 
 ### Selector de presets (común a las 68)
 
@@ -42,16 +58,16 @@ El preset marcado se deduce comparando las bandas con las de fábrica: si las mu
 |---|---|---|---|---|---|---|
 | 00 | Clasico | Correcto | Texto y luz verde al abrir | Correcto |  | Común |
 | 01 | 24kwinamp | Correcto | Texto; perilla clara al abrir | Correcto |  | Común |
-| 02 | AMPBOY | **Defecto**, alternativa 6 | Cerrado y abierto son idénticos | Correcto | «PRESET» | Común |
+| 02 | AMPBOY | **Corregido** (candidata, alt. 6) | Línea al abrir | Correcto | «PRESET» | Común |
 | 03 | AmpTech4 | Correcto | Letras ámbar al abrir | Correcto | Es la perilla «MEMORY», bajo «OPTIONAL PRESETS» | Común |
-| 04 | ascii | **Defecto**, alternativa 9 | EQ y PL son dos «#» iguales | Correcto | El arte dice «pre» | Común |
-| 05 | Bento_Classified | **Defecto**, alternativa 5 | Cerrado y abierto son idénticos | Correcto |  | Común |
-| 06 | Bionica_v2_classic_green | Correcto | Fichas nuestras sobre las dianas; cambian al abrir (el arte no trae rótulo) | **Defecto**, alternativa A | Sin nada que identifique el botón | Común |
+| 04 | ascii | **Corregido** (candidata, alt. 9) | Rótulos EQ y PL sobre los «#» | Correcto | El arte dice «pre» | Común |
+| 05 | Bento_Classified | **Corregido** (candidata, alt. 5) | El abierto usa el dibujo pulsado de la skin | Correcto |  | Común |
+| 06 | Bionica_v2_classic_green | Correcto | Fichas nuestras sobre las dianas; cambian al abrir (el arte no trae rótulo) | **Corregido** (candidata, A) | Rótulo PRESETS | Común |
 | 07 | Blue_Jeans_v13 | Correcto | Amarillo a blanco al abrir | Correcto | El arte dice «PRE» | Común |
-| 08 | calculator | **Defecto**, alternativa 7 | Cerrado y abierto son idénticos | Correcto |  | Común |
+| 08 | calculator | **Corregido** (candidata, alt. 7) | Línea al abrir | Correcto |  | Común |
 | 09 | CarnivalNight | Correcto | Fichas nuestras (el arte no trae rótulo); cambian al abrir | Correcto | Contraste bajo sobre el dibujo | Común |
-| 10 | Cold-Pak | **Defecto**, alternativa 1 | Rótulo duplicado: el del arte y nuestra ficha | Correcto |  | Común |
-| 11 | Commander_Keen_4 | Correcto | Fichas nuestras; cambian al abrir | **Defecto**, alternativa B | Solo un dibujo de arma | Común |
+| 10 | Cold-Pak | **Corregido** (candidata, alt. 1) | Solo el rótulo del arte y línea de abierto | Correcto |  | Común |
+| 11 | Commander_Keen_4 | Correcto | Fichas nuestras; cambian al abrir | **Corregido** (candidata, B) | Rótulo PRESETS, legible al pulsar | Común |
 | 12 | Deus_Ex_Amp_by_AJ | Correcto | Letras blancas al abrir | Correcto |  | Común |
 | 13 | Doritos_NachoAmp | Correcto | Luz roja pequeña al abrir | Correcto | Cursiva tenue | Común |
 | 14 | elder_scrolls_iv___oblivion_amp_v2_by_shadesmaclean_dd1i9dv | Correcto | Fichas aprobadas | Correcto |  | Común |
@@ -59,19 +75,19 @@ El preset marcado se deduce comparando las bandas con las de fábrica: si las mu
 | 16 | Fallout - Pip Boy 2000 1.2 | Correcto | Fichas nuestras sobre las figuras | Correcto |  | Común |
 | 17 | Fallout_Pip-Boy_3000_Amber_v4 | Correcto | Fichas aprobadas | Correcto |  | Común |
 | 18 | Fallout_Pip-Boy_3000_Green_v4 | Correcto | Fichas aprobadas | Correcto |  | Común |
-| 19 | Fruity_Loops_AMP | **Defecto**, alternativa 10 | «888» / «123 456»: no dicen cuál es EQ ni PL | **Defecto**, alternativa C | Perilla, luz y llave sin texto | Común |
+| 19 | Fruity_Loops_AMP | **Corregido** (candidata, alt. 10) | Rótulos EQ y PL sobre los números | **Corregido** (candidata, C) | Rótulo PRESETS | Común |
 | 20 | Garfield | Correcto | Fichas nuestras; tapan los ojos del dibujo | Correcto |  | Común |
 | 21 | GILTamp_1a | Correcto | Fichas nuestras | Correcto |  | Común |
 | 22 | Hitman47 | Correcto | Texto; el cuadro se enciende | Correcto |  | Común |
 | 23 | hpcalc_hp49g | Correcto | Texto; aparece un cuadro al abrir | Correcto | Leyenda aprobada sobre ENTER | Común |
 | 24 | internet-archive-winamp-skin-by-luigihann | Correcto | Rótulos del arte y luces rojas | Correcto | Gris sobre gris | Común |
-| 25 | intolerant3D & loiden - remake | **Corregido** (candidata) | Rótulo doble y sin estado al pulsar; vuelven los botones originales. Apagado queda tenue | **Defecto**, alternativa D | Placa lisa | Común |
-| 26 | joc_nightfly | Correcto | Fichas nuestras (el arte no trae rótulo) | **Defecto**, alternativa E | Sin nada que identifique el botón | Común |
+| 25 | intolerant3D & loiden - remake | **Corregido** (candidata) | Arte original sin rótulo doble; línea ámbar al abrir y clara al pulsar. Cerrado queda tenue | **Corregido** (candidata, D) | Rótulo PRESETS | Común |
+| 26 | joc_nightfly | Correcto | Fichas nuestras (el arte no trae rótulo) | **Corregido** (candidata, E) | Rótulo PRESETS | Común |
 | 27 | Kirby_Amp | Correcto | Fichas nuestras | Correcto | El arte dice «PRE» | Común |
 | 28 | Major_Tom_Remix | Correcto | Fichas nuestras (el rótulo original es ilegible) | Correcto | Rojo pequeño, tenue | Común |
 | 29 | Mario-Anniversary | Correcto | Fichas y bloques que cambian | Correcto |  | Común |
 | 30 | MarioAmp_DX | Correcto | Fichas nuestras; pisan parte de los «?» | Correcto |  | Común |
-| 31 | MetaCon_v1_2 | **Defecto**, alternativa 4 | La ficha PL tapa su luz verde | Correcto |  | Común |
+| 31 | MetaCon_v1_2 | **Corregido** (candidata, alt. 4) | La ficha PL se desplaza y deja ver su luz | Correcto |  | Común |
 | 32 | Microchip_2 | Correcto | Fichas aprobadas | Correcto |  | Común |
 | 33 | MountainDew | Correcto | Fichas nuestras (el arte no trae rótulo) | Correcto | El arte dice «PROFILE» | Común |
 | 34 | music-forever | Correcto | Fichas; el original no marcaba abierto | Correcto |  | Común |
@@ -82,11 +98,11 @@ El preset marcado se deduce comparando las bandas con las de fábrica: si las mu
 | 39 | New_Idea_3_-_Alien_Metalloid_ | Correcto | Fichas aprobadas | Correcto |  | Común |
 | 40 | ORTV_Green_Amp | Correcto | Texto; abierto se atenúa | Correcto |  | Común |
 | 41 | OS8_AMP_-_Aquamarine | Correcto | Texto y luz verde | Correcto |  | Común |
-| 42 | Playstation-Amp | **Defecto**, alternativa 2 | Restos de letras detrás de nuestras fichas | Correcto |  | Común |
+| 42 | Playstation-Amp | **Corregido** (candidata, alt. 2) | Vuelve el EQ/PL original | Correcto |  | Común |
 | 43 | Purple_Glow | Correcto | Rótulos del arte; la barra se aclara | Correcto | Al pulsar, el texto del arte desaparece | Común |
 | 44 | Radar_Amp | Correcto | Texto; cambia al abrir | Correcto |  | Común |
 | 45 | SFCommandSkin | **Corregido** (candidata) | Rótulo duplicado; vuelven los botones originales y línea ámbar al abrir | Correcto | Pulsado azul muy oscuro | Común |
-| 46 | snes_sim_city_by_hankola | **Defecto**, alternativa 8 | Cerrado y abierto son idénticos | **Defecto**, alternativa F | Icono de carretera | Común |
+| 46 | snes_sim_city_by_hankola | **Defecto** sin aplicar (alt. 8) | Cerrado y abierto son idénticos; Isma pidió conservar la skin | **Corregido** (candidata, F) | Rótulo PRESETS | Común |
 | 47 | Sony CDX-MP3 | **Corregido** (candidata) | Al pulsar, nuestras celdas salían deformadas; vuelve el sprite original | Correcto | Gris apagado en reposo | Común |
 | 48 | SoundLair_v1_21 | Correcto | Fichas aprobadas | Correcto |  | Común |
 | 49 | STARTREK | Correcto | Fondo rojo al abrir | Correcto |  | Común |
@@ -94,7 +110,7 @@ El preset marcado se deduce comparando las bandas con las de fábrica: si las mu
 | 51 | Super_Mario_Land | Correcto | Fichas; aparecen hojas al abrir | Correcto |  | Común |
 | 52 | Super_Mario_Land_First_GB_Model | Correcto | Fichas; aparecen hojas al abrir | Correcto |  | Común |
 | 53 | tricorder | Correcto | Texto; abierto muestra iconos de gráfica y lista | Correcto | El arte dice «MENU» | Común |
-| 54 | Unreal_Skin_Of_The_Same_Game | **Defecto**, alternativa 3 | «EQ]» deformado en reposo y al pulsar | Correcto |  | Común |
+| 54 | Unreal_Skin_Of_The_Same_Game | **Corregido** (candidata, alt. 3) | Vuelve el EQ original apagado | Correcto |  | Común |
 | 55 | Usage_Sacrificiel | **Corregido** (candidata) | Abierto, nuestra ficha pisaba «EQU»/«LIST» | Correcto | El arte dice «PRES.» | Común |
 | 56 | v2_technics_white_resting_by_johnnyg0 | **Corregido** (candidata) | La ficha EQ dejaba trazos; vuelve el EQ del arte (queda girado y pequeño) | Correcto |  | Común |
 | 57 | VGACHIP | Correcto | Fichas nuestras | Correcto |  | Común |
