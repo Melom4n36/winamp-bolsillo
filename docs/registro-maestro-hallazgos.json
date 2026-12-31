@@ -397,7 +397,7 @@
   "gpt": [
    "GPT-34"
   ],
-  "estado_rama": "Sin cambios."
+  "estado_rama": "Parcial: EQ, PL, ON, PRESETS y cerrar como acciones de accesibilidad; faltan deslizadores y transporte. Sin probar con TalkBack."
  },
  {
   "id": "UI-03",
