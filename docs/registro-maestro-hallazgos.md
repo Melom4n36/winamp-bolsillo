@@ -294,3 +294,12 @@ Evidencia: 11 pruebas de `EqProcessor` con sustitutos (fuera de Gradle); 464 JVM
 **Decisiones de revisión sobre la segunda ronda (31 dic 2026).** Aplicadas como **candidatas pendientes de aprobación de Isma**; la aprobación 68/68 no las cubre. EQ/PL: alternativas 1–7, 9 y 10, y línea ámbar de estado en intolerant3D; con las 6 anteriores que se conservan son 16. PRESETS: A–F, con B reforzada al pulsar. **No aplicada:** alternativa 8 (snes_sim_city), que Isma pidió conservar; PRESETS F sí toca esa skin, por indicación de la revisión. El selector de presets sigue como candidato sin render ni prueba en Android. Detalle en `docs/auditoria-eq.md`; láminas en `docs/auditoria-eq-presets/`.
 
 **Aprobación visual de la segunda ronda (31 dic 2026).** Isma aprobó las 16 candidatas EQ/PL y las 6 PRESETS, con intolerant3D y Commander Keen. Código visual vigente `883afa0`; sustituye el «pendiente de aprobación» de los dos párrafos anteriores. SNES SimCity: alternativa 8 **no aplicada** (abierto y cerrado siguen idénticos) y PRESETS F **sí aplicada**. **Pendiente:** selector común de presets (visual y funcional en Android), compilación y prueba en el POCO. Solo documentos.
+
+## 7. Seguimiento experimental · datos para reconocer canciones · 31 dic 2026
+
+No reclasifica los 71 hallazgos; amplía el estado de AUD-03. Código en `471b5be` sobre `84255b5`. Detalle en `docs/informe-reconocimiento-canciones.md`.
+
+- **Implementado:** playlists y cola conservan nombre, tamaño, duración, título, artista y la huella que ya existiera; lo guardado no se reemplaza ni se vacía; las listas antiguas se completan en segundo plano, con cancelación y reintento. Sin huellas nuevas al añadir, sin sustituciones automáticas, sin cambios en audio, skins, presets ni `PlaybackService`.
+- **Corregido de paso:** el respaldo pisaba datos guardados con los del archivo actual; confirmar una candidata perdía la huella anterior; «Guardar cola como lista» no atrapaba errores.
+- **Verificado:** 508 pruebas JVM (19 nuevas) y 9 de cableado, con sustitutos; tipos contra `android.jar` con sustitutos para AndroidX.
+- **No verificado:** compilación Android, lint, Gradle y teléfono. La fluidez con 500 canciones en el dispositivo no está medida.
