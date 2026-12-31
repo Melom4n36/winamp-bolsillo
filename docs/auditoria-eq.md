@@ -1,6 +1,7 @@
 # Auditoría visual de ecualizadores y botones EQ/PL
 
-**Rama:** `experimental/barras-exp63` · **Partida:** `7d77cfd` (compilación 75, sonido aprobado por Isma) · estados de aprobación sobre `a832b29` · 31 dic 2026
+**Rama:** `experimental/barras-exp63` · **Código visual base:** `cb08af4` · **Estado documental vigente:** 68 de 68 diseños con aprobación visual (registrado en `15e28f7`, 31 dic 2026).  
+La auditoría partió de `7d77cfd` (compilación 75, sonido aprobado por Isma).
 
 Inventario: **67 skins empaquetadas + el clásico base = 68 diseños**, contrastado con `app/src/main/assets`. Isma aprobó el aspecto visual de **los 68 diseños (68 de 68)**. **Nada de este trabajo visual se ha compilado ni probado en el POCO X7 Pro.**
 
@@ -15,6 +16,17 @@ Isma confirmó el 31 dic: «TODO, TODO APRUÉBALO». Esta decisión sustituye el
 | Aprobadas sin cambios | 39 |
 | Propuestas aprobadas | 29 |
 | **Total aprobado** | **68 de 68** (67 empaquetadas + clásico base) |
+
+### Historial de estados (sustituido)
+
+Solo la última fila está vigente; las anteriores se conservan como registro.
+
+| Commit | Lo que registraba entonces | Vigencia |
+|---|---|---|
+| `68653de`, `e7c5842` | Candidatas sin aprobar; VGACHIP sin aplicar | Sustituido |
+| `cb08af4` | VGACHIP aplicado, aspecto pendiente. **Es el código visual base** | Estado sustituido; código vigente |
+| `a832b29` | 60 de 68 aprobados y 8 candidatas pendientes | Sustituido |
+| `15e28f7` | 68 de 68 aprobados | **Vigente** |
 
 ### 1. Aprobadas sin cambios (39)
 
@@ -192,6 +204,8 @@ Se ofrecería una vez, con «Omitir», y quedaría en Ayuda para repetirlo. No r
 6. **Skin:** «Toca el título para cambiar de skin.»
 
 ## Fichas individuales
+
+Las líneas «Revisión de Isma» describen pasos anteriores (historial). El estado vigente de cada diseño es su línea «Aprobación visual».
 
 ### 00 · Clasico
 
