@@ -39,10 +39,13 @@ class EqWindowView(context: Context) : View(context) {
         oc = Canvas(off)
     }
     private val line = Paint()
+    private val ayudas = DibujoAyudas()
+    private var ayuda: AyudaControles.Ayuda? = null
     private val src = Rect()
     private val dst = Rect()
     private val full = Rect()
     private var pressed: String? = null
+    private var fuera = false // el dedo salió del botón: se ve sin pulsar y al soltar no actúa
     private var dragBand = -2 // -1 = preamp, 0..9 = bandas
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -64,32 +67,49 @@ class EqWindowView(context: Context) : View(context) {
     private fun drawSlider(eq: Skin.Src?, value: Float, x: Int, selected: Boolean) {
         val n = (value / 100f * 27).roundToInt().coerceIn(0, 27)
         blit(eq, 13 + (n % 14) * 15, 164 + (n / 14) * 65, 14, 63, x, 38)
+        val a = ayuda
+        if (a?.guias == true) ayudas.guia(oc, k, a, x)
         val thumbY = 38 + ((1f - value / 100f) * (62 - 11)).roundToInt()
         blit(eq, 0, if (selected) 176 else 164, 11, 11, x + 1, thumbY)
+        if (a?.marcas == true) ayudas.marca(oc, k, a, x, thumbY, selected)
     }
 
     override fun onDraw(canvas: Canvas) {
         val s = skin ?: return
         ensureCanvas(s.eqScale)
+        val visto = if (fuera) null else pressed
         val eq = s.src("eqmain.bmp", k)
+        val a = s.ayuda
+        ayuda = a
         blit(eq, 0, 0, W, H, 0, 0)
         blit(eq, 0, 134, 275, 14, 0, 0)
         // ON
         val on = EqSettings.enabled
-        val onX = if (on) (if (pressed == "on") 187 else 69) else (if (pressed == "on") 128 else 10)
+        val onX = if (on) (if (visto == "on") 187 else 69) else (if (visto == "on") 128 else 10)
         blit(eq, onX, 119, 26, 12, 14, 18)
         // AUTO (sin función en el celular, se dibuja apagado)
         blit(eq, 36, 119, 32, 12, 40, 18)
         // PRESETS
-        blit(eq, 224, if (pressed == "presets") 176 else 164, 44, 12, 217, 18)
+        blit(eq, 224, if (visto == "presets") 176 else 164, 44, 12, 217, 18)
         // Gráfica
         blit(eq, 0, 294, 113, 19, 86, 17)
         val preY = 17 + ((1f - dbToValue(EqSettings.preampDb) / 100f) * 18).roundToInt()
-        blit(eq, 0, 314, 113, 1, 86, preY)
+        if (a?.grafica == true) {
+            ayudas.panelGrafica(oc, k, a)
+            line.color = 0xFFC4C4C4.toInt()
+            oc.drawRect((86 * k).toFloat(), ((preY + 0.25f) * k), (199 * k).toFloat(), ((preY + 0.75f) * k), line)
+        } else {
+            blit(eq, 0, 314, 113, 1, 86, preY)
+        }
         drawCurve(eq)
         // Preamp y bandas
         drawSlider(eq, dbToValue(EqSettings.preampDb), 21, dragBand == -1)
         for (i in 0 until 10) drawSlider(eq, dbToValue(EqSettings.gainsDb[i]), 78 + i * 18, dragBand == i)
+        if (a != null) {
+            if (a.bandas) ayudas.bandas(oc, k, a)
+            ayudas.botonOn(oc, k, a, on, visto == "on")
+            ayudas.botonPresets(oc, k, a, visto == "presets")
+        }
 
         full.set(0, 0, width, height)
         canvas.drawBitmap(off, null, full, if (k > 1) smooth else pixel)
@@ -98,6 +118,8 @@ class EqWindowView(context: Context) : View(context) {
     private fun drawCurve(eq: Skin.Src?) {
         val colors = IntArray(19)
         for (y in 0 until 19) {
+            val propio = ayuda?.takeIf { it.grafica }
+            if (propio != null) { colors[y] = propio.acento; continue }
             val f = eq?.f ?: 1
             colors[y] = if (eq != null && 115 * f < eq.bmp.width && (294 + y) * f < eq.bmp.height)
                 eq.bmp.getPixel(115 * f + f / 2, (294 + y) * f + f / 2) else 0xFF00FF00.toInt()
@@ -142,23 +164,23 @@ class EqWindowView(context: Context) : View(context) {
         val sy = e.y * H / height
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                dragBand = sliderAt(sx, sy)
-                pressed = when {
-                    dragBand > -2 -> null
-                    sx in 14f..40f && sy in 15f..33f -> "on"
-                    sx in 217f..261f && sy in 15f..33f -> "presets"
-                    sx in 250f..275f && sy < 14f -> "close"
-                    else -> null
-                }
+                pressed = ZonasTactiles.botonEq(sx, sy)
+                dragBand = if (pressed != null) -2 else sliderAt(sx, sy)
+                fuera = false
                 if (dragBand > -2) {
                     parent?.requestDisallowInterceptTouchEvent(true)
                     setFromY(dragBand, sy)
                 }
                 invalidate()
             }
-            MotionEvent.ACTION_MOVE -> if (dragBand > -2) { setFromY(dragBand, sy); invalidate() }
+            MotionEvent.ACTION_MOVE -> if (dragBand > -2) {
+                setFromY(dragBand, sy); invalidate()
+            } else if (pressed != null) {
+                val salio = ZonasTactiles.botonEq(sx, sy) != pressed
+                if (salio != fuera) { fuera = salio; invalidate() }
+            }
             MotionEvent.ACTION_UP -> {
-                when (pressed) {
+                when (pressed.takeIf { it == ZonasTactiles.botonEq(sx, sy) }) {
                     "on" -> { EqSettings.enabled = !EqSettings.enabled; EqSettings.changed(); listener?.onEqChanged() }
                     "presets" -> listener?.onPresets(this)
                     "close" -> listener?.onClose()

@@ -85,6 +85,7 @@ class MainWindowView(context: Context) : View(context) {
     /** Redibujo ligero desde el reloj de la pantalla: solo lo que se mueve (si nada más cambió). */
     fun tick() { isRedrawTick = true; invalidate(); isRedrawTick = false }
     private val barPaint = Paint()
+    private val ayudas = DibujoAyudas()
     /** Un solo redibujado pendiente a la vez (antes se acumulaban cadenas y el gasto crecía con el tiempo). */
     // El redibujo periódico no fuerza el repintado completo; cualquier otro invalidate() sí.
     private val redraw = Runnable { isRedrawTick = true; invalidate(); isRedrawTick = false }
@@ -413,6 +414,7 @@ class MainWindowView(context: Context) : View(context) {
         blit(sr, 28, (if (shuffle) 30 else 0) + (if (pressed == "shuffle") 15 else 0), 47, 15, 164, 89)
         blit(sr, 0, (if (repeat) 30 else 0) + (if (pressed == "repeat") 15 else 0), 28, 15, 210, 89)
         drawAjusteControles(s)
+        s.ayuda?.let { ayudas.principal(oc, k, it, eqOn, plOn, pressed) }
     }
 
     /** Recupera las etiquetas del fondo propio y conserva las zonas táctiles originales. */
@@ -607,6 +609,8 @@ class MainWindowView(context: Context) : View(context) {
         const val W = 275
         const val H = 116
 
+        private fun ZonasTactiles.Zona.aArreglo() = intArrayOf(x, y, ancho, alto)
+
         private data class Btn(val id: String, val sx: Int, val w: Int, val dx: Int)
         private val BUTTONS = listOf(
             Btn("prev", 0, 23, 16), Btn("play", 23, 23, 39), Btn("pause", 46, 23, 62),
@@ -621,7 +625,7 @@ class MainWindowView(context: Context) : View(context) {
             "next" to intArrayOf(108, 84, 22, 26), "eject" to intArrayOf(136, 84, 22, 26),
             "shuffle" to intArrayOf(164, 84, 46, 26), "repeat" to intArrayOf(210, 84, 28, 26),
             "pos" to intArrayOf(10, 68, 260, 16),
-            "volume" to intArrayOf(104, 54, 72, 16), "balance" to intArrayOf(176, 54, 42, 16), "eq" to intArrayOf(219, 54, 23, 16), "pl" to intArrayOf(242, 54, 23, 16),
+            "volume" to intArrayOf(104, 54, 72, 16), "balance" to intArrayOf(176, 54, 42, 16), "eq" to ZonasTactiles.EQ.aArreglo(), "pl" to ZonasTactiles.PL.aArreglo(),
             "time" to intArrayOf(36, 22, 70, 20), "title" to intArrayOf(108, 20, 160, 16),
             "titlebar" to intArrayOf(0, 0, 275, 16),
         )

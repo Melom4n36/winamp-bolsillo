@@ -39,6 +39,9 @@ class Skin private constructor(
     /** Nulo para skins importadas, renombradas o editadas. */
     internal var ajusteVisual: AjusteSkin.Tipo? = null
         private set
+    /** Ayudas visuales de Kosmofonic; nulo en las skins que no las necesitan y en importadas o editadas. */
+    internal var ayuda: AyudaControles.Ayuda? = null
+        private set
 
     fun bmp(file: String): Bitmap? = bitmaps[file] ?: fallback?.bmp(file)
     fun has(file: String): Boolean = bitmaps.containsKey(file)
@@ -58,8 +61,8 @@ class Skin private constructor(
         }.also { base = it }
 
         fun fromFile(context: Context, f: File): Skin? = runCatching {
-            // Solo se calcula para seis nombres candidatos; no se carga el ZIP completo en memoria.
-            val ajuste = if (AjusteSkin.candidato(f.name)) {
+            // Solo se calcula para los nombres candidatos; no se carga el ZIP completo en memoria.
+            val firma = if (AjusteSkin.candidato(f.name) || AyudaControles.candidato(f.name)) {
                 val digest = java.security.MessageDigest.getInstance("SHA-256")
                 f.inputStream().use { input ->
                     val buffer = ByteArray(8192)
@@ -69,11 +72,13 @@ class Skin private constructor(
                         digest.update(buffer, 0, n)
                     }
                 }
-                val firma = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
-                AjusteSkin.identificar(f.name, firma)
+                digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
             } else null
             f.inputStream().use { read(f.nameWithoutExtension.replace('_', ' '), it, base(context)) }
-                .also { it.ajusteVisual = ajuste }
+                .also { skin ->
+                    skin.ajusteVisual = firma?.let { AjusteSkin.identificar(f.name, it) }
+                    skin.ayuda = firma?.let { AyudaControles.identificar(f.name, it) }
+                }
         }.getOrNull()
 
         private fun read(name: String, input: InputStream, fallback: Skin?): Skin {

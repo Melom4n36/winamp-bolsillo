@@ -319,6 +319,7 @@ class MainActivity : ComponentActivity() {
         eqWin = EqWindowView(this).apply { listener = eqListener; visibility = View.GONE }
         topPanel.addView(eqWin, LinearLayout.LayoutParams(MATCH, WRAP))
         mainWin.balance = EqSettings.balance
+        prepararAccesibilidad()
         loadSavedSkin()
         panel = buildPanel()
         sideCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
@@ -869,15 +870,41 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    // ---------- Accesibilidad de las ventanas dibujadas ----------
+    /**
+     * Los controles se dibujan en un Canvas y TalkBack no los distingue: EQ, PL, ON y PRESETS se ofrecen además como
+     * acciones de su ventana. Los deslizadores todavía no son accesibles uno por uno (pendiente).
+     */
+    private fun prepararAccesibilidad() {
+        mainWin.contentDescription = "Reproductor"
+        ViewCompat.addAccessibilityAction(mainWin, "Abrir o cerrar el ecualizador") { _, _ -> mainListener.onEq(); true }
+        ViewCompat.addAccessibilityAction(mainWin, "Abrir o cerrar la lista") { _, _ -> mainListener.onPlaylist(); true }
+        ViewCompat.addAccessibilityAction(eqWin, "Activar o desactivar el ecualizador") { _, _ ->
+            EqSettings.enabled = !EqSettings.enabled
+            EqSettings.changed()
+            eqListener.onEqChanged()
+            eqWin.invalidate()
+            true
+        }
+        ViewCompat.addAccessibilityAction(eqWin, "Elegir un preset") { _, _ -> eqListener.onPresets(eqWin); true }
+        ViewCompat.addAccessibilityAction(eqWin, "Cerrar el ecualizador") { _, _ -> eqListener.onClose(); true }
+        describirEq()
+    }
+
+    private fun describirEq() {
+        eqWin.contentDescription = if (EqSettings.enabled) "Ecualizador activado" else "Ecualizador desactivado"
+    }
+
     // ---------- Ecualizador ----------
     private val eqListener = object : EqWindowView.Listener {
-        override fun onEqChanged() { EqSettings.save(this@MainActivity) }
+        override fun onEqChanged() { EqSettings.save(this@MainActivity); describirEq() }
         override fun onClose() = mainListener.onEq()
         override fun onPresets(anchor: View) {
             val m = PopupMenu(this@MainActivity, anchor)
             EqSettings.PRESETS.forEachIndexed { i, (name, _) -> m.menu.add(0, i, i, name) }
             m.setOnMenuItemClickListener { item ->
                 EqSettings.aplicarPreset(item.itemId); EqSettings.save(this@MainActivity)
+                describirEq()
                 eqWin.invalidate()
                 toast("Ecualizador: ${EqSettings.PRESETS[item.itemId].first}")
                 true
