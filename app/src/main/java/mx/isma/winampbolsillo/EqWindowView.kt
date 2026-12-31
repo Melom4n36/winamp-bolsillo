@@ -68,10 +68,20 @@ class EqWindowView(context: Context) : View(context) {
         val n = (value / 100f * 27).roundToInt().coerceIn(0, 27)
         blit(eq, 13 + (n % 14) * 15, 164 + (n / 14) * 65, 14, 63, x, 38)
         val a = ayuda
-        if (a?.guias == true) ayudas.guia(oc, k, a, x)
+        if (a != null) {
+            if (a.calma) ayudas.velo(oc, k, a, x)
+            if (a.teclas) ayudas.atenuarTeclas(oc, k, x)
+            if (a.guias) ayudas.guia(oc, k, a, x)
+            if (a.topes) ayudas.topes(oc, k, a, x)
+        }
         val thumbY = 38 + ((1f - value / 100f) * (62 - 11)).roundToInt()
         blit(eq, 0, if (selected) 176 else 164, 11, 11, x + 1, thumbY)
-        if (a?.marcas == true) ayudas.marca(oc, k, a, x, thumbY, selected)
+        if (a != null) {
+            if (a.marcas) ayudas.marca(oc, k, a, x, thumbY, selected)
+            if (a.aro) ayudas.aro(oc, k, a, x, thumbY, selected)
+            if (a.teclas) ayudas.resaltar(oc, k, a, x, thumbY, selected)
+            if (a.calma) ayudas.contornoPerilla(oc, k, x, thumbY, selected)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -83,6 +93,7 @@ class EqWindowView(context: Context) : View(context) {
         ayuda = a
         blit(eq, 0, 0, W, H, 0, 0)
         blit(eq, 0, 134, 275, 14, 0, 0)
+        a?.parches?.forEach { blit(s.src(it.hoja, k), it.sx, it.sy, it.ancho, it.alto, it.dx, it.dy) }
         // ON
         val on = EqSettings.enabled
         val onX = if (on) (if (visto == "on") 187 else 69) else (if (visto == "on") 128 else 10)
@@ -118,7 +129,7 @@ class EqWindowView(context: Context) : View(context) {
     private fun drawCurve(eq: Skin.Src?) {
         val colors = IntArray(19)
         for (y in 0 until 19) {
-            val propio = ayuda?.takeIf { it.grafica }
+            val propio = ayuda?.takeIf { it.grafica || it.curva }
             if (propio != null) { colors[y] = propio.acento; continue }
             val f = eq?.f ?: 1
             colors[y] = if (eq != null && 115 * f < eq.bmp.width && (294 + y) * f < eq.bmp.height)

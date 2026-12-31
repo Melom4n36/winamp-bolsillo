@@ -120,7 +120,11 @@ class Canvas(bitmap: Bitmap) {
         }
     }
     fun drawCircle(x: Float, y: Float, r: Float, p: Paint) {
-        g(p).apply { fill(Ellipse2D.Float(x - r, y - r, 2 * r, 2 * r)); dispose() }
+        g(p).apply {
+            val forma = Ellipse2D.Float(x - r, y - r, 2 * r, 2 * r)
+            if (p.style == Paint.Style.STROKE) { stroke = BasicStroke(p.strokeWidth); draw(forma) } else fill(forma)
+            dispose()
+        }
     }
     fun saveLayer(l: Float, t: Float, r: Float, b: Float, p: Paint?): Int {
         val base = pila.last()

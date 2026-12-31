@@ -4,17 +4,41 @@
 
 Inventario: **67 skins empaquetadas + el clásico base = 68 diseños**, contrastado con `app/src/main/assets`. La calidad visual **no está aprobada**: falta la aceptación de Isma en el teléfono.
 
+## Revisión de Isma (31 dic 2026)
+
+Estas decisiones sustituyen las clasificaciones anteriores donde haya conflicto. Ninguna propuesta está aprobada. No se autoriza un rediseño general de la ventana principal.
+
+| Caso | Clasificación | Lámina |
+|---|---|---|
+| CarnivalNight, Fruity_Loops_AMP, intolerant3D & loiden - remake, joc_nightfly, snes_sim_city_by_hankola | Conservar (original) | `revision_04_conservadas.jpg` |
+| «Hilltop» | Conservar; **pendiente de identificar** | — |
+| Cold-Pak, Commander_Keen_4, Oblivion | Corregir | `revision_01_coldpak_keen_oblivion.jpg` |
+| Pip-Boy ámbar y verde, SoundLair_v1_21 | Corregir | `revision_02_pipboy_soundlair.jpg` |
+| hpcalc_hp49g, Necromech | Corregir | `revision_03_hp49g_necromech.jpg` |
+| «BGHip» | **Pendiente de identificar** (candidata: VGACHIP) | `revision_05_vgachip_sin_aplicar.jpg` |
+
+- **«Está bien» se interpretó como «sin cambios respecto del original».** Si en CarnivalNight u otra se refería a la propuesta anterior, se restaura con su entrada en `AyudaControles`.
+- **«Hilltop»** no aparece en nombres de archivo, entradas de los `.wsz` ni textos. No se tocó nada con ese nombre.
+- **Texto cortado.** Las láminas anteriores pegaban la ventana principal y la del ecualizador sin separación. «OBLIVION» y «VAULT-TEC» cortados están en `eqmain`, la ventana del ecualizador; la principal no cambió.
+- Los 55 diseños restantes se reconstruyen idénticos, píxel a píxel, a la propuesta anterior (`573de95`).
+
+### Diagnóstico de VGACHIP (candidata a «BGHip»)
+
+- **Es el dibujo de la skin.** Los 28 cuadros de la columna traen chips pintados que no siguen la posición: los cuadros 5 y 18 tienen dos, el 11 y el 25 ocupan casi toda la columna, y del 2 al 6 quedan desplazados. La perilla es un cuadro gris del mismo color, así que no se distingue de ellos.
+- **No es la lógica compartida.** Lectura de código: dB → valor es lineal, la perilla va de y=38 (+12) a y=89 (−12) y el toque usa la inversa de esa fórmula; sin inversión. La cuantización a 28 cuadros desvía como mucho alrededor de 1 unidad.
+- **Propuesta sin aplicar** (`propuesta-vgachip.diff`): pista limpia tomada del cuadro 27, chip único contorneado y marca de 0 dB. Solo afecta a VGACHIP. Se aplica con `git apply` si Isma confirma que es «BGHip».
+
 ## Cómo se obtuvieron las imágenes
 
 `tools/render-skins/` ejecuta en escritorio el código real de `Skin`, `MainWindowView` y `EqWindowView`, con sustitutos AWT de `android.graphics`, `android.view` y `android.content`, a 1220 px de ancho. **No son capturas del teléfono.** Pueden diferir el filtrado y suavizado, las líneas, la decodificación de imágenes y los colores; la señal de audio del espectro es sintética.
 
-Láminas en `docs/auditoria-eq/`: `antes_ventanas_NN.jpg` (las 68: principal con ambas abiertas, EQ en Plano y en Rock), `antes_botones_NN.jpg` (estados normal, activo y pulsado) y `antes_despues_NN.jpg` (las 34 modificadas).
+Láminas en `docs/auditoria-eq/`: `antes_ventanas_NN.jpg` (las 68: principal con ambas abiertas, EQ en Plano y en Rock), `antes_botones_NN.jpg` (estados normal, activo y pulsado) y `antes_despues_NN.jpg` (primera propuesta, 34 skins; **sustituida** en las 13 que Isma revisó). Las vigentes para esas son `revision_01`…`revision_05`.
 
 ## Criterio
 
 A conservar · B retoque menor · C corrección necesaria · D revisión profunda. La clase es la peor de las tres valoraciones: ventana del ecualizador, botón EQ y botón PL. Las valoraciones son de la situación **antes** del cambio.
 
-Total: A 29 · B 9 · C 29 · D 1. Con ayudas nuevas: 34. Sin cambios visuales: 34.
+Total (clasificación original): A 29 · B 9 · C 29 · D 1. Tras la revisión de Isma llevan ayudas 29 diseños y 39 quedan sin cambios visuales en ventanas (las zonas táctiles mayores aplican a todas).
 
 ## Resumen
 
@@ -29,65 +53,65 @@ Total: A 29 · B 9 · C 29 · D 1. Con ayudas nuevas: 34. Sin cambios visuales: 
 | 06 | Bionica_v2_classic_green | A | A | A | A | Ninguna | Conservada |
 | 07 | Blue_Jeans_v13 | A | A | A | A | Ninguna | Conservada |
 | 08 | calculator | A | A | A | A | Ninguna | Conservada |
-| 09 | CarnivalNight | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
-| 10 | Cold-Pak | D | D | B | B | Muy alta | Corregida; pendiente de tu aprobación |
-| 11 | Commander_Keen_4 | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
+| 09 | CarnivalNight | C | C | A | A | Alta | Conservar original (Isma, 31 dic) |
+| 10 | Cold-Pak | D | D | B | B | Muy alta | Corregir: nueva propuesta, sin aprobar |
+| 11 | Commander_Keen_4 | C | C | A | A | Alta | Corregir: nueva propuesta, sin aprobar |
 | 12 | Deus_Ex_Amp_by_AJ | A | A | A | A | Ninguna | Conservada |
 | 13 | Doritos_NachoAmp | B | B | B | B | Baja | Conservada |
-| 14 | elder_scrolls_iv___oblivion_amp_v2_by_shadesmaclean_dd1i9dv | C | C | C | C | Alta | Corregida; pendiente de tu aprobación |
+| 14 | elder_scrolls_iv___oblivion_amp_v2_by_shadesmaclean_dd1i9dv | C | C | C | C | Alta | Corregir: nueva propuesta, sin aprobar |
 | 15 | expensivehifi11 | A | A | A | A | Ninguna | Conservada |
 | 16 | Fallout - Pip Boy 2000 1.2 | A | A | A | A | Ninguna | Conservada |
-| 17 | Fallout_Pip-Boy_3000_Amber_v4 | C | A | C | C | Alta | Corregida; pendiente de tu aprobación |
-| 18 | Fallout_Pip-Boy_3000_Green_v4 | C | A | C | C | Alta | Corregida; pendiente de tu aprobación |
-| 19 | Fruity_Loops_AMP | C | C | C | C | Alta | Corregida; pendiente de tu aprobación |
+| 17 | Fallout_Pip-Boy_3000_Amber_v4 | C | A | C | C | Alta | Corregir: nueva propuesta, sin aprobar |
+| 18 | Fallout_Pip-Boy_3000_Green_v4 | C | A | C | C | Alta | Corregir: nueva propuesta, sin aprobar |
+| 19 | Fruity_Loops_AMP | C | C | C | C | Alta | Conservar original (Isma, 31 dic) |
 | 20 | Garfield | A | A | A | A | Ninguna | Conservada |
-| 21 | GILTamp_1a | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
+| 21 | GILTamp_1a | C | C | A | A | Alta | Propuesta aplicada; sin aprobar |
 | 22 | Hitman47 | A | A | A | A | Ninguna | Conservada |
-| 23 | hpcalc_hp49g | B | B | A | A | Baja | Corregida; pendiente de tu aprobación |
+| 23 | hpcalc_hp49g | B | B | A | A | Baja | Corregir: nueva propuesta, sin aprobar |
 | 24 | internet-archive-winamp-skin-by-luigihann | A | A | A | A | Ninguna | Conservada |
-| 25 | intolerant3D & loiden - remake | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
-| 26 | joc_nightfly | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
-| 27 | Kirby_Amp | B | B | A | A | Baja | Corregida; pendiente de tu aprobación |
-| 28 | Major_Tom_Remix | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
-| 29 | Mario-Anniversary | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
-| 30 | MarioAmp_DX | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
-| 31 | MetaCon_v1_2 | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
-| 32 | Microchip_2 | C | C | C | C | Alta | Corregida; pendiente de tu aprobación |
+| 25 | intolerant3D & loiden - remake | C | C | A | A | Alta | Conservar original (Isma, 31 dic) |
+| 26 | joc_nightfly | C | C | A | A | Alta | Conservar original (Isma, 31 dic) |
+| 27 | Kirby_Amp | B | B | A | A | Baja | Propuesta aplicada; sin aprobar |
+| 28 | Major_Tom_Remix | C | C | A | A | Alta | Propuesta aplicada; sin aprobar |
+| 29 | Mario-Anniversary | C | C | A | A | Alta | Propuesta aplicada; sin aprobar |
+| 30 | MarioAmp_DX | C | C | A | A | Alta | Propuesta aplicada; sin aprobar |
+| 31 | MetaCon_v1_2 | C | C | A | A | Alta | Propuesta aplicada; sin aprobar |
+| 32 | Microchip_2 | C | C | C | C | Alta | Propuesta aplicada; sin aprobar |
 | 33 | MountainDew | A | A | A | A | Ninguna | Conservada |
-| 34 | music-forever | B | B | A | A | Baja | Corregida; pendiente de tu aprobación |
-| 35 | musicmatch | C | A | C | C | Alta | Corregida; pendiente de tu aprobación |
-| 36 | Necromech | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
+| 34 | music-forever | B | B | A | A | Baja | Propuesta aplicada; sin aprobar |
+| 35 | musicmatch | C | A | C | C | Alta | Propuesta aplicada; sin aprobar |
+| 36 | Necromech | C | C | A | A | Alta | Corregir: nueva propuesta, sin aprobar |
 | 37 | NeoN_Orange_v1 | A | A | A | A | Ninguna | Conservada |
 | 38 | netscape_winamp | A | A | A | A | Ninguna | Conservada |
-| 39 | New_Idea_3_-_Alien_Metalloid_ | C | C | C | C | Alta | Corregida; pendiente de tu aprobación |
+| 39 | New_Idea_3_-_Alien_Metalloid_ | C | C | C | C | Alta | Propuesta aplicada; sin aprobar |
 | 40 | ORTV_Green_Amp | B | A | B | B | Baja | Conservada |
 | 41 | OS8_AMP_-_Aquamarine | A | A | A | A | Ninguna | Conservada |
-| 42 | Playstation-Amp | B | B | A | A | Baja | Corregida; pendiente de tu aprobación |
+| 42 | Playstation-Amp | B | B | A | A | Baja | Propuesta aplicada; sin aprobar |
 | 43 | Purple_Glow | A | A | A | A | Ninguna | Conservada |
-| 44 | Radar_Amp | C | A | C | C | Alta | Corregida; pendiente de tu aprobación |
+| 44 | Radar_Amp | C | A | C | C | Alta | Propuesta aplicada; sin aprobar |
 | 45 | SFCommandSkin | B | A | B | B | Baja | Conservada |
-| 46 | snes_sim_city_by_hankola | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
+| 46 | snes_sim_city_by_hankola | C | C | A | A | Alta | Conservar original (Isma, 31 dic) |
 | 47 | Sony CDX-MP3 | A | A | A | A | Ninguna | Conservada |
-| 48 | SoundLair_v1_21 | C | C | C | C | Alta | Corregida; pendiente de tu aprobación |
+| 48 | SoundLair_v1_21 | C | C | C | C | Alta | Corregir: nueva propuesta, sin aprobar |
 | 49 | STARTREK | A | A | A | A | Ninguna | Conservada |
-| 50 | super_mario_bros_3 | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
-| 51 | Super_Mario_Land | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
-| 52 | Super_Mario_Land_First_GB_Model | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
+| 50 | super_mario_bros_3 | C | C | A | A | Alta | Propuesta aplicada; sin aprobar |
+| 51 | Super_Mario_Land | C | C | A | A | Alta | Propuesta aplicada; sin aprobar |
+| 52 | Super_Mario_Land_First_GB_Model | C | C | A | A | Alta | Propuesta aplicada; sin aprobar |
 | 53 | tricorder | B | A | B | B | Baja | Conservada |
-| 54 | Unreal_Skin_Of_The_Same_Game | C | A | A | C | Alta | Corregida; pendiente de tu aprobación |
+| 54 | Unreal_Skin_Of_The_Same_Game | C | A | A | C | Alta | Propuesta aplicada; sin aprobar |
 | 55 | Usage_Sacrificiel | A | A | A | A | Ninguna | Conservada |
 | 56 | v2_technics_white_resting_by_johnnyg0 | A | A | A | A | Ninguna | Conservada |
-| 57 | VGACHIP | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
+| 57 | VGACHIP | C | C | A | A | Alta | Pendiente de identificar («BGHip»); propuesta anterior, sin aprobar |
 | 58 | Winamp3_Classified_v5.5 | A | A | A | A | Ninguna | Conservada |
 | 59 | Winamp5_Classified_v5.5 | A | A | A | A | Ninguna | Conservada |
 | 60 | Winamp98_plus_IE5 | A | A | A | A | Ninguna | Conservada |
 | 61 | Winamp_XP_Lookalike | A | A | A | A | Ninguna | Conservada |
-| 62 | Windows_XP | C | B | C | C | Alta | Corregida; pendiente de tu aprobación |
+| 62 | Windows_XP | C | B | C | C | Alta | Propuesta aplicada; sin aprobar |
 | 63 | wskin01 | A | A | A | A | Ninguna | Conservada |
-| 64 | XBOX2 | C | C | A | A | Alta | Corregida; pendiente de tu aprobación |
+| 64 | XBOX2 | C | C | A | A | Alta | Propuesta aplicada; sin aprobar |
 | 65 | XBOX_MasterAmp | A | A | A | A | Ninguna | Conservada |
-| 66 | Yunaofffx | C | A | C | C | Alta | Corregida; pendiente de tu aprobación |
-| 67 | Zelda_Amp_3 | C | C | C | C | Alta | Corregida; pendiente de tu aprobación |
+| 66 | Yunaofffx | C | A | C | C | Alta | Propuesta aplicada; sin aprobar |
+| 67 | Zelda_Amp_3 | C | C | C | C | Alta | Propuesta aplicada; sin aprobar |
 
 ## Defectos confirmados en el código (comunes a las 68)
 
@@ -185,19 +209,22 @@ Intervención: Referencia de Isma: sin cambios visuales.
 
 Archivo `CarnivalNight.wsz` · 13 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: ON, AUTO y PRESETS ilegibles sobre la armadura; ON igual encendido que apagado; curva confundida con el fondo; sin carriles ni frecuencias.  
-Intervención: Placas ON/OFF y PRESETS, panel de gráfica, carriles y frecuencias.
+Intervención: Placas ON/OFF y PRESETS, panel de gráfica, carriles y frecuencias.  
+Revisión de Isma (31 dic): **conservar**. Se quitan todas sus ayudas, también las fichas de la principal; idéntica al original en las 9 reconstrucciones.
 
 ### 10 · Cold-Pak
 
 Archivo `Cold-Pak.wsz` · 22 recursos propios · HD completa · respaldo: eqmain 275x313.  
 Defecto: ON/AUTO/PRE casi invisibles y sin estado; deslizadores de hielo casi invisibles; curva invisible; sin frecuencias. Rótulos pequeños del arte; conserva su subrayado anterior.  
-Intervención: Placas ON/OFF y PRESETS, panel, carriles, marcas y frecuencias.
+Intervención: Placas ON/OFF y PRESETS, panel, carriles, marcas y frecuencias.  
+Revisión de Isma (31 dic): **corregir**. Rechazadas las barras azules. Ahora se ve la pieza de hielo redonda original con un aro de contraste; siguen los carriles, el panel, ON/OFF, PRESETS y las frecuencias de la propuesta anterior.
 
 ### 11 · Commander_Keen_4
 
 Archivo `Commander_Keen_4.wsz` · 17 recursos propios · HD completa · respaldo: eqmain 275x293.  
 Defecto: ON y PRESETS sin rótulo; curva verde sobre blanco y cian.  
-Intervención: Rótulos ON/OFF y PRESETS debajo del dibujo y panel de gráfica.
+Intervención: Rótulos ON/OFF y PRESETS debajo del dibujo y panel de gráfica.  
+Revisión de Isma (31 dic): **corregir**. Topes en +12 y −12 dB, marca de 0 dB y puntos de recorrido; curva oscura sobre el dibujo. Se retiran el panel de gráfica y los rótulos ON/OFF y PRESETS para no tapar el escenario.
 
 ### 12 · Deus_Ex_Amp_by_AJ
 
@@ -215,7 +242,8 @@ Intervención: Sin cambios.
 
 Archivo `elder_scrolls_iv___oblivion_amp_v2_by_shadesmaclean_dd1i9dv.wsz` · 16 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: ON es un casco sin rótulo; curva casi invisible. Iconos sin EQ/PL reconocibles.  
-Intervención: Rótulo ON/OFF, panel de gráfica y fichas propias EQ y PL sobre los botones.
+Intervención: Rótulo ON/OFF, panel de gráfica y fichas propias EQ y PL sobre los botones.  
+Revisión de Isma (31 dic): **corregir**. La palabra «OBLIVION» venía cortada en el arte de la ventana del ecualizador (no en la principal). Se cubre con pergamino de la propia skin. Lo demás de la propuesta anterior sigue sin aprobar.
 
 ### 15 · expensivehifi11
 
@@ -233,19 +261,22 @@ Intervención: Ninguna; legibles y con estados distinguibles.
 
 Archivo `Fallout_Pip-Boy_3000_Amber_v4.wsz` · 20 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: Engrane y sobre en lugar de EQ/PL.  
-Intervención: Fichas propias EQ y PL sobre los botones.
+Intervención: Fichas propias EQ y PL sobre los botones.  
+Revisión de Isma (31 dic): **corregir**. «VAULT-TEC» y el emblema venían cortados en el arte de la ventana del ecualizador (no en la principal). Se repone el rótulo completo que la skin usa en su principal y se retira el emblema cortado. Queda un salto de tono muy leve en la franja del título.
 
 ### 18 · Fallout_Pip-Boy_3000_Green_v4
 
 Archivo `Fallout_Pip-Boy_3000_Green_v4.wsz` · 20 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: Engrane y sobre en lugar de EQ/PL.  
-Intervención: Fichas propias EQ y PL sobre los botones.
+Intervención: Fichas propias EQ y PL sobre los botones.  
+Revisión de Isma (31 dic): **corregir**. Igual que la versión ámbar.
 
 ### 19 · Fruity_Loops_AMP
 
 Archivo `Fruity_Loops_AMP.wsz` · 17 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: ON y PRESETS son iconos sin rótulo. Los botones muestran cifras «888».  
-Intervención: Rótulos ON/OFF y PRESETS y fichas EQ/PL.
+Intervención: Rótulos ON/OFF y PRESETS y fichas EQ/PL.  
+Revisión de Isma (31 dic): **conservar**. Se quitan todas sus ayudas, también las fichas de la principal; idéntica al original en las 9 reconstrucciones.
 
 ### 20 · Garfield
 
@@ -269,7 +300,8 @@ Intervención: Ninguna; legibles y con estados distinguibles.
 
 Archivo `hpcalc_hp49g.wsz` · 17 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: El botón de preajustes dice «ENTER».  
-Intervención: Rótulo PRESETS debajo.
+Intervención: Rótulo PRESETS debajo.  
+Revisión de Isma (31 dic): **corregir**. Se atenúan las filas de teclas con funciones de calculadora, se tiñe la tecla que se mueve y se retira el rótulo PRESETS añadido (la tecla ENTER sigue siendo el botón). «+», «0» y «−» siguen visibles.
 
 ### 24 · internet-archive-winamp-skin-by-luigihann
 
@@ -281,13 +313,15 @@ Intervención: Ninguna; legibles y con estados distinguibles.
 
 Archivo `intolerant3D & loiden - remake.wsz` · 16 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: ON y PRESETS invisibles; curva invisible; perillas difíciles de ver.  
-Intervención: Placas, panel y marcas de posición.
+Intervención: Placas, panel y marcas de posición.  
+Revisión de Isma (31 dic): **conservar**. Se quitan todas sus ayudas, también las fichas de la principal; idéntica al original en las 9 reconstrucciones.
 
 ### 26 · joc_nightfly
 
 Archivo `joc_nightfly.wsz` · 15 recursos propios · HD completa · respaldo: eqmain 275x313.  
 Defecto: ON y PRESETS invisibles.  
-Intervención: Placas, panel y frecuencias.
+Intervención: Placas, panel y frecuencias.  
+Revisión de Isma (31 dic): **conservar**. Se quitan todas sus ayudas, también las fichas de la principal; idéntica al original en las 9 reconstrucciones.
 
 ### 27 · Kirby_Amp
 
@@ -347,7 +381,8 @@ Intervención: Subrayado cuando la ventana está abierta.
 
 Archivo `Necromech.wsz` · 19 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: ON y PRESETS invisibles; sin frecuencias; curva tenue.  
-Intervención: Placas, panel y frecuencias.
+Intervención: Placas, panel y frecuencias.  
+Revisión de Isma (31 dic): **corregir**. Velo del 44 % sobre la textura de las columnas y contorno claro en cada perilla; mismo dibujo orgánico.
 
 ### 37 · NeoN_Orange_v1
 
@@ -407,7 +442,8 @@ Intervención: Sin cambios.
 
 Archivo `snes_sim_city_by_hankola.wsz` · 20 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: ON y PRESETS son iconos del mapa sin rótulo.  
-Intervención: Rótulos ON/OFF y PRESETS.
+Intervención: Rótulos ON/OFF y PRESETS.  
+Revisión de Isma (31 dic): **conservar**. Se quitan todas sus ayudas, también las fichas de la principal; idéntica al original en las 9 reconstrucciones.
 
 ### 47 · Sony CDX-MP3
 
@@ -419,7 +455,8 @@ Intervención: Ninguna; legibles y con estados distinguibles.
 
 Archivo `SoundLair_v1_21.wsz` · 16 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: ON y PRESETS diminutos; deslizadores poco visibles. Muy tenues.  
-Intervención: Placas, panel, marcas y fichas EQ/PL.
+Intervención: Placas, panel, marcas y fichas EQ/PL.  
+Revisión de Isma (31 dic): **corregir**. Verde #5CC424 (antes #8CFF7A), más cercano a los verdes de la skin. También cambia en las fichas EQ/PL de la principal, que usan el mismo color.
 
 ### 49 · STARTREK
 
@@ -473,7 +510,8 @@ Intervención: Ninguna; legibles y con estados distinguibles.
 
 Archivo `VGACHIP.wsz` · 17 recursos propios · HD completa · respaldo: ninguno.  
 Defecto: ON y PRESETS invisibles; curva invisible; sin frecuencias.  
-Intervención: Placas, panel y frecuencias con franja continua.
+Intervención: Placas, panel y frecuencias con franja continua.  
+Revisión de Isma (31 dic): **pendiente de identificar**. Ver el diagnóstico en la sección de la revisión; no se cambió.
 
 ### 58 · Winamp3_Classified_v5.5
 

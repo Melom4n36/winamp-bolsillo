@@ -20,6 +20,9 @@ object AyudaControles {
         SUBRAYADO,         // activo e inactivo eran casi iguales
     }
 
+    /** Copia un recorte de una hoja de la propia skin sobre la ventana del ecualizador (antes de gráfica y controles). */
+    data class Parche(val hoja: String, val sx: Int, val sy: Int, val ancho: Int, val alto: Int, val dx: Int, val dy: Int)
+
     data class Ayuda(
         val on: Etiqueta = Etiqueta.NINGUNA,
         val presets: Etiqueta = Etiqueta.NINGUNA,
@@ -28,41 +31,48 @@ object AyudaControles {
         val marcas: Boolean = false,   // posición de cada deslizador
         val bandas: Boolean = false,   // frecuencias bajo los deslizadores
         val tira: Boolean = false,     // franja continua detrás de las frecuencias
+        val aro: Boolean = false,      // contorno redondo sobre la perilla original
+        val topes: Boolean = false,    // inicio, centro y final del recorrido, en puntos
+        val curva: Boolean = false,    // curva en el color de acento, sin panel
+        val teclas: Boolean = false,   // atenúa las teclas decorativas y resalta la tecla que se mueve
+        val calma: Boolean = false,    // atenúa la textura de la columna y contornea la perilla
+        val parches: List<Parche> = emptyList(), // arte cortado que se tapa o se repone
         val principal: Principal = Principal.NADA,
         val acento: Int,
         val fondo: Int,
     )
 
+    // Arriba del ecualizador del Pip-Boy, «VAULT-TEC» y su emblema vienen cortados por la mitad en el arte. La franja
+    // izquierda se repone con la que la skin ya dibuja completa en su ventana principal (mismo degradado y mismas
+    // columnas); el emblema, que no tiene versión completa, se tapa con fondo limpio de la barra de título.
+    private val PARCHES_PIPBOY: List<Parche> =
+        listOf(
+            Parche("main.bmp", 20, 41, 88, 12, 20, 0),
+            Parche("eqmain.bmp", 164, 134, 16, 12, 108, 0), Parche("eqmain.bmp", 164, 134, 3, 12, 124, 0),
+        ) + (180 until 236 step 8).map { Parche("eqmain.bmp", 164, 134, 8, 13, it, 0) }
+
     private data class Entrada(val firma: String, val ayuda: Ayuda)
 
     private val entradas: Map<String, Entrada> = mapOf(
-        "carnivalnight.wsz" to Entrada(
-            "e52bf9a67e1601bb7e89b1cd09ff325002af2b499dff3fce4252d672ab754995",
-            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, guias = true, bandas = true, acento = 0xFFFFD45C.toInt(), fondo = 0xFF14102A.toInt()),
-        ),
         "cold-pak.wsz" to Entrada(
             "63d13e8bb8d0f4253453d05be7e04a83f792fe2ad13e77832bfd643e26c6c785",
-            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, guias = true, marcas = true, bandas = true, acento = 0xFF7FD8FF.toInt(), fondo = 0xFF0E2444.toInt()),
+            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, guias = true, aro = true, bandas = true, acento = 0xFF7FD8FF.toInt(), fondo = 0xFF0E2444.toInt()),
         ),
         "commander_keen_4.wsz" to Entrada(
             "79d8c0709fa278a0bab1543c025cf4dace9e625a4769073d1d87ba3dc4ac4cb4",
-            Ayuda(on = Etiqueta.DEBAJO, presets = Etiqueta.DEBAJO, grafica = true, acento = 0xFF7DF9FF.toInt(), fondo = 0xFF0A1440.toInt()),
+            Ayuda(topes = true, curva = true, acento = 0xFF0A1A70.toInt(), fondo = 0xFF0A1440.toInt()),
         ),
         "elder_scrolls_iv___oblivion_amp_v2_by_shadesmaclean_dd1i9dv.wsz" to Entrada(
             "6c29a84dba500b079f848b0ebbb50a5cc76d796285753cfa6b31b3f6a00a92de",
-            Ayuda(on = Etiqueta.DEBAJO, grafica = true, principal = Principal.CHIPS, acento = 0xFFE8B860.toInt(), fondo = 0xFF3A2414.toInt()),
+            Ayuda(on = Etiqueta.DEBAJO, grafica = true, principal = Principal.CHIPS, parches = listOf(Parche("eqmain.bmp", 86, 94, 106, 6, 86, 110)), acento = 0xFFE8B860.toInt(), fondo = 0xFF3A2414.toInt()),
         ),
         "fallout_pip-boy_3000_amber_v4.wsz" to Entrada(
             "2973a58567c27b16627e815840cd96299faf7a59ce94f15fba07a89f0b153ca5",
-            Ayuda(principal = Principal.CHIPS, acento = 0xFFFFC24A.toInt(), fondo = 0xFF1E1603.toInt()),
+            Ayuda(principal = Principal.CHIPS, parches = PARCHES_PIPBOY, acento = 0xFFFFC24A.toInt(), fondo = 0xFF1E1603.toInt()),
         ),
         "fallout_pip-boy_3000_green_v4.wsz" to Entrada(
             "68382d02d8f7e74885375d366c14c1627b7a841d944e670fc51d168212ff8f30",
-            Ayuda(principal = Principal.CHIPS, acento = 0xFF4DFF4D.toInt(), fondo = 0xFF031503.toInt()),
-        ),
-        "fruity_loops_amp.wsz" to Entrada(
-            "d5d2fddef7a950c3d7440f73552818102e14a1efc17d95541c422d561aec800e",
-            Ayuda(on = Etiqueta.DEBAJO, presets = Etiqueta.DEBAJO, principal = Principal.CHIPS, acento = 0xFFFFA12B.toInt(), fondo = 0xFF262B30.toInt()),
+            Ayuda(principal = Principal.CHIPS, parches = PARCHES_PIPBOY, acento = 0xFF4DFF4D.toInt(), fondo = 0xFF031503.toInt()),
         ),
         "giltamp_1a.wsz" to Entrada(
             "7eb2e1164dc9d96a4327feb5c526bdb320c9af7ec6b3a0c09afc52a2a6688027",
@@ -70,15 +80,7 @@ object AyudaControles {
         ),
         "hpcalc_hp49g.wsz" to Entrada(
             "26666ad6ec7f851935020c9d7fce78825d17a3c08d285d01ddb8b14647b84c84",
-            Ayuda(presets = Etiqueta.DEBAJO, acento = 0xFF9BE7FF.toInt(), fondo = 0xFF14283C.toInt()),
-        ),
-        "intolerant3d & loiden - remake.wsz" to Entrada(
-            "e6feb816f9d9f1ddcefd7c31d05f2f5015400c46744904f5c7b5ed9bbbeea92e",
-            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, marcas = true, acento = 0xFFFFB45A.toInt(), fondo = 0xFF1C1410.toInt()),
-        ),
-        "joc_nightfly.wsz" to Entrada(
-            "7ebad309b34ff3ad3e20698150e31818ba9de32de084d9b2ba16e11066bcc792",
-            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, bandas = true, acento = 0xFF8FE3F0.toInt(), fondo = 0xFF0A1A1E.toInt()),
+            Ayuda(teclas = true, acento = 0xFF6A5AE0.toInt(), fondo = 0xFF2E5A64.toInt()),
         ),
         "kirby_amp.wsz" to Entrada(
             "a57db6f743627f11f429d752dcb04f45c9d41c38c33a66775b336dacf246b35c",
@@ -114,7 +116,7 @@ object AyudaControles {
         ),
         "necromech.wsz" to Entrada(
             "d037240cbaa340a5cb63e8475c3b14fb9af0fee8832655a673ebda019e2e9711",
-            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, bandas = true, acento = 0xFFE3A8D8.toInt(), fondo = 0xFF22101E.toInt()),
+            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, bandas = true, calma = true, acento = 0xFFE3A8D8.toInt(), fondo = 0xFF22101E.toInt()),
         ),
         "new_idea_3_-_alien_metalloid_.wsz" to Entrada(
             "631610947a3de7bfeaef19a18190bd1a96389410ca865132465b16d040af8cd2",
@@ -128,13 +130,9 @@ object AyudaControles {
             "8d1a054a364b9c477b0b4914af979a8c85a98eef0f35aea7713e6589764695ed",
             Ayuda(principal = Principal.TEXTO_SI_APAGADO, acento = 0xFF00FF00.toInt(), fondo = 0xFF001000.toInt()),
         ),
-        "snes_sim_city_by_hankola.wsz" to Entrada(
-            "41dd23d287f86d4d199472ef52d4048103f6aba782d4d51637ca21aaccd50595",
-            Ayuda(on = Etiqueta.DEBAJO, presets = Etiqueta.DEBAJO, acento = 0xFFFFE14A.toInt(), fondo = 0xFF10204A.toInt()),
-        ),
         "soundlair_v1_21.wsz" to Entrada(
             "46bb925dbf5ac030332491d1d000d8bb0b8743eeb4c3a15c57b9f564451a81b1",
-            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, marcas = true, principal = Principal.CHIPS, acento = 0xFF8CFF7A.toInt(), fondo = 0xFF1C0C06.toInt()),
+            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, marcas = true, principal = Principal.CHIPS, acento = 0xFF5CC424.toInt(), fondo = 0xFF1C0C06.toInt()),
         ),
         "super_mario_bros_3.wsz" to Entrada(
             "b266b52ff464e6e6f5c9ff588aa5339d5e525db1ac92c3c62a306229533b74fc",

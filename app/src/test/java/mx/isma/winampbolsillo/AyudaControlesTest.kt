@@ -20,7 +20,7 @@ class AyudaControlesTest {
     @Test fun cada_ayuda_corresponde_a_un_archivo_empaquetado_exacto() {
         val porNombre = carpeta.listFiles()!!.filter { it.name.endsWith(".wsz") }.associateBy { it.name.lowercase() }
         assertEquals(67, porNombre.size)
-        assertEquals(34, AyudaControles.archivos.size)
+        assertEquals(29, AyudaControles.archivos.size)
         for (nombre in AyudaControles.archivos) {
             val f = porNombre[nombre]
             assertNotNull("no está empaquetada: $nombre", f)
@@ -52,4 +52,39 @@ class AyudaControlesTest {
     @Test fun la_skin_clasica_queda_sin_ayudas() {
         assertFalse(AyudaControles.candidato("base.wsz"))
     }
+
+    private fun ayudaDe(nombre: String) = AyudaControles.identificar(nombre, firma(File(carpeta, nombre)))!!
+
+    @Test fun las_que_isma_pide_conservar_quedan_originales() {
+        for (n in listOf("CarnivalNight.wsz", "Fruity_Loops_AMP.wsz", "intolerant3D & loiden - remake.wsz",
+            "joc_nightfly.wsz", "snes_sim_city_by_hankola.wsz")) {
+            assertTrue("falta $n", File(carpeta, n).isFile)
+            assertFalse("$n no debe tener ayudas", AyudaControles.candidato(n))
+        }
+    }
+
+    @Test fun cold_pak_contornea_su_perilla_sin_barras_rectangulares() {
+        val a = ayudaDe("Cold-Pak.wsz")
+        assertTrue(a.aro)
+        assertFalse(a.marcas)
+    }
+
+    @Test fun los_parches_solo_existen_en_tres_skins_y_caben() {
+        val con = carpeta.listFiles()!!.filter { AyudaControles.candidato(it.name) && ayudaDe(it.name).parches.isNotEmpty() }
+        assertEquals(3, con.size)
+        for (f in con) {
+            java.util.zip.ZipFile(f).use { zip ->
+                for (p in ayudaDe(f.name).parches) {
+                    assertTrue("${f.name}: fuera de la ventana EQ", p.dx >= 0 && p.dy >= 0 && p.dx + p.ancho <= 275 && p.dy + p.alto <= 116)
+                    val e = zip.entries().asSequence().first { it.name.substringAfterLast('/').equals(p.hoja, true) }
+                    val cab = zip.getInputStream(e).use { s -> ByteArray(26).also { java.io.DataInputStream(s).readFully(it) } }
+                    val b = java.nio.ByteBuffer.wrap(cab).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    val ancho = b.getInt(18)
+                    val alto = kotlin.math.abs(b.getInt(22))
+                    assertTrue("${f.name}: recorte fuera de ${p.hoja}", p.sx >= 0 && p.sy >= 0 && p.sx + p.ancho <= ancho && p.sy + p.alto <= alto)
+                }
+            }
+        }
+    }
+
 }

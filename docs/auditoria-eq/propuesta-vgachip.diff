@@ -1,0 +1,63 @@
+--- a/app/src/main/java/mx/isma/winampbolsillo/AyudaControles.kt
++++ b/app/src/main/java/mx/isma/winampbolsillo/AyudaControles.kt
+@@ -37,6 +37,7 @@
+         val teclas: Boolean = false,   // atenúa las teclas decorativas y resalta la tecla que se mueve
+         val calma: Boolean = false,    // atenúa la textura de la columna y contornea la perilla
+         val parches: List<Parche> = emptyList(), // arte cortado que se tapa o se repone
++        val carrilLimpio: Boolean = false, // VGACHIP: pistas sin los chips dibujados, con marca de 0 dB
+         val principal: Principal = Principal.NADA,
+         val acento: Int,
+         val fondo: Int,
+@@ -152,7 +153,7 @@
+         ),
+         "vgachip.wsz" to Entrada(
+             "2f222fe30e80422372f5c65e3c0ca255e41d7ebb9e94e1ecd3ffe978e1d5de00",
+-            Ayuda(on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, bandas = true, tira = true, acento = 0xFFFFE14A.toInt(), fondo = 0xFF0C1A0C.toInt()),
++            Ayuda(carrilLimpio = true, on = Etiqueta.ENCIMA, presets = Etiqueta.ENCIMA, grafica = true, bandas = true, tira = true, acento = 0xFFFFE14A.toInt(), fondo = 0xFF0C1A0C.toInt()),
+         ),
+         "windows_xp.wsz" to Entrada(
+             "5e6f5af6aef49dc72d4deb5c8638765636438fa5a25aa05197fb67e2dd6ede9a",
+--- a/app/src/main/java/mx/isma/winampbolsillo/EqWindowView.kt
++++ b/app/src/main/java/mx/isma/winampbolsillo/EqWindowView.kt
+@@ -66,8 +66,13 @@
+ 
+     private fun drawSlider(eq: Skin.Src?, value: Float, x: Int, selected: Boolean) {
+         val n = (value / 100f * 27).roundToInt().coerceIn(0, 27)
+-        blit(eq, 13 + (n % 14) * 15, 164 + (n / 14) * 65, 14, 63, x, 38)
+         val a = ayuda
++        if (a?.carrilLimpio == true) {
++            // Cuadro 27, filas 20..62: las únicas sin chip pintado. Se repiten para cubrir los 63 px.
++            blit(eq, 208, 249, 14, 20, x, 38)
++            blit(eq, 208, 249, 14, 43, x, 58)
++            ayudas.neutro(oc, k, a, x)
++        } else blit(eq, 13 + (n % 14) * 15, 164 + (n / 14) * 65, 14, 63, x, 38)
+         if (a != null) {
+             if (a.calma) ayudas.velo(oc, k, a, x)
+             if (a.teclas) ayudas.atenuarTeclas(oc, k, x)
+@@ -81,6 +86,7 @@
+             if (a.aro) ayudas.aro(oc, k, a, x, thumbY, selected)
+             if (a.teclas) ayudas.resaltar(oc, k, a, x, thumbY, selected)
+             if (a.calma) ayudas.contornoPerilla(oc, k, x, thumbY, selected)
++            if (a.carrilLimpio) ayudas.contornoChip(oc, k, a, x, thumbY, selected)
+         }
+     }
+ 
+--- a/app/src/main/java/mx/isma/winampbolsillo/DibujoAyudas.kt
++++ b/app/src/main/java/mx/isma/winampbolsillo/DibujoAyudas.kt
+@@ -135,6 +135,16 @@
+         contorno(c, k, x + 0.5f, y - 0.5f, 12f, 12f, if (arrastrando) BLANCO else METAL)
+     }
+ 
++    /** Marca de 0 dB a ambos lados de la pista (centro de la perilla en posición neutra). */
++    fun neutro(c: Canvas, k: Int, a: Ayuda, x: Int) {
++        caja(c, k, x - 2f, 69f, 4f, 1f, a.acento)
++        caja(c, k, x + 12f, 69f, 4f, 1f, a.acento)
++    }
++
++    fun contornoChip(c: Canvas, k: Int, a: Ayuda, x: Int, y: Int, arrastrando: Boolean) {
++        contorno(c, k, x + 0.5f, y - 0.5f, 12f, 12f, if (arrastrando) BLANCO else a.acento)
++    }
++
+     private fun contorno(c: Canvas, k: Int, x: Float, y: Float, ancho: Float, alto: Float, color: Int) {
+         caja(c, k, x, y, ancho, 1f, color)
+         caja(c, k, x, y + alto - 1f, ancho, 1f, color)

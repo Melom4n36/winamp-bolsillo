@@ -91,6 +91,57 @@ class DibujoAyudas {
         placa(c, k, x + 0.5f, y + 2.75f, 12f, 5.5f, if (arrastrando) BLANCO else a.acento, a.fondo)
     }
 
+    /** Contorno redondo alrededor de la perilla original (11×11 en x+1, y): conserva su forma y le da contraste. */
+    fun aro(c: Canvas, k: Int, a: Ayuda, x: Int, y: Int, arrastrando: Boolean) {
+        p.isAntiAlias = true
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.2f * k
+        p.color = if (arrastrando) BLANCO else a.fondo
+        c.drawCircle((x + 6.5f) * k, (y + 5.5f) * k, 5.2f * k, p)
+        p.strokeWidth = 0.5f * k
+        p.color = a.acento
+        c.drawCircle((x + 6.5f) * k, (y + 5.5f) * k, 4.3f * k, p)
+        p.style = Paint.Style.FILL
+        p.isAntiAlias = false
+    }
+
+    /** Puntos cuadrados donde empieza, se centra y termina el recorrido; no tapan el dibujo. */
+    fun topes(c: Canvas, k: Int, a: Ayuda, x: Int) {
+        caja(c, k, x + 3f, 36f, 8f, 1f, a.acento)   // +12 dB
+        caja(c, k, x + 3f, 101f, 8f, 1f, a.acento)  // −12 dB
+        var y = 40f
+        while (y < 100f) { caja(c, k, x + 6.5f, y, 1f, 1f, a.acento); y += 6f }
+        caja(c, k, x + 4f, 69f, 6f, 1f, a.acento)   // 0 dB
+    }
+
+    /** hp49g: las teclas con funciones de calculadora quedan de fondo; «+», «0» y «−» siguen como escala. */
+    fun atenuarTeclas(c: Canvas, k: Int, x: Int) {
+        caja(c, k, x.toFloat(), 50.5f, 14f, 12f, VELO_HP)
+        caja(c, k, x.toFloat(), 75.5f, 14f, 12f, VELO_HP)
+    }
+
+    /** Tiñe y contornea la tecla que se mueve, para no confundirla con las fijas. */
+    fun resaltar(c: Canvas, k: Int, a: Ayuda, x: Int, y: Int, arrastrando: Boolean) {
+        caja(c, k, x + 1f, y.toFloat(), 11f, 11f, (a.acento and 0x00FFFFFF) or (0x66 shl 24))
+        contorno(c, k, x + 0.25f, y - 0.75f, 12.5f, 12.5f, if (arrastrando) BLANCO else a.acento)
+    }
+
+    /** Necromech: baja la textura de la columna sin borrarla. */
+    fun velo(c: Canvas, k: Int, a: Ayuda, x: Int) {
+        caja(c, k, x.toFloat(), 38f, 14f, 63f, (a.fondo and 0x00FFFFFF) or (0x70 shl 24))
+    }
+
+    fun contornoPerilla(c: Canvas, k: Int, x: Int, y: Int, arrastrando: Boolean) {
+        contorno(c, k, x + 0.5f, y - 0.5f, 12f, 12f, if (arrastrando) BLANCO else METAL)
+    }
+
+    private fun contorno(c: Canvas, k: Int, x: Float, y: Float, ancho: Float, alto: Float, color: Int) {
+        caja(c, k, x, y, ancho, 1f, color)
+        caja(c, k, x, y + alto - 1f, ancho, 1f, color)
+        caja(c, k, x, y + 1f, 1f, alto - 2f, color)
+        caja(c, k, x + ancho - 1f, y + 1f, 1f, alto - 2f, color)
+    }
+
     fun bandas(c: Canvas, k: Int, a: Ayuda) {
         if (a.tira) caja(c, k, 80f, 105.5f, 192f, 7f, a.fondo) // tapa texto del arte que se cruzaría
         rotuloBanda(c, k, a, "PRE", 28f)
@@ -151,6 +202,8 @@ class DibujoAyudas {
         val GRIS_CLARO = 0xFFC4C4C4.toInt()
         val VERDE = 0xFF35F05A.toInt()
         val APAGADO = 0xFF3C4440.toInt()
+        val METAL = 0xFFF2DCEC.toInt()
+        const val VELO_HP = 0xB87A93AD.toInt() // azul grisáceo de la carcasa
         val BANDAS = listOf("60", "170", "310", "600", "1K", "3K", "6K", "12K", "14K", "16K")
 
         /** Cinco filas por letra, de tres puntos de ancho (la N usa cuatro para no verse como una U invertida). */
