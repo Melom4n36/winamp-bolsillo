@@ -128,3 +128,31 @@ Los pasos para probar *Mis playlists* y las miniaturas están en `docs/informe-p
 11. Activa modo avión con la radio sonando: debe reintentar unas veces y detenerse con aviso. Vuelve la red y toca reproducir.
 12. Marca favoritas, haz un respaldo, quita una y restaura: vuelve sin duplicar las demás.
 
+## H. Checklist físico final de la candidata (úsalo en lugar de C, D, F y G.Comprobar)
+
+En orden de importancia. Si algo falla, anota el paso y sigue.
+
+**Antes**
+1. En tu Kosmofonic actual: Ajustes → Respaldar configuración. Guarda el archivo en Descargas.
+2. `tools\comprobar.cmd` y `tools\compilar.cmd`. Deben terminar sin `FALLO` ni `PENDIENTE`. Instala **encima** de Kosmofonic EXP, sin desinstalar.
+
+**P1: tus datos**
+3. Abre: siguen tus listas, favoritos, skin, ajustes, cola y posición; la guía no salta sola.
+4. En Kosmofonic EXP restaura el respaldo del paso 1. Lee las cuentas y avisos.
+5. Con la lista a mitad de canción (con una repetida): radio → Volver a mi música. Mismo orden, canción y posición, en pausa. Repite cerrando desde recientes con la radio sonando.
+6. Abre un audio desde Archivos con «Abrir con». Cambia de canción o de lista, quita la app de recientes (o déjala horas) y vuelve: **no** debe reemplazar tu lista con aquel archivo.
+
+**P2: reproducción**
+7. Deja terminar la lista y pulsa Play en Clásico: debe sonar.
+8. Modo avión con la radio: tras el aviso, vuelve la red y pulsa Play: debe reintentar.
+9. Pausa y saltos desde notificación y Bluetooth, con pantalla apagada. Temporizador de 15 min.
+10. Toca una emisora y enseguida «Mi música»: tu música sigue y la emisora no entra después.
+11. Radio: busca por lugar, género e idioma, «Ver más», favorita y tres emisoras. Anota las que fallen.
+
+**P3: pantallas**
+12. Marca canciones en Mi música y gira: siguen marcadas. En el editor, cambia algo, gira y pulsa Deshacer.
+13. Clásico ↔ Deck: misma canción y skin. EQ desde ambos, ON y un preset.
+14. MilkDrop: cambia de preset, bloquea y desbloquea. «Otra app» con YouTube y con Spotify (señal parcial esperada); Detener.
+15. Ajustes → Ayuda → Ver la guía: recorre las 11 páginas, gira, sube el tamaño de letra y prueba una vez con TalkBack. Debe decir «Cerrar».
+16. Si puedes, instala en otro teléfono sin datos: la guía aparece una vez y el permiso de notificaciones se pide al final.
+

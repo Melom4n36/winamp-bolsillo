@@ -501,3 +501,37 @@ El lector de países y filtros admitía solo un conteo numérico; la documentaci
 
 **Cola → radio → cola.** Cubierto con `QueueStore` real (4 pruebas): guardar y releer orden, repetidas, índice y posición; ninguna emisora la sobrescribe; no se resguarda durante una restauración; un fallo de escritura se informa. Sin ejecutar: `PlaybackService` (entrar, salir, abortar), controles de notificación y Bluetooth, cierre del proceso y los bloqueos de `MainActivity`. Casos 9 a 11 de `instrucciones-manuales.md` §G.
 
+## 17. Revisión integral y bienvenida (1 ene 2027, desde `76f2950`)
+
+**Método.** Lectura de los flujos A–H en el código y pruebas con sustitutos. Todos los fallos de la tabla se fundamentan por lectura; **ninguno se reprodujo en un teléfono**.
+
+| # | Escenario → efecto | Causa | Corrección | Prueba |
+|---|---|---|---|---|
+| 1 | Tras un error de reproducción, Play o tocar una canción en la lista no hacían nada; con la lista terminada, Play en Clásico tampoco | Solo Deck preparaba el reproductor o volvía al inicio | Un solo `sonar()` para Clásico, lista, cola de Deck, barra flotante y Deck (`Arranque`) | `ReglasPantallaTest` (regla; el cableado no se ejecuta) |
+| 2 | «Abrir con» y luego seguir usando la app: si Android recreaba la pantalla o se abría desde recientes, la lista actual se reemplazaba otra vez por ese archivo | `onCreate` atendía el mismo Intent sin mirar si era nuevo | `AperturaExterna.esPedidoNuevo`; `onNewIntent` no cambia | `ReglasPantallaTest` |
+| 3 | «Añadir» con el selector del sistema y pantalla recreada: reemplazaba en vez de sumar | `appendNext` no se guardaba | Se guarda en el estado de la pantalla | Sin prueba |
+| 4 | Barra flotante en radio: anterior/siguiente sin respuesta ni aviso | Llamaban directo al reproductor | Usan los mismos controles que la ventana (avisan) | Sin prueba |
+| 5 | «Mi música» mientras una emisora apenas conectaba decía que la música quedó en pausa (seguía sonando) y la emisora podía entrar después | El mensaje no miraba si la radio ya estaba puesta y el servicio no invalidaba el pedido | Mensaje propio y `volverAMiMusica` invalida el pedido pendiente | Sin prueba |
+| 6 | Girar el teléfono borraba las canciones marcadas en Mi música y el Deshacer/Rehacer del editor | Pantallas sin `configChanges` | Añadido a Mi música, Mis playlists y editor | Sin prueba |
+| 7 | Un respaldo alterado podía traer EQ, balance, ReplayGain, audio o guía con otro tipo y cerrar la app al leerlos | Faltaban en `SettingsCodec.TIPOS` | Tipos añadidos; un valor de otro tipo se rechaza y se informa | `cadaAjusteQueEscribeLaAppTieneSuTipo` |
+
+**Guía de bienvenida.** 11 páginas: Clásico/Deck, agregar música, ventana clásica, cola y playlists, editar y reconectar, skins y EQ, MilkDrop, otra app, radio, respaldos, permisos y dónde repetirla. `GUIDE_VERSION` sigue en 2: quien ya la completó no la ve sola otra vez; se abre en Ajustes → Ayuda. Botón «Saltar»/«Cerrar», descripción del avance y título de página para TalkBack. La nota de notificaciones solo aparece si falta el permiso.
+
+**Cobertura.**
+
+| Área | Leído | Probado (con sustitutos) | No probado |
+|---|---|---|---|
+| A. Inicio y datos | sí | restauración, ajustes, cola guardada | actualización sobre EXP, muerte del proceso |
+| B. Música y servicio | sí | cola, órdenes, estado | servicio, notificación, Bluetooth, temporizador, bibliotecas grandes |
+| C. Playlists y reconocimiento | sí | editor, reconocimiento, reconexión | pantallas, MediaStore/SAF reales |
+| D. Respaldos, M3U, CSV | sí (pantallas de respaldo, en parte) | motor, M3U, CSV | selector del sistema |
+| E. Skins y EQ | selector y accesos | cálculo y catálogo | imagen y sonido; no se cambió nada |
+| F. Visualizador y otra app | ciclo de vida de captura | — | todo en teléfono; no se cambió nada |
+| G. Deck | sí | modelo | interfaz, letra grande, TalkBack |
+| H. Radio | sí | directorio y reglas | consultas reales y reproducción |
+
+**Directorio de radio.** La página pública api.radio-browser.info (copia del 31 dic) confirma el descubrimiento de servidores, `User-Agent` con nombre y versión, y `name`, `order`, `reverse`, `limit`. La referencia completa de parámetros está en cada servidor y su acceso fue rechazado antes: **país, región, etiqueta, idioma, paginación e `is_https` no quedaron verificados**; no se ejecutó ninguna consulta de emisoras.
+
+**Quedan abiertos.** Límites de §16 (favoritas parciales sin recuperación, principal ilegible sin apartar, `id` repetidos). Si Android cierra el proceso, las marcas de Mi música y el Deshacer del editor se pierden (lo guardado en disco no).
+
+**Ejecutado:** 683 pruebas JVM en 60 clases sin fallos y con los mínimos cumplidos; 14 de cableado; tipos de `main` y `test` con `android.jar` 36 y sustitutos de Media3/AndroidX. **No ejecutado:** Gradle, lint, compilación Android, APK ni teléfono.
