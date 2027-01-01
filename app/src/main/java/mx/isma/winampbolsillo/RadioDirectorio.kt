@@ -111,7 +111,7 @@ class DirectorioRadio(
         filas(pedir(ruta, turno)).mapNotNull { x ->
             val o = x as? Map<*, *> ?: return@mapNotNull null
             val (c, n) = clave(o) ?: return@mapNotNull null
-            val total = (o["stationcount"] as? Number)?.toInt() ?: 0
+            val total = (o["stationcount"] as? Number)?.toInt() ?: (o["stationcount"] as? String)?.toIntOrNull() ?: 0
             if (total <= 0) null else Triple(c, n, total)
         }
 

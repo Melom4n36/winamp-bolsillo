@@ -484,3 +484,7 @@ Funciones nuevas; no reclasifica los hallazgos. Rama `experimental/barras-exp63`
 ## 14. Protección de favoritas de radio parcialmente legibles
 
 Un archivo local de emisoras podía contener entradas descartadas al interpretar y aun así considerarse legible; una edición o restauración posterior podía reescribirlo sin esos datos. Se rechaza la lectura parcial para operaciones sobre el archivo local, sin cambiar principal ni copia. Se añaden pruebas para edición y restauración. La consulta de la API se contrastó con su documentación oficial. **Pruebas, compilación Android y teléfono no ejecutados en este entorno**; deben ejecutarse antes de aceptar la candidata.
+
+## 15. Catálogo de radio: conteos como texto
+
+El lector de países y filtros admitía solo un conteo numérico; la documentación de Radio Browser también ejemplifica valores como texto. Se acepta cualquiera de los dos formatos. Se ajustó la prueba del directorio con respuestas simuladas. No se ejecutó la prueba ni se consultaron emisoras reales.

@@ -82,8 +82,8 @@ class RadioDirectorioTest {
     @Test fun paises_regiones_y_filtros_ignoran_datos_incompletos() {
         val red = Red {
             when {
-                "/json/countries" in it -> """[{"name":"Mexico","iso_3166_1":"mx","stationcount":7},{"name":"Sin código","stationcount":2},{"name":"Vacío","iso_3166_1":"VA","stationcount":0}]"""
-                "/json/tags" in it -> """[{"name":"pop","stationcount":5},{"name":"","stationcount":5}]"""
+                "/json/countries" in it -> """[{"name":"Mexico","iso_3166_1":"mx","stationcount":"7"},{"name":"Sin código","stationcount":2},{"name":"Vacío","iso_3166_1":"VA","stationcount":0}]"""
+                "/json/tags" in it -> """[{"name":"pop","stationcount":"5"},{"name":"","stationcount":5}]"""
                 "/json/languages" in it -> """[{"name":"spanish","stationcount":4}]"""
                 else -> "[" + fila("a", extra = ""","state":"Jalisco"""") + "," + fila("b", extra = ""","state":"Jalisco"""") + "," + fila("c") + "]"
             }
