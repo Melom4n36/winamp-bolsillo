@@ -98,6 +98,8 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
             textSize = 12f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
             setPadding(dp(8), dp(8), dp(8), dp(8))
             setOnClickListener { host.onClose() }
+            minHeight = dp(44)
+            contentDescription = "Lista de reproducción. Toca para cerrarla"
         }
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         tip.apply {
@@ -141,12 +143,12 @@ class PlaylistPanel(context: Context, private val host: Host) : LinearLayout(con
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        val add = btn("+ AGREGAR"); add.setOnClickListener { host.onAdd(it) }
-        val rem = btn("− QUITAR"); rem.setOnClickListener { host.onRemove(it) }
-        val lst = btn("☰ LISTAS"); lst.setOnClickListener { host.onLists(it) }
-        footer.addView(add, LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(4) })
-        footer.addView(rem, LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(4) })
-        footer.addView(lst, LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(4) })
+        val add = btn("+ AGREGAR"); add.setOnClickListener { host.onAdd(it) }; add.contentDescription = "Agregar música"
+        val rem = btn("− QUITAR"); rem.setOnClickListener { host.onRemove(it) }; rem.contentDescription = "Quitar canciones o vaciar la lista"
+        val lst = btn("☰ LISTAS"); lst.setOnClickListener { host.onLists(it) }; lst.contentDescription = "Guardar o abrir playlists"
+        footer.addView(add, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
+        footer.addView(rem, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
+        footer.addView(lst, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
         footer.addView(totalText, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         totalText.textSize = 12f
         totalText.setPadding(dp(4), 0, dp(4), 0)

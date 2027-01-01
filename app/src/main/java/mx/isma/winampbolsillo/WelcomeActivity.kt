@@ -54,7 +54,7 @@ class WelcomeActivity : ComponentActivity() {
                 "Arriba está el reproductor, dibujado con el skin que elijas. Funciona como el original.",
                 R.drawable.ic_k_palette, K.TERRACOTA, listOf(
                     Tip(R.drawable.ic_k_player_play, "Anterior, Play, Pausa, Detener y Siguiente, como siempre."),
-                    Tip(R.drawable.ic_k_palette, "Toca la barra de título (o el botón Skin de abajo) para cambiar de skin. Trae 48 incluidos."),
+                    Tip(R.drawable.ic_k_palette, "Toca la barra de título (o el botón Skin de abajo) para cambiar de skin. Trae 67 incluidos y puedes buscarlos por nombre."),
                     Tip(null, "Desliza la barra larga para adelantar la canción. Las pequeñas son volumen y balance."),
                     Tip(null, "Toca el reloj para ver el tiempo restante."),
                     Tip(R.drawable.ic_k_adjustments_horizontal, "EQ abre el ecualizador; toca Presets para ajustes listos como Rock o Pop."),

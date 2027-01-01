@@ -31,11 +31,15 @@ class BarButton(context: Context, icon: Int, label: String, private val accent: 
 
     var text: CharSequence
         get() = txt.text
-        set(v) { txt.text = v; txt.visibility = if (v.isEmpty()) GONE else VISIBLE }
+        set(v) {
+            // El lector de pantalla sigue a la etiqueta visible, salvo en los botones con descripción propia.
+            if (v.isNotEmpty() && (contentDescription.isNullOrEmpty() || contentDescription.toString() == txt.text.toString())) contentDescription = v
+            txt.text = v; txt.visibility = if (v.isEmpty()) GONE else VISIBLE
+        }
 
     /** true = activado (color de acento); false = normal; null = atenuado (función apagada). */
     var on: Boolean? = false
-        set(v) { field = v; paint() }
+        set(v) { field = v; isSelected = v == true; paint() }
 
     init {
         orientation = VERTICAL

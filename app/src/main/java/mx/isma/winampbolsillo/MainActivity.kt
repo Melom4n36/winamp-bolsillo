@@ -923,6 +923,7 @@ class MainActivity : ComponentActivity() {
         mainWin.contentDescription = "Reproductor"
         ViewCompat.addAccessibilityAction(mainWin, "Abrir o cerrar el ecualizador") { _, _ -> mainListener.onEq(); true }
         ViewCompat.addAccessibilityAction(mainWin, "Abrir o cerrar la lista") { _, _ -> mainListener.onPlaylist(); true }
+        ViewCompat.addAccessibilityAction(mainWin, "Abrir mi música") { _, _ -> openLibrary.launch(Intent(this, LibraryActivity::class.java)); true }
         ViewCompat.addAccessibilityAction(eqWin, "Activar o desactivar el ecualizador") { _, _ ->
             EqSettings.enabled = !EqSettings.enabled
             EqSettings.changed()
@@ -936,7 +937,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun describirEq() {
-        eqWin.contentDescription = if (EqSettings.enabled) "Ecualizador activado" else "Ecualizador desactivado"
+        eqWin.contentDescription = (if (EqSettings.enabled) "Ecualizador activado" else "Ecualizador desactivado") +
+            ". " + PresetActual.titulo(EqSettings.gainsDb, EqSettings.preampDb, true)
     }
 
     // ---------- Ecualizador ----------
@@ -1424,25 +1426,8 @@ class MainActivity : ComponentActivity() {
         applySkin(f)
     }
 
-    private fun showSkinMenu(anchor: View) {
-        val menu = PopupMenu(this, anchor)
-        val files = Skin.installed(this)
-        val current = prefs.getString("skin", "") ?: ""
-        menu.menu.add(0, 1, 0, "Importar skins (.wsz)…")
-        menu.menu.add(0, 2, 1, (if (current.isEmpty()) "● " else "") + "Skin clásico (base)")
-        files.forEachIndexed { i, f ->
-            menu.menu.add(0, 100 + i, 2 + i, (if (f.name == current) "● " else "") + f.nameWithoutExtension.replace('_', ' '))
-        }
-        menu.setOnMenuItemClickListener { item ->
-            when (val id = item.itemId) {
-                1 -> importSkins.launch(arrayOf("*/*"))
-                2 -> applySkin(null)
-                else -> files.getOrNull(id - 100)?.let { applySkin(it) }
-            }
-            true
-        }
-        menu.show()
-    }
+    private fun showSkinMenu(anchor: View) = SkinSelector.mostrar(
+        this, prefs.getString("skin", "") ?: "", aplicar = { applySkin(it) }, importar = { importSkins.launch(arrayOf("*/*")) })
 
     // ---------- Presets ----------
     private fun showPreset(i: Int) {
@@ -1578,7 +1563,7 @@ class MainActivity : ComponentActivity() {
         // Fila del preset: ◀ [categoría / nombre] ▶ ★ candado
         val prow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         prow.addView(BarButton(this, R.drawable.ic_k_chevron_left, "").apply { contentDescription = "Preset anterior"; setOnClickListener { viz.previous() } },
-            LinearLayout.LayoutParams(dp(42), dp(44)))
+            LinearLayout.LayoutParams(dp(44), dp(48)))
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
             setPadding(dp(10), dp(3), dp(10), dp(4))
@@ -1596,7 +1581,7 @@ class MainActivity : ComponentActivity() {
         info.setOnClickListener { showCollectionMenu(it) }
         prow.addView(info, LinearLayout.LayoutParams(0, WRAP, 1f))
         prow.addView(BarButton(this, R.drawable.ic_k_chevron_right, "").apply { contentDescription = "Preset siguiente"; setOnClickListener { viz.next() } },
-            LinearLayout.LayoutParams(dp(42), dp(44)))
+            LinearLayout.LayoutParams(dp(44), dp(48)))
         favBtn = BarButton(this, R.drawable.ic_k_star, "", K.MOSTAZA).apply { contentDescription = "Favorito"; setOnClickListener { toggleFavorite() } }
         lockBtn = BarButton(this, R.drawable.ic_k_lock_open, "", K.TERRACOTA).apply {
             contentDescription = "Bloquear preset"
@@ -1605,8 +1590,8 @@ class MainActivity : ComponentActivity() {
                 toast(if (viz.locked) "Preset bloqueado: no cambiará solo" else "Cambio automático de preset activado")
             }
         }
-        prow.addView(favBtn, LinearLayout.LayoutParams(dp(42), dp(44)))
-        prow.addView(lockBtn, LinearLayout.LayoutParams(dp(42), dp(44)))
+        prow.addView(favBtn, LinearLayout.LayoutParams(dp(44), dp(48)))
+        prow.addView(lockBtn, LinearLayout.LayoutParams(dp(44), dp(48)))
         p.addView(prow)
 
         // Fila de herramientas
@@ -1704,6 +1689,7 @@ class MainActivity : ComponentActivity() {
             else -> "Dormir"
         }
         sleepBtn.on = SleepTimer.active
+        sleepBtn.contentDescription = if (SleepTimer.active) "Temporizador para dormir: ${sleepBtn.text}" else "Temporizador para dormir"
     }
 
     // ---------- Barra flotante (horizontal, MilkDrop a pantalla completa) ----------
