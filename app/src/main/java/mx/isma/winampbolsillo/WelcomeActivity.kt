@@ -112,7 +112,7 @@ class WelcomeActivity : ComponentActivity() {
                     Tip(R.drawable.ic_k_star, "Puedes ver esta guía otra vez en Ajustes → Ayuda → Ver la guía de bienvenida."),
                     Tip(R.drawable.ic_k_settings, "Si algo falla, usa Ajustes → Reportar un problema."),
                 ),
-                if (pideNotificaciones()) "Al tocar Empezar, Android te preguntará si permites las notificaciones." else null),
+                if (ReglasBienvenida.pedirPermiso(yaVista, pideNotificaciones())) "Al tocar Empezar, Android te preguntará si permites las notificaciones." else null),
         )
     }
 
@@ -231,7 +231,7 @@ class WelcomeActivity : ComponentActivity() {
         progress.contentDescription = "Página ${i + 1} de ${pages.size}"
         back.visibility = if (i == 0) android.view.View.INVISIBLE else android.view.View.VISIBLE
         skip.visibility = if (i == pages.lastIndex) android.view.View.INVISIBLE else android.view.View.VISIBLE
-        next.text = when (i) { 0 -> "Empezar la guía"; pages.lastIndex -> "Empezar"; else -> "Siguiente" }
+        next.text = when (i) { 0 -> "Empezar la guía"; pages.lastIndex -> ReglasBienvenida.botonFinal(yaVista); else -> "Siguiente" }
         if (!animate) { fill(); return }
         val shift = dp(40).toFloat() * if (forward) 1 else -1
         content.animate().cancel()
@@ -297,7 +297,7 @@ class WelcomeActivity : ComponentActivity() {
 
     /** Último paso: pedir el permiso de notificaciones (si hace falta) y cerrar la guía. */
     private fun start() {
-        if (pideNotificaciones()) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else finishGuide()
+        if (ReglasBienvenida.pedirPermiso(yaVista, pideNotificaciones())) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else finishGuide()
     }
 
     private fun finishGuide() {

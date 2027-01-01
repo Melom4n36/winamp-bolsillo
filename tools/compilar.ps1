@@ -986,6 +986,13 @@ $pend = @($Verificaciones | Where-Object { $_.estado -eq 'pendiente' })
 $estado = 'fallo'
 if ($script:CodigoSalida -eq 0) { $estado = $(if ($fallos.Count -gt 0) { 'fallo' } elseif ($pend.Count -gt 0) { 'compilado_con_verificaciones_pendientes' } else { 'verificado' }) }
 $Resumen.fin = (Get-Date).ToString('o')
+# Qué código se compiló: sin esto no se sabe a qué commit corresponde el APK.
+try {
+    $c = Git-Seguro @('rev-parse', 'HEAD')
+    if ($c.Codigo -eq 0) { $Resumen.commit = "$($c.Salida)".Trim() }
+    $s = Git-Seguro @('status', '--porcelain', '--untracked-files=no')
+    if ($s.Codigo -eq 0) { $Resumen.cambios_sin_confirmar = [bool]"$($s.Salida)".Trim() }
+} catch { }
 $Resumen.estado_general = $estado
 $Resumen.verificaciones = @($Verificaciones)
 try {

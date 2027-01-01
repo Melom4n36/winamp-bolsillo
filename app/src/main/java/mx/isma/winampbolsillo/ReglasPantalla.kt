@@ -23,3 +23,9 @@ object AperturaExterna {
      */
     fun esPedidoNuevo(pantallaRecreada: Boolean, banderas: Int) = !pantallaRecreada && banderas and DESDE_RECIENTES == 0
 }
+
+/** Abrir la guía desde Ayuda es consultarla: se cierra, sin volver a pedir permisos. */
+object ReglasBienvenida {
+    fun botonFinal(yaVista: Boolean) = if (yaVista) "Cerrar" else "Empezar"
+    fun pedirPermiso(yaVista: Boolean, falta: Boolean) = falta && !yaVista
+}

@@ -30,4 +30,11 @@ class ReglasPantallaTest {
         assertFalse(AperturaExterna.esPedidoNuevo(pantallaRecreada = true, banderas = 0))
         assertFalse(AperturaExterna.esPedidoNuevo(pantallaRecreada = false, banderas = 0x10000000 or AperturaExterna.DESDE_RECIENTES))
     }
+
+    @Test fun desdeAyudaLaGuiaSeCierraSinPedirPermisos() {
+        org.junit.Assert.assertEquals("Cerrar", ReglasBienvenida.botonFinal(true))
+        org.junit.Assert.assertEquals("Empezar", ReglasBienvenida.botonFinal(false))
+        assertFalse(ReglasBienvenida.pedirPermiso(yaVista = true, falta = true))
+        assertTrue(ReglasBienvenida.pedirPermiso(yaVista = false, falta = true))
+    }
 }
