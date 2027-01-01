@@ -101,6 +101,8 @@ class PlaybackService : MediaLibraryService() {
             player.setMediaItems(l.uris.map { itemFor(it) }, l.index, l.positionMs)
             player.prepare()
         }
+        QueueStore.avisoDeFallo = { h.post { toast("No pude guardar la cola. La música sigue; lo volveré a intentar.") } }
+        recargarCola = ::recargarDeDisco
         // Restaurar aleatorio/repetición/volumen (AUD-08). No toca la cola ni inicia la reproducción.
         val sp = getSharedPreferences("winamp", MODE_PRIVATE)
         val e = EstadoReproductor.estado(
@@ -230,7 +232,22 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun soltarCola() { if (cola === colaPropia) cola = null }
+    private fun soltarCola() { if (cola === colaPropia) { cola = null; recargarCola = null } }
+
+    /**
+     * Pone en el reproductor la cola que está en disco, aquí y en el acto (no por mensaje desde la pantalla): así, cuando
+     * se reabre la escritura, la cola vieja ya no existe en memoria (KOS-18).
+     */
+    private fun recargarDeDisco(): Boolean {
+        val p = exo ?: return false
+        val l = QueueStore.load(this)
+        if (l == null || l.uris.isEmpty()) p.clearMediaItems()
+        else {
+            p.setMediaItems(l.uris.map { itemFor(it) }, l.index.coerceIn(0, l.uris.size - 1), l.positionMs)
+            p.prepare()
+        }
+        return true
+    }
 
     private fun savePos() {
         val p = exo ?: return
@@ -316,6 +333,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         h.removeCallbacks(posTicker)
         savePos()
+        QueueStore.avisoDeFallo = null
         soltarCola()
         SleepTimer.detach()
         session?.run {
@@ -331,6 +349,10 @@ class PlaybackService : MediaLibraryService() {
 
         /** La cola del servicio vivo, o null. Solo se usa en el hilo principal. */
         var cola: ReproductorCola? = null
+            private set
+
+        /** Recarga la cola desde disco en el servicio vivo; false si no pudo. Solo hilo principal. */
+        var recargarCola: (() -> Boolean)? = null
             private set
     }
 }

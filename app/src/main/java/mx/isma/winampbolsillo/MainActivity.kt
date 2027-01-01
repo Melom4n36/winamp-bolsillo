@@ -214,8 +214,12 @@ class MainActivity : ComponentActivity() {
     private fun runImport(work: () -> PresetLibrary.ImportResult) {
         toast("Importando…")
         Thread {
-            val r = runCatching(work).getOrNull()
+            // Escribe en carpetas que una restauración intercambia: no se importa mientras haya una en curso o sin resolver.
+            var r: PresetLibrary.ImportResult? = null
+            val abierta = ColaGuard.intentarEscribir { r = runCatching(work).getOrNull() }
             runOnUiThread {
+                val r = r
+                if (!abierta) { toast(PlaylistStore.RESTAURANDO); return@runOnUiThread }
                 if (r == null) { toast("No pude leer ese archivo"); return@runOnUiThread }
                 var msg = "${r.presets} preset(s) y ${r.textures} textura(s) importados"
                 if (r.textures > 0) msg += ". Cierra y abre la app para usar las texturas nuevas"
@@ -764,6 +768,7 @@ class MainActivity : ComponentActivity() {
                 Thread {
                     val r = Backup.recuperar(this)
                     runOnUiThread {
+                        finishQueueReload()            // solo hace algo si la recuperación se logró
                         if (r.fallida || r.huboInterrupcion) showRecovery(r)
                         else android.app.AlertDialog.Builder(this).setTitle("Sin restauraciones pendientes en el registro")
                             .setMessage("El registro no muestra nada por deshacer, pero eso no prueba que todo esté bien: revisa tus listas y ajustes antes de seguir.")
@@ -782,10 +787,9 @@ class MainActivity : ComponentActivity() {
      * Si la cola restaurada está vacía, se vacía también la del reproductor: la vieja no debe sobrevivir en memoria.
      */
     private fun finishQueueReload(): Boolean = ColaGuard.completarRecarga {
-        val c = controller ?: return@completarRecarga false
-        val l = QueueStore.load(this)
-        if (l == null || l.uris.isEmpty()) c.clearMediaItems() else restoreQueue(c)
-        true
+        val ok = controller != null && PlaybackService.recargarCola?.invoke() == true
+        if (ok) stopped = false
+        ok
     }
 
     /**
@@ -797,8 +801,11 @@ class MainActivity : ComponentActivity() {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Una restauración interrumpida NO se pudo deshacer")
                 .setMessage(rec.detalle + "\n\nTus datos pueden estar a medias. Mientras no se resuelva, la app no restaurará ni respaldará nada más. " +
-                    "Lo anterior sigue guardado dentro de la app. Toca «Reintentar»; si vuelve a fallar, mándame este texto.")
-                .setPositiveButton("Reintentar") { _, _ -> Thread { val r = Backup.recuperar(this); runOnUiThread { showRecovery(r) } }.start() }
+                    "Lo anterior sigue guardado dentro de la app y no se guardará ningún cambio en tus listas ni en la cola. " +
+                    "Toca «Reintentar»; si vuelve a fallar, mándame este texto.")
+                .setPositiveButton("Reintentar") { _, _ ->
+                    Thread { val r = Backup.recuperar(this); runOnUiThread { finishQueueReload(); showRecovery(r) } }.start()
+                }
                 .setNegativeButton("Cerrar", null)
                 .setCancelable(false)
                 .show()
@@ -1090,7 +1097,8 @@ class MainActivity : ComponentActivity() {
                 if (name.isEmpty()) { toast("Ponle un nombre"); return@setPositiveButton }
                 // Si ya existe (sin distinguir mayúsculas), se avisa ANTES de reemplazar; cancelar conserva la anterior.
                 val existente = PlaylistStore.existing(this, name)
-                if (existente != null) confirmarSobrescribir(existente) else guardarCola(name)
+                if (existente != null) confirmarSobrescribir(existente)
+                else PlaylistStore.problemaDeNombre(this, name)?.let { toast(it) } ?: guardarCola(name)
             }
             .setNegativeButton("Cancelar", null)
             .show()
@@ -1109,11 +1117,12 @@ class MainActivity : ComponentActivity() {
     private fun guardarCola(name: String) {
         val uris = currentUris()
         val app = applicationContext
+        val marca = ColaGuard.marca()
         Thread {
             // Primero se guarda con lo que ya se sabe de la cola; lo que falte se anota después.
             val r = runCatching {
                 val datos = Reconocimiento.alinear(uris, QueueStore.load(app)?.pistas)
-                PlaylistStore.save(app, name, uris, pistas = datos).also { ok ->
+                PlaylistStore.save(app, name, uris, pistas = datos, marca = marca).also { ok ->
                     if (ok) PlaylistStore.archivo(app, name)?.let { Completado.pedir(app, it) }
                 }
             }
@@ -1163,24 +1172,26 @@ class MainActivity : ComponentActivity() {
             var last: java.io.File? = null
             val dir = Skin.dir(this)
             var invalidas = 0
-            for (u in uris) {
-                // Se lee el contenido (acotado) y se decide todo con la identidad del ORIGEN antes de resolver colisiones.
-                // La validez exige que el recurso principal DECODIFIQUE con BitmapFactory (decodificaImagen), no solo
-                // que tenga bytes, para rechazar una skin visualmente inválida.
-                val bytes = runCatching {
-                    contentResolver.openInputStream(u)?.use { it.readBytesLimit(MAX_SKIN_BYTES) }
-                }.getOrNull() ?: continue
-                val nombreBase = SkinImport.nombreArchivo(displayName(u))
-                when (SkinImport.decidir(displayName(u), bytes, ::decodificaImagen) { java.io.File(dir, it).exists() }) {
-                    is SkinImport.Resultado.SaltarRetirada -> retiradas++       // no se importa, no aparece, no se aplica
-                    is SkinImport.Resultado.Rechazar -> invalidas++             // inválida/vacía: nada del usuario se toca
-                    is SkinImport.Resultado.Importar -> {
-                        // Se escribe el contenido en un temporal .part (que el selector NO lista) y solo cuando está
-                        // completo se COLOCA con un movimiento atómico a un nombre libre. Así una escritura fallida no
-                        // deja un archivo parcial en el selector, y nunca se sobrescribe ni borra una copia existente,
-                        // incluso ante una colisión aparecida entre la comprobación y la escritura (Files.move sin REPLACE).
-                        val out = colocarSinColision(bytes, dir, nombreBase)
-                        if (out != null) { n++; last = out } else invalidas++
+            val abierta = ColaGuard.intentarEscribir {
+                for (u in uris) {
+                    // Se lee el contenido (acotado) y se decide todo con la identidad del ORIGEN antes de resolver colisiones.
+                    // La validez exige que el recurso principal DECODIFIQUE con BitmapFactory (decodificaImagen), no solo
+                    // que tenga bytes, para rechazar una skin visualmente inválida.
+                    val bytes = runCatching {
+                        contentResolver.openInputStream(u)?.use { it.readBytesLimit(MAX_SKIN_BYTES) }
+                    }.getOrNull() ?: continue
+                    val nombreBase = SkinImport.nombreArchivo(displayName(u))
+                    when (SkinImport.decidir(displayName(u), bytes, ::decodificaImagen) { java.io.File(dir, it).exists() }) {
+                        is SkinImport.Resultado.SaltarRetirada -> retiradas++       // no se importa, no aparece, no se aplica
+                        is SkinImport.Resultado.Rechazar -> invalidas++             // inválida/vacía: nada del usuario se toca
+                        is SkinImport.Resultado.Importar -> {
+                            // Se escribe el contenido en un temporal .part (que el selector NO lista) y solo cuando está
+                            // completo se COLOCA con un movimiento atómico a un nombre libre. Así una escritura fallida no
+                            // deja un archivo parcial en el selector, y nunca se sobrescribe ni borra una copia existente,
+                            // incluso ante una colisión aparecida entre la comprobación y la escritura (Files.move sin REPLACE).
+                            val out = colocarSinColision(bytes, dir, nombreBase)
+                            if (out != null) { n++; last = out } else invalidas++
+                        }
                     }
                 }
             }
@@ -1191,7 +1202,7 @@ class MainActivity : ComponentActivity() {
                     retiradas > 0 -> "Esa skin está retirada de la colección"
                     else -> "No pude leer esos archivos como skins .wsz"
                 }
-                toast(msg)
+                toast(if (abierta) msg else PlaylistStore.RESTAURANDO)
                 last?.let { applySkin(it, importToken) }   // aplica solo si no hubo una selección posterior
             }
         }.start()
@@ -1712,6 +1723,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun keepPermission(uri: Uri) {
+        LiberacionPermisos.recienTomado(uri.toString())
         val ok = runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
         if (!ok) toast("Android no guardó el permiso de esta música: dejará de sonar al cerrar la app. Revisa Ajustes → Acceso a tu música.")
     }

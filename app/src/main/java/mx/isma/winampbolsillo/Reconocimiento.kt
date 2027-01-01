@@ -232,6 +232,7 @@ class CompletarReconocimiento(
             .filter { it.name != menos }.sortedBy { it.name }.mapNotNull { leer(it)?.pistas })
 
     fun archivo(nombre: String, cancelado: () -> Boolean = { false }, progreso: (Int, Int) -> Unit = { _, _ -> }): ResultadoCompletado {
+        val marca = ColaGuard.marca()          // si hay una restauración por medio, lo averiguado ya no vale (KOS-17)
         val f = File(dirListas, nombre)
         val doc = leer(f) ?: return ResultadoCompletado(EstadoCompletado.NO_EXISTE, 0, 0, 0, 0)
         val actuales = Reconocimiento.alinear(doc.uris, doc.pistas)
@@ -246,7 +247,7 @@ class CompletarReconocimiento(
         fun volcar(): EstadoCompletado? {
             if (halladas.isEmpty()) return null
             var estado: EstadoCompletado? = null
-            val abierta = ColaGuard.intentarEscribir {
+            val abierta = ColaGuard.escribirVigente(marca) {
                 CandadoListas.con {
                     val ahora = leer(f) ?: run { estado = EstadoCompletado.NO_EXISTE; return@con }   // borrada: no reaparece
                     val antes = Reconocimiento.alinear(ahora.uris, ahora.pistas)

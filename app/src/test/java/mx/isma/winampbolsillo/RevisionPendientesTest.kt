@@ -330,7 +330,8 @@ class RevisionPendientesTest {
         val elegida = cand("n", b = 2000, h = null)
         val p = pend("L.json", 0, listOf("u"), elegida)
         val m = Reconectar.aplicar(d, p, elegida)!!.pistas!![0]
-        assertEquals(2000L, m.bytes); assertNull(m.huella); assertEquals("T", m.titulo)
+        assertEquals(2000L, m.bytes); assertNull(m.huella)
+        assertNull(m.titulo); assertEquals("T", m.original!!.titulo)       // el título era del otro archivo (KOS-06)
     }
 
     // ---------------- Cancelar y compatibilidad
@@ -375,7 +376,7 @@ class RevisionPendientesTest {
     @Test fun editar_una_lista_guardada_no_altera_la_cola_en_curso() {
         val dir = carpeta()
         val repo = PlaylistRepo(dir)
-        repo.save(CUR, listOf("c1", "c2"), 1, 500)
+        ContenidoCola.guardar(dir, dir.parentFile, listOf("c1", "c2"), 1, 500)      // la cola solo la escribe este camino
         val antes = File(dir, CUR).readBytes()
         repo.save("Mezcla", listOf("o1"), 0, 0)
         assertTrue(File(dir, CUR).readBytes().contentEquals(antes))

@@ -23,9 +23,10 @@ object Permisos {
         var canciones = 0
         var sin = 0
         val afectadas = ArrayList<String>()
-        val listas = PlaylistStore.names(context) + PlaylistStore.CURRENT
+        // null = la lista en curso, que no se alcanza por nombre.
+        val listas: List<String?> = PlaylistStore.names(context) + null
         for (n in listas) {
-            val l = PlaylistStore.load(context, n) ?: continue
+            val l = (if (n == null) PlaylistStore.loadCola(context) else PlaylistStore.load(context, n)) ?: continue
             var malas = 0
             for (u in l.uris) {
                 canciones++
@@ -36,25 +37,22 @@ object Permisos {
                 if (!ok) malas++
             }
             sin += malas
-            if (malas > 0) afectadas.add(if (n == PlaylistStore.CURRENT) "lista en curso" else n)
+            if (malas > 0) afectadas.add(n ?: "lista en curso")
         }
         return Reporte(granted.size, trees.size, granted.size - trees.size, canciones, sin, afectadas)
     }
 
-    /** Suelta los permisos de archivos sueltos que ya no aparecen en ninguna lista. */
-    fun liberarSobrantes(context: Context): Int {
-        val usados = HashSet<String>()
-        for (n in PlaylistStore.names(context) + PlaylistStore.CURRENT) PlaylistStore.load(context, n)?.uris?.let { usados.addAll(it) }
-        var n = 0
-        for (p in context.contentResolver.persistedUriPermissions) {
-            if (p.uri.pathSegments.firstOrNull() == "tree") continue
-            if (p.uri.toString() !in usados) {
-                runCatching { context.contentResolver.releasePersistableUriPermission(p.uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                n++
-            }
-        }
-        return n
-    }
+    /** Suelta los permisos de archivos sueltos que ya no aparecen en ninguna lista. Ver [LiberacionPermisos]. */
+    fun liberarSobrantes(context: Context): Int = LiberacionPermisos.soltar(
+        java.io.File(context.filesDir, "playlists").apply { mkdirs() }, context.filesDir,
+        persistidas = {
+            context.contentResolver.persistedUriPermissions.map { it.uri }
+                .filter { it.pathSegments.firstOrNull() != "tree" }.map { it.toString() }
+        },
+        soltarUna = { u ->
+            runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(u), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        },
+    )
 
     fun texto(r: Reporte): String = buildString {
         when {

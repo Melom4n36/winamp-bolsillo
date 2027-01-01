@@ -314,3 +314,26 @@ Sobre `3f521d4`. No reclasifica los 71 hallazgos.
 - **Límites:** intercambiar dos copias idénticas no cambia ninguna dirección, así que el historial se queda en su posición. Cargar sobre la cola una lista que se parece a ella como una sola operación no se distingue de esa operación. Con más de 64 formas de explicar un movimiento no se reparte ningún historial.
 - **Pruebas:** 13 nuevas en `ReconocimientoTest` (19 → 32; mínimo actualizado), incluida una que compara la regla con la enumeración de todas las operaciones en colas cortas.
 - **Sin cambios:** formato de listas y respaldos, audio, skins, presets, Normalizada y `PlaybackService`. Ninguna pantalla lee `original` todavía.
+
+## 8. Consolidación final · Bloque 1/6: integridad de playlists y cola (1 ene 2027)
+
+Sobre `83d1f57`. Hallazgos KOS señalados por ChatGPT. No reclasifica los 71 de §3.
+
+| ID | Resultado sobre `83d1f57` | Cómo se comprobó | Corrección |
+|---|---|---|---|
+| KOS-01 | Confirmado: tras una recuperación fallida la compuerta quedaba abierta | Prueba JVM con `RestoreEngine` real y la condición de `Backup.recuperar` | `ColaGuard.trasRecuperar`: fallo = bloqueado; logro posterior = espera la recarga de la cola. También se bloquean importaciones de skins y presets |
+| KOS-02 | Confirmado: guardar, borrar o renombrar «_en_curso.json» actuaba sobre la cola | 3 pruebas JVM | Por nombre nunca se llega a la cola; el nombre queda reservado |
+| KOS-03 | Confirmado por lectura (`runCatching` sin tratamiento) | Lectura; el estado nuevo se prueba con un fallo real de disco | `GuardadoCola`: queda pendiente, avisa una vez por racha, reintenta cada 30 s y con el siguiente guardado |
+| KOS-06 | Confirmado | Prueba JVM | Al elegir otro archivo se vacían título y artista; quedan en `original` |
+| KOS-08 | Confirmado: `borrar` terminaba sin avisar con el archivo intacto | Prueba JVM con archivo inmutable | Resultado real (borrada / no existe / fallo); pendientes y `.bak` solo si se borró |
+| KOS-09 | Confirmado: «Guardar cola» saltaba las reglas de nombre; dos listas con igual nombre dejaban una inalcanzable | 2 pruebas JVM | Mismas reglas al estrenar por cualquier camino; duplicadas visibles como «Nombre (2)» sin reescribirlas; borrar y renombrar por archivo |
+| KOS-17 | Confirmado: escritura antigua aplicada tras restaurar; datos de antes escritos en la lista restaurada | 2 pruebas JVM | Marca de generación tomada al pedir (cola, guardar cola, completar datos, reconectar) |
+| KOS-18 (recarga) | Reproducido solo como modelo: se abría la compuerta tras una carga asíncrona | Prueba del modelo de datos, no del servicio | El servicio recarga su propia cola en el acto. **Sin prueba automática** |
+| KOS-18 (permisos) | Confirmado por lectura: con restauración a medias o lista ilegible se soltaban permisos; también uno recién tomado | Lectura; la regla nueva tiene pruebas JVM | `LiberacionPermisos`: ante la duda no suelta ninguno; protege historial, pendientes y recién tomados |
+
+- **Descartado:** que el editor escriba a caballo de una restauración (por lectura: no se puede restaurar con el editor encima).
+- **Prueba anterior corregida:** `tras_confirmar_los_datos_guardados_describen_el_archivo_elegido` exigía conservar el título tras elegir otro archivo (el defecto KOS-06). Otra preparaba la cola con `save(CUR)`; ahora usa el camino de producción.
+- **Datos existentes:** sin cambio de formato ni migración. Una lista antigua con el nombre reservado se sigue abriendo, renombrando y borrando. Las entradas que ya arrastraban un título ajeno no se tocan.
+- **Límites:** (1) si el registro de restauración es ilegible, listas y cola quedan de solo lectura sin salida dentro de la app; (2) ajustes cambiados durante ese bloqueo se pierden al lograr deshacer; (3) lo pendiente de la cola vive en memoria: se pierde si muere el proceso; (4) cambios hechos durante una restauración no se guardan; (5) una lista dañada y no repuesta detiene la liberación de permisos; (6) «Nombre (2)» puede volver a «Nombre» si se borra la primera.
+- **Verificado:** 540 pruebas JVM (19 nuevas) y 9 de cableado, con sustitutos de Android/Media3; tipos contra `android.jar` con sustitutos para AndroidX (incluye `Permisos`).
+- **No verificado:** compilación Android (`MainActivity` y `PlaybackService` solo revisados por lectura), lint, Gradle y teléfono.

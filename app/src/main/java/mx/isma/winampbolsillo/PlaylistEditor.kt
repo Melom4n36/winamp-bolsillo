@@ -104,8 +104,11 @@ object CandadoListas {
     fun esperando(hilo: Thread): Boolean = lock.hasQueuedThread(hilo)
 }
 
+/** Qué pasó de verdad al borrar una playlist. */
+enum class Borrado { BORRADA, NO_EXISTE, FALLO }
+
 /** [base]: carpeta de la app donde viven los pendientes; con ella, borrar o estrenar un archivo limpia los de ese nombre. */
-class PlaylistRepo(private val dir: File, private val base: File? = null) {
+class PlaylistRepo(private val dir: File, private val base: File? = null, private val eliminar: (File) -> Unit = { it.delete() }) {
     init { dir.mkdirs() }
 
     class Cargada(val nombre: String?, val uris: List<String>, val index: Int, val positionMs: Long, val pistas: List<TrackMeta>? = null)
@@ -119,15 +122,36 @@ class PlaylistRepo(private val dir: File, private val base: File? = null) {
     private fun mostrado(f: File): String = doc(f)?.nombre ?: f.name.removeSuffix(".json")
 
     /**
+     * Cada lista con el nombre con el que se ve, que es ÚNICO sin distinguir mayúsculas. Si dos archivos guardan el mismo
+     * nombre (pasa al combinar un respaldo), la segunda se muestra como «Nombre (2)» para poder alcanzarla; no se
+     * escribe nada en disco. El orden es el del nombre de archivo, así que es estable (KOS-09).
+     */
+    private fun etiquetas(): List<Pair<File, String>> {
+        val todas = candidatas().sortedBy { it.name.removeSuffix(".json") }.map { it to mostrado(it) }
+        val guardados = todas.mapTo(HashSet()) { it.second.lowercase() }
+        val dados = HashSet<String>()
+        return todas.map { (f, m) ->
+            var e = m
+            if (!dados.add(m.lowercase())) {
+                var n = 2
+                while ("$m ($n)".lowercase() in guardados || "$m ($n)".lowercase() in dados) n++
+                e = "$m ($n)"
+                dados.add(e.lowercase())
+            }
+            f to e
+        }
+    }
+
+    /**
      * El archivo de una lista, SOLO por su nombre visible (en una antigua sin nombre guardado es el del archivo). Un nombre
      * que no se ve en la lista no debe alcanzar otra por parecerse su nombre de archivo (p. ej. «a/b» y la antigua «a_b»).
+     * Por nombre NUNCA se llega a la cola en curso (KOS-02): para ella está [cargarCola].
      */
     private fun archivoDe(name: String): File? {
-        if (name == CURRENT) return File(dir, CURRENT)
-        val todas = candidatas()
+        val todas = etiquetas()
         for (n in listOf(name, name.trim()).distinct()) {
-            todas.firstOrNull { mostrado(it) == n }?.let { return it }                       // primero la coincidencia exacta
-            todas.firstOrNull { mostrado(it).equals(n, ignoreCase = true) }?.let { return it } // misma lista sin distinguir mayúsculas (igual que [existe]/[validarNombre])
+            todas.firstOrNull { it.second == n }?.let { return it.first }                       // primero la coincidencia exacta
+            todas.firstOrNull { it.second.equals(n, ignoreCase = true) }?.let { return it.first } // misma lista sin distinguir mayúsculas (igual que [existe]/[validarNombre])
         }
         return null
     }
@@ -147,14 +171,14 @@ class PlaylistRepo(private val dir: File, private val base: File? = null) {
 
     fun files(): List<File> = candidatas()
     /** Nombre visible de una lista por su ARCHIVO, o null si ya no existe. */
-    fun nombreDeArchivo(archivo: String): String? = File(dir, archivo).takeIf { it.isFile }?.let { mostrado(it) }
+    fun nombreDeArchivo(archivo: String): String? = etiquetas().firstOrNull { it.first.name == archivo }?.second
     /** El archivo (identidad estable) de la lista que se ve con ese nombre. */
     fun archivoDeNombre(name: String): String? = archivoDe(name)?.takeIf { it.isFile }?.name
     fun documento(archivo: String): PlaylistDoc? = File(dir, archivo).takeIf { it.isFile }?.let { doc(it) }
 
     /** Un archivo borrado o recién estrenado no hereda revisiones de otra lista que usó ese nombre. */
     private fun soltarPendientes(archivo: String) { base?.let { b -> runCatching { PendientesStore.mezclar(b, emptyList(), setOf(archivo)) } } }
-    fun names(): List<String> = candidatas().map { mostrado(it) }.sortedBy { it.lowercase() }
+    fun names(): List<String> = etiquetas().map { it.second }.sortedBy { it.lowercase() }
     fun existe(name: String): Boolean = existente(name) != null
     /** El nombre mostrado tal como está guardado, encontrándolo sin distinguir mayúsculas; null si no existe. */
     fun existente(name: String): String? { val n = name.trim(); return names().firstOrNull { it.equals(n, ignoreCase = true) } }
@@ -165,6 +189,7 @@ class PlaylistRepo(private val dir: File, private val base: File? = null) {
             n.isEmpty() -> NombreValidado(null, "Ponle un nombre a la playlist")
             n.length > MAX_NOMBRE -> NombreValidado(null, "El nombre es demasiado largo (máximo $MAX_NOMBRE caracteres)")
             n.any { it.isISOControl() } -> NombreValidado(null, "El nombre tiene caracteres no válidos")
+            n.equals(CURRENT, ignoreCase = true) -> NombreValidado(null, "Ese nombre está reservado por la app")
             names().any { it.equals(n, ignoreCase = true) && !it.equals(ignorando, ignoreCase = true) } -> NombreValidado(null, "Ya existe una playlist con ese nombre")
             else -> NombreValidado(n, null)
         }
@@ -198,16 +223,17 @@ class PlaylistRepo(private val dir: File, private val base: File? = null) {
 
     private fun escribir(name: String, uris: List<String>, index: Int, positionMs: Long, dadas: List<TrackMeta>? = null) {
         val existente = archivoDe(name)
-        val f = existente ?: if (name == CURRENT) File(dir, CURRENT) else archivoLibre(name)
+        // Estrenar una lista exige las mismas reglas de nombre por cualquier camino (KOS-02, KOS-09).
+        val f = existente ?: validarNombre(name).let { v -> archivoLibre(v.nombre ?: throw BackupException("nombre", v.error.orEmpty())) }
         val previo = doc(f)
         // Posición por posición: lo que trae quien guarda manda, y lo ya guardado solo llena sus huecos.
         val antes = Reconocimiento.alinear(uris, previo?.pistas)
         val nuevas = dadas?.takeIf { d -> d.size == uris.size && uris.indices.all { d[it].uri == uris[it] } }
         val pistas = Reconocimiento.oNada(nuevas?.mapIndexed { i, m -> Reconocimiento.completar(m, antes[i]) } ?: antes)
         // Al sobrescribir se conserva el nombre YA guardado (no se renombra por un cambio de mayúsculas al teclear): menos sorpresa.
-        val nombre = if (name == CURRENT) null else (previo?.nombre ?: name.trim())
+        val nombre = previo?.nombre ?: name.trim()
         val d = PlaylistDoc(nombre, uris, if (uris.isEmpty()) 0 else index.coerceIn(0, uris.size - 1), positionMs.coerceAtLeast(0), pistas, previo?.extra.orEmpty())
-        if (existente == null && name != CURRENT) soltarPendientes(f.name)
+        if (existente == null) soltarPendientes(f.name)
         AtomicFiles.write(f, PlaylistCodec.write(d), conCopia = true)
     }
 
@@ -231,8 +257,18 @@ class PlaylistRepo(private val dir: File, private val base: File? = null) {
     /** Cambia el nombre guardado dentro del archivo (el archivo conserva su nombre: no se rompen respaldos ni copias .bak). */
     fun renombrar(actual: String, raw: String): String? = CandadoListas.con { renombrarSinCandado(actual, raw) }
 
+    /** Como [renombrar], pero sobre un archivo concreto (la identidad de la fila que eligió la persona). */
+    fun renombrarArchivo(archivo: String, raw: String): String? = CandadoListas.con {
+        val actual = nombreDeArchivo(archivo)
+        if (actual == null) "No encontré esa playlist" else renombrarEn(File(dir, archivo), actual, raw)
+    }
+
     private fun renombrarSinCandado(actual: String, raw: String): String? {
         val f = archivoDe(actual) ?: return "No encontré esa playlist"
+        return renombrarEn(f, actual, raw)
+    }
+
+    private fun renombrarEn(f: File, actual: String, raw: String): String? {
         val v = validarNombre(raw, ignorando = actual)
         if (v.nombre == null) return v.error
         val d = doc(f) ?: return "No pude leer esa playlist"
@@ -246,9 +282,25 @@ class PlaylistRepo(private val dir: File, private val base: File? = null) {
         return Cargada(l.valor.nombre, l.valor.uris, l.valor.index, l.valor.positionMs, l.valor.pistas)
     }
 
-    fun borrar(name: String) = CandadoListas.con {
-        archivoDe(name)?.let { f -> f.delete(); File(f.path + ".bak").delete(); if (name != CURRENT) soltarPendientes(f.name) }
-        Unit
+    fun borrar(name: String): Borrado = CandadoListas.con { borrarEn(archivoDe(name)) }
+
+    /** Borra el archivo concreto que eligió la persona. */
+    fun borrarArchivo(archivo: String): Borrado = CandadoListas.con { borrarEn(candidatas().firstOrNull { it.name == archivo }) }
+
+    /** Solo si la lista desapareció de verdad se borra su copia y sus pendientes (KOS-08). */
+    private fun borrarEn(f: File?): Borrado {
+        if (f == null) return Borrado.NO_EXISTE
+        runCatching { eliminar(f) }
+        if (f.exists()) return Borrado.FALLO
+        runCatching { eliminar(File(f.path + ".bak")) }
+        soltarPendientes(f.name)
+        return Borrado.BORRADA
+    }
+
+    /** La lista en curso. Su archivo es fijo y no se alcanza por nombre de playlist. */
+    fun cargarCola(): Cargada? {
+        val l = runCatching { AtomicFiles.read(File(dir, CURRENT)) { PlaylistCodec.parse(it) } }.getOrNull() ?: return null
+        return Cargada(l.valor.nombre, l.valor.uris, l.valor.index, l.valor.positionMs, l.valor.pistas)
     }
 
     companion object { const val CURRENT = "_en_curso.json"; const val MAX_NOMBRE = 100 }

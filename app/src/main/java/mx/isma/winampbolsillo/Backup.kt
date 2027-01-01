@@ -233,7 +233,7 @@ object Backup {
     fun recuperar(context: Context): RestoreEngine.Recuperacion =
         (try { motor(context).recuperar() } catch (x: Exception) {
             RestoreEngine.Recuperacion(true, false, "No se pudo comprobar si había una restauración interrumpida (${x.message}).", fallida = true)
-        }).also { if (!it.fallida && !ColaGuard.recargaPendiente()) ColaGuard.liberar() }   // reversión lograda tras un fallo inseguro: se vuelve a escribir. No se abre si hay una recarga de cola pendiente
+        }).also { ColaGuard.trasRecuperar(it.fallida) }   // si falla no se escribe nada; si se logra tras estar cerrada, falta recargar la cola
 
     // ---------------------------------------------------------------- Reconectar música
 
@@ -247,6 +247,7 @@ object Backup {
      */
     fun reconnect(context: Context, tree: Uri, soloLista: String? = null): Reconnect {
         exigirSinPendiente(context)
+        val marca = ColaGuard.marca()
         val porNombre = archivosPorNombre(context, tree)
         var missing = 0; var susp = 0
         val pend = ArrayList<Pendiente>()
@@ -267,7 +268,8 @@ object Backup {
             missing += plan.perdidas; susp += plan.sospechosas
             pend.addAll(plan.pendientes); revisadas.add(f.name)
         }
-        PendientesStore.mezclar(context.filesDir, pend, revisadas)
+        if (!ColaGuard.escribirVigente(marca) { PendientesStore.mezclar(context.filesDir, pend, revisadas) })
+            throw BackupException("ocupado", PlaylistStore.RESTAURANDO)
         return Reconnect(missing, pend.size, pend.count { it.veredicto == Veredicto.CONFIRMAR && it.nivel == Nivel.FUERTE }, susp)
     }
 

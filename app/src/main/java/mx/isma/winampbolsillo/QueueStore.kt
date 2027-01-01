@@ -4,6 +4,41 @@ import android.content.Context
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** Una petición de guardar la cola, con la marca de la compuerta del momento en que se pidió. */
+class PedidoCola(val uris: List<String>, val index: Int, val positionMs: Long, val marca: Long?)
+
+/**
+ * Qué falta por llegar al disco (KOS-03). Lógica pura; se usa desde un solo hilo.
+ * Un fallo deja el pedido pendiente: el siguiente guardado (aunque sea de posición) escribe la cola completa.
+ * [alFallar] avisa una sola vez por racha de fallos. Lo pedido antes de cerrarse la compuerta se descarta.
+ */
+class GuardadoCola(
+    private val guardarTodo: (PedidoCola) -> Unit,
+    private val guardarPosicion: (PedidoCola) -> Unit,
+    private val alFallar: () -> Unit,
+) {
+    private var pendiente: PedidoCola? = null
+    val hayPendiente: Boolean get() = pendiente != null
+
+    fun contenido(p: PedidoCola) = escribir(p, guardarTodo)
+    fun posicion(p: PedidoCola) = escribir(p, if (pendiente != null) guardarTodo else guardarPosicion)
+    fun reintentar() { pendiente?.let { escribir(it, guardarTodo) } }
+
+    private fun escribir(p: PedidoCola, como: (PedidoCola) -> Unit) {
+        var fallo = false
+        val corrio = ColaGuard.escribirVigente(p.marca) { try { como(p) } catch (_: Exception) { fallo = true } }
+        if (!corrio) {
+            if (pendiente?.marca != ColaGuard.marca()) pendiente = null     // la cola de antes de restaurar ya no se guarda
+        } else if (!fallo) pendiente = null
+        else {
+            val primero = pendiente == null
+            pendiente = p
+            if (primero) alFallar()
+        }
+    }
+}
 
 /**
  * La lista en curso, guardada por el servicio de reproducción (su único dueño).
@@ -14,51 +49,71 @@ import java.util.concurrent.Executors
  */
 object QueueStore {
     private const val POS = "_posicion.json"
-    private val io = Executors.newSingleThreadExecutor()
+    private const val REINTENTO_S = 30L
+    private val io = Executors.newSingleThreadScheduledExecutor()
+    private var reintentoAgendado = false          // solo se toca en el hilo de io
+    private var guardado: GuardadoCola? = null
+
+    /** Lo pone el servicio: avisa a la persona de que la cola no se está pudiendo guardar. Llega en el hilo de escritura. */
+    @Volatile var avisoDeFallo: (() -> Unit)? = null
 
     private fun dir(c: Context) = File(c.filesDir, "playlists").apply { mkdirs() }
 
     /** Firma de la lista, para no aplicar una posición guardada de otra lista. Sensible a orden y a cambios en medio (AUD-01). */
     fun signature(uris: List<String>): String = ColaFirma.de(uris)
 
-    /** [alTerminar] corre en el hilo de escritura cuando ESTE guardado terminó (bien o mal): quien lo pida relee el disco. */
-    fun saveContent(c: Context, uris: List<String>, index: Int, positionMs: Long, alTerminar: (() -> Unit)? = null) {
-        val app = c.applicationContext
-        val copy = uris.toList()
-        io.execute {
-            // Compuerta: durante una restauración (y hasta que la pantalla recargue la cola restaurada) no se escribe,
-            // para no pisar la cola restaurada con la que el reproductor aún tiene en memoria.
-            var incompleta = false
-            runCatching {
-                ColaGuard.intentarEscribir {
-                    // Escritura durable y segura ante caídas: temporal + fsync + .bak, sin borrar el original en el
-                    // fallback (AtomicFiles, AUD-02). Se añade «pistas», que las versiones anteriores saben leer.
-                    incompleta = ContenidoCola.guardar(dir(app), app.filesDir, copy, index, positionMs)
-                    writePos(app, copy, index, positionMs)
-                }
-            }
+    private fun guardado(app: Context): GuardadoCola = guardado ?: GuardadoCola(
+        guardarTodo = { p ->
+            // Escritura durable y segura ante caídas: temporal + fsync + .bak, sin borrar el original en el
+            // fallback (AtomicFiles, AUD-02). Se añade «pistas», que las versiones anteriores saben leer.
+            val incompleta = ContenidoCola.guardar(dir(app), app.filesDir, p.uris, p.index, p.positionMs)
+            writePos(app, p.uris, p.index, p.positionMs)
             // Los datos que falten se preguntan aparte, en otro hilo: no retrasan el guardado ni tocan el reproductor.
             if (incompleta) runCatching { Completado.pedir(app, PlaylistStore.CURRENT) }
-            alTerminar?.let { runCatching(it) }
+        },
+        guardarPosicion = { p -> writePos(app, p.uris, p.index, p.positionMs) },
+        alFallar = { avisoDeFallo?.invoke() },
+    ).also { guardado = it }
+
+    private fun enDisco(app: Context, accion: (GuardadoCola) -> Unit, despues: (() -> Unit)? = null) {
+        io.execute {
+            runCatching { accion(guardado(app)) }
+            agendarReintento(app)
+            despues?.let { runCatching(it) }
         }
     }
 
-    fun savePosition(c: Context, uris: List<String>, index: Int, positionMs: Long) {
-        val app = c.applicationContext
-        val sig = signature(uris)
-        io.execute { runCatching { ColaGuard.intentarEscribir { writePos(app, sig, index, positionMs) } } }
+    private fun agendarReintento(app: Context) {
+        if (reintentoAgendado || guardado?.hayPendiente != true) return
+        reintentoAgendado = true
+        io.schedule({
+            reintentoAgendado = false
+            runCatching { guardado(app).reintentar() }
+            agendarReintento(app)
+        }, REINTENTO_S, TimeUnit.SECONDS)
     }
 
-    private fun writePos(c: Context, uris: List<String>, index: Int, positionMs: Long) = writePos(c, signature(uris), index, positionMs)
+    /** [alTerminar] corre en el hilo de escritura cuando ESTE guardado terminó (bien o mal): quien lo pida relee el disco. */
+    fun saveContent(c: Context, uris: List<String>, index: Int, positionMs: Long, alTerminar: (() -> Unit)? = null) {
+        // Compuerta: durante una restauración (y hasta que el reproductor tenga la cola restaurada) no se escribe, ni
+        // tampoco después lo que se pidió antes: la marca se toma AQUÍ, no cuando le toque al hilo de escritura.
+        val p = PedidoCola(uris.toList(), index, positionMs, ColaGuard.marca())
+        enDisco(c.applicationContext, { it.contenido(p) }, alTerminar)
+    }
 
-    private fun writePos(c: Context, sig: String, index: Int, positionMs: Long) {
-        val o = JSONObject().put("sig", sig).put("index", index).put("position", positionMs)
+    fun savePosition(c: Context, uris: List<String>, index: Int, positionMs: Long) {
+        val p = PedidoCola(uris.toList(), index, positionMs, ColaGuard.marca())
+        enDisco(c.applicationContext, { it.posicion(p) })
+    }
+
+    private fun writePos(c: Context, uris: List<String>, index: Int, positionMs: Long) {
+        val o = JSONObject().put("sig", signature(uris)).put("index", index).put("position", positionMs)
         AtomicFiles.write(File(dir(c), POS), o.toString(), conCopia = true)   // durable + .bak (AUD-02)
     }
 
     /** La lista en curso con la posición más reciente que corresponda a esa misma lista. */
     fun load(c: Context): PlaylistStore.Loaded? {
-        val l = PlaylistStore.load(c, PlaylistStore.CURRENT) ?: return null
+        val l = PlaylistStore.loadCola(c) ?: return null
         if (l.uris.isEmpty()) return l
         // Lectura tolerante: si el POS principal está dañado, se recupera de .bak (AtomicFiles); si ambos fallan,
         // se aparta y se cae a la posición del archivo de contenido. (AUD-02)

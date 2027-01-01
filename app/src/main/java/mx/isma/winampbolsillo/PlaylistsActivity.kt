@@ -313,7 +313,7 @@ class PlaylistsActivity : ComponentActivity() {
         val input = EditText(this).apply { setText(f.nombre); setSingleLine(); setSelection(f.nombre.length) }
         AlertDialog.Builder(this).setTitle("Renombrar playlist").setView(input)
             .setPositiveButton("Guardar") { _, _ ->
-                val err = PlaylistStore.rename(this, f.nombre, input.text.toString())
+                val err = f.archivo?.let { PlaylistStore.rename(this, it, input.text.toString()) } ?: "No encontré esa playlist"
                 if (err != null) Toast.makeText(this, err, Toast.LENGTH_LONG).show() else recargar()
             }
             .setNegativeButton("Cancelar", null).show()
@@ -323,7 +323,8 @@ class PlaylistsActivity : ComponentActivity() {
         AlertDialog.Builder(this)
             .setMessage("¿Borrar la playlist \"${f.nombre}\"? Tus canciones no se borran, solo la playlist.")
             .setPositiveButton("Borrar") { _, _ ->
-                Toast.makeText(this, if (PlaylistStore.delete(this, f.nombre)) "Playlist borrada" else PlaylistStore.RESTAURANDO, Toast.LENGTH_LONG).show()
+                val err = if (f.archivo == null) "No encontré esa playlist" else PlaylistStore.delete(this, f.archivo)
+                Toast.makeText(this, err ?: "Playlist borrada", Toast.LENGTH_LONG).show()
                 recargar()
             }
             .setNegativeButton("Cancelar", null).show()

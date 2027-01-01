@@ -190,7 +190,7 @@ object ImportacionM3u {
         return r
     }
 
-    const val RESTAURANDO = "Hay una restauración en curso: espera a que termine y vuelve a intentarlo"
+    const val RESTAURANDO = "Hay una restauración en curso o sin resolver: no se guardó ningún cambio"
 
     private fun guardarConCandado(repo: PlaylistRepo, base: File, nombre: String, plan: PlanImportacion): ResultadoImportacion {
         val v = repo.validarNombre(nombre)

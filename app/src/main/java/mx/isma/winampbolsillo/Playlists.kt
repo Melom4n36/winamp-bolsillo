@@ -75,8 +75,9 @@ object PlaylistStore {
     fun names(context: Context): List<String> = repo(context).names()
 
     /** false = no se guardó porque hay una restauración en curso (la compuerta está cerrada). Quien llama debe decírselo a la persona. */
-    fun save(context: Context, name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0, pistas: List<TrackMeta>? = null): Boolean =
-        ColaGuard.intentarEscribir { repo(context).save(name, uris, index, positionMs, pistas) }
+    fun save(context: Context, name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0, pistas: List<TrackMeta>? = null,
+             marca: Long? = ColaGuard.marca()): Boolean =
+        ColaGuard.escribirVigente(marca) { repo(context).save(name, uris, index, positionMs, pistas) }
 
     /** Para quien guarda una copia que leyó antes (el editor). null = restauración en curso; false = cambió por fuera. */
     fun saveSiNoCambio(context: Context, name: String, base: List<String>, entradas: List<TrackMeta>, memoria: MemoriaReconocimiento): Boolean? {
@@ -92,10 +93,13 @@ object PlaylistStore {
         return if (!ok) RESTAURANDO else err
     }
 
-    /** Cambia el nombre. Devuelve el texto del problema, o null si se cambió. */
-    fun rename(context: Context, name: String, newName: String): String? {
+    /** El motivo por el que [name] no sirve para una lista nueva, o null si sirve. */
+    fun problemaDeNombre(context: Context, name: String): String? = repo(context).validarNombre(name).error
+
+    /** Cambia el nombre de la lista guardada en [archivo]. Devuelve el texto del problema, o null si se cambió. */
+    fun rename(context: Context, archivo: String, newName: String): String? {
         var err: String? = null
-        val ok = ColaGuard.intentarEscribir { err = repo(context).renombrar(name, newName) }
+        val ok = ColaGuard.intentarEscribir { err = repo(context).renombrarArchivo(archivo, newName) }
         return if (!ok) RESTAURANDO else err
     }
 
@@ -113,7 +117,23 @@ object PlaylistStore {
         Loaded(l.uris, l.index, l.positionMs, l.pistas)
     }.getOrNull()
 
-    fun delete(context: Context, name: String): Boolean = ColaGuard.intentarEscribir { repo(context).borrar(name) }
+    /** La lista en curso, o null si no existe o no se puede leer. */
+    fun loadCola(context: Context): Loaded? = runCatching {
+        val l = repo(context).cargarCola() ?: return null
+        Loaded(l.uris, l.index, l.positionMs, l.pistas)
+    }.getOrNull()
+
+    /** Borra la lista guardada en [archivo]. Devuelve el texto del problema, o null si de verdad se borró. */
+    fun delete(context: Context, archivo: String): String? {
+        var r = Borrado.FALLO
+        val ok = ColaGuard.intentarEscribir { r = repo(context).borrarArchivo(archivo) }
+        return when {
+            !ok -> RESTAURANDO
+            r == Borrado.FALLO -> "No pude borrar la playlist. Sigue en tu lista; inténtalo de nuevo."
+            r == Borrado.NO_EXISTE -> "Esa playlist ya no existe"
+            else -> null
+        }
+    }
 
     const val CURRENT = PlaylistRepo.CURRENT
     const val RESTAURANDO = ImportacionM3u.RESTAURANDO

@@ -952,6 +952,7 @@ object Reconectar {
         return if (mismo) m.copy(uri = elegida.uri, nombre = nombre, bytes = elegida.bytes,
             duracionMs = elegida.duracionMs ?: m.duracionMs, huella = elegida.huella ?: m.huella)
         else m.copy(uri = elegida.uri, nombre = nombre, bytes = elegida.bytes, duracionMs = elegida.duracionMs, huella = elegida.huella,
+            titulo = null, artista = null,      // son de la canción anterior; quedan en «original»
             original = m.original ?: m.takeIf { !Reconocimiento.vacia(it) })
     }
 }
@@ -1184,6 +1185,29 @@ object ColaGuard {
     @Volatile private var esperandoRecarga = false
     @Volatile var omitidas = 0
         private set
+    /** Sube cada vez que la compuerta se cierra: lo pedido antes del cierre ya no vale después (KOS-17). */
+    @Volatile private var generacion = 0L
+
+    /** Marca para una escritura que se pide ahora y se ejecutará después; null si ya está cerrada (esa no se escribirá). */
+    fun marca(): Long? { val g = generacion; return if (cerrada) null else g }
+
+    /** Como [intentarEscribir], pero solo si desde que se tomó [marca] la compuerta no se cerró ni una vez. */
+    fun escribirVigente(marca: Long?, bloque: () -> Unit): Boolean {
+        var hecha = false
+        intentarEscribir { if (marca != null && marca == generacion) { bloque(); hecha = true } else omitidas++ }
+        return hecha
+    }
+
+    /** Datos que quizá estén a medias: cerrada hasta que una recuperación termine bien (KOS-01). */
+    fun bloquear() { cerrada = true; esperandoRecarga = false; generacion++ }
+
+    /**
+     * Resultado de intentar recuperar una restauración interrumpida. Si falló, se bloquea. Si se logró después de haber
+     * estado cerrada, sigue cerrada hasta que la cola recuperada esté en el reproductor ([completarRecarga]).
+     */
+    fun trasRecuperar(fallida: Boolean) {
+        if (fallida) bloquear() else if (cerrada) esperandoRecarga = true
+    }
 
     fun congelada(): Boolean = cerrada
 
@@ -1203,6 +1227,7 @@ object ColaGuard {
 
     fun <T> congelar(bloque: () -> T): T {
         cerrada = true; esperandoRecarga = false          // primero se cierra la puerta: los escritores nuevos ya no entran
+        generacion++
         lock.writeLock().lock()                           // luego se espera a los que ya estaban dentro
         try { val r = bloque(); esperandoRecarga = true; return r } finally { lock.writeLock().unlock() }
     }
