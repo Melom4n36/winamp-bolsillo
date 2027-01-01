@@ -111,7 +111,7 @@ Los pasos para probar *Mis playlists* y las miniaturas están en `docs/informe-p
 ### Cómo se usan
 - **Deck:** botón **Deck** junto a los presets. Arriba, **Clásico / Deck**. El menú ⋮ tiene el resto (ajustes, dormir, otra app, presets, skin).
 - **Radio:** botón **Radio** (barra de abajo en Clásico, arriba en Deck, o al tocar ⏏). **Añadir dirección** sirve para una emisora que no esté en el directorio.
-- **Volver a tus canciones:** **Volver a mi música** (en Deck o en la tira inferior de la radio), o ⏏ → «↩ Volver a mi música» en Clásico.
+- **Volver a tus canciones:** en Deck, **Volver a mi música**; en la pantalla de radio, **Mi música** (tira inferior); en Clásico, ⏏ → «↩ Volver a mi música».
 - Con la radio puesta no se puede sumar, mover, quitar, vaciar ni guardar tu lista. Si eliges otras canciones para reproducir, pregunta antes de reemplazarla.
 
 ### Comprobar (con los datos que ya tienes; haz antes un respaldo)
