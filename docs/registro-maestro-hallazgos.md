@@ -422,3 +422,41 @@ Sobre `cb4fcb7`. Dos puntos de integridad; ambos reproducidos con pruebas antes 
 - **Límites:** (1) con una recuperación fallida sin resolver no se puede cambiar la cola (lo que suena sigue); (2) la comprobación está en la pantalla, único origen de cambios (KOS-24): el servicio sigue siendo dueño de la cola y no rechaza por sí mismo; (3) las acciones normales de revisión o reconexión sobre un pendiente parcial siguen reescribiendo el principal: el original queda en `.danada-*`, sin aviso en pantalla ni forma de recuperarlo desde la app; (4) las claves desconocidas no se juzgan y una reescritura no las conserva.
 - **Verificado:** 631 pruebas JVM (9 nuevas en `PendientesIntegrosTest`, 7 en `PuertaColaTest`; 2 líneas de `OrdenesColaTest` adaptadas) y 10 de cableado, con sustitutos de Android/Media3. Fragmento de `MainActivity` (órdenes) compilado con sustitutos; los menús y la conexión, solo lectura.
 - **No verificado:** compilación Android, lint, Gradle y teléfono.
+
+## 12. Candidata de uso diario (1 ene 2027)
+
+**Rama:** `experimental/barras-exp63` · **Código de la candidata:** `10aa2de4b31ee1b4a39e08809f38f3d697a4d35e` (sobre `08215c5`). Los commits posteriores solo cambian este registro. `main` sigue en `aa8e12b`.
+
+**Cambio de este cierre**
+
+| ID | Hallazgo | Estado |
+|---|---|---|
+| KOS-33 | Un respaldo creado con omisiones (lista ilegible o demasiado grande, revisiones que no se pudieron leer, copia anterior usada) solo lo decía al crearlo; al restaurarlo parecía completo | Corregido: el manifiesto lo anota y la restauración dice «con avisos» y que no es una copia completa. 3 pruebas nuevas. Sin verificar en teléfono |
+
+Además, el README describía la etapa 1, decía que cada `push` publica y que el repositorio es privado. El repositorio es **público** (comprobado hoy): quedan a la vista la llave de depuración, las skins de terceros y `mi-winamp/` (ver ADD-23). No se cambió la visibilidad.
+
+**Verificado aquí, por nivel**
+
+| Nivel | Resultado | Qué no cubre |
+|---|---|---|
+| Pruebas JVM con sustitutos (`kotlinc` 2.5 + JUnit) | 634 en 55 clases, sin fallos; ningún mínimo por debajo. También desde `app/` con `es_MX` | No es Gradle ni Windows. Ninguna prueba ejecuta código de Android (cero excepciones `Stub!`) |
+| Cableado | 10 pruebas, sin fallos | SAF y proveedores reales |
+| Tipos de todo `app/src/main` y `app/src/test` | 0 errores contra `android.jar` 36 y las fuentes oficiales de Media3 1.11.1 | AndroidX con sustitutos escritos a mano; `R` generado; sin AAPT, manifiesto, CMake ni lint |
+| API posteriores a Android 9 en líneas añadidas desde EXP70 | Solo `isSingleLine` (usa `setSingleLine`, API 1) | Revisión parcial, no es lint |
+| Lectura de código | Puntos 1, 3–8 del encargo | No es ejecución |
+| Compilación Android, lint, Gradle | **No ejecutados** | |
+| Teléfono | **No probado** | |
+
+Desde EXP70, `res/`, `AndroidManifest.xml`, Gradle, CMake y `tools/compilar.ps1` no cambiaron.
+
+**Riesgos de la compilación**
+- `app/lint-baseline.xml` no está en el repositorio. En la carpeta donde ya se compiló debe existir (con su `.meta.json`): no borrarlos. En un clon nuevo, el guion intenta crearla y **se detiene** si lint registra algo en código posterior a la compilación 54, cosa probable.
+- La última corrida completa de Gradle anotada aquí es EXP70 (341 pruebas). Si alguna de las nuevas falla en Windows, el guion se detiene.
+
+**Límites aceptados que siguen abiertos**
+- Recuperación de restauración fallida sin resolver: no permite cambiar la cola (lo que suena continúa).
+- La compuerta de la cola vive en la pantalla; el servicio no la comprueba por sí mismo.
+- Revisar o reconectar sobre un archivo de revisiones parcial lo reescribe; el original queda como `.danada-*`, sin aviso ni recuperación dentro de la app.
+- Una orden pendiente se pierde si la pantalla se destruye antes de conectar.
+- Los respaldos creados antes de KOS-33 no anotan lo que les faltó.
+- KOS-19 y KOS-24 sin comprobar en dispositivo.
