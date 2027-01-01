@@ -133,4 +133,19 @@ class CsvTest {
         assertFalse(c.reanudar())                                              // dos toques no lanzan dos recorridos
         assertFalse(c.vigente(antes)); assertTrue(c.vigente(c.turno()))
     }
+
+    @Test fun comillas_sueltas_en_una_celda_sin_comillas_se_rechazan() {
+        for (t in listOf("title,artist\nDisco 12\",x\n", "title\nab\"cd\"\n", "ti\"tle\nx\n", "title\n \"con espacio\"\n"))
+            assertTrue(t, error(t).contains("comillas"))
+        assertEquals("Disco 12\"", leer("title\n\"Disco 12\"\"\"\n").entradas.single().titulo)
+    }
+
+    @Test fun las_formulas_con_espacios_o_tabuladores_delante_tambien_se_protegen_y_vuelven_igual() {
+        for (t in listOf(" =1+1", "   +2", "\t=cmd", " \t-3", "\u00A0@x", "\u3000=y")) {
+            val protegido = CsvLista.protegido(t)
+            assertTrue(t, protegido.startsWith("'"))
+            assertEquals(t, t, CsvLista.desprotegido(protegido))
+        }
+        for (t in listOf("  Canción normal", " 'Round Midnight", "a =b")) assertEquals(t, CsvLista.protegido(t))
+    }
 }

@@ -499,7 +499,30 @@ class ValidatedBackup(
     val advertencias: List<String>,
     val ajustesTexto: String,                  // el texto EXACTO de ajustes.json que se validó (se usa tal cual: no se vuelve a leer del zip)
     val ajustesSha256: String,
+    /** Entradas de «playlists/» que NO se restauran (ruta → motivo): nunca llegan a pisar lo vivo (KOS-27). */
+    val invalidas: Map<String, String> = emptyMap(),
 )
+
+/** Qué tiene que ser cada archivo de «playlists/» de un respaldo. La misma regla al exportar y al restaurar. */
+object ContenidoRespaldo {
+    const val CARPETA = "playlists/"
+    const val POSICION = "_posicion.json"
+
+    /** null = se puede restaurar. [bytes] es null cuando pasa de [BackupLimits.MAX_JSON] (no se llegó a guardar en memoria). */
+    fun motivoInvalido(archivo: String, bytes: ByteArray?): String? {
+        if (!archivo.endsWith(".json")) return "no es una lista"
+        if (bytes == null) return "demasiado grande para leerse con seguridad"
+        return try {
+            val t = bytes.toString(Charsets.UTF_8)
+            when (archivo) {
+                POSICION -> MiniJson.obj(t).let { if (it["index"] !is Number || it["position"] !is Number) throw BackupException("lista", "posición") }
+                PendientesRespaldo.ARCHIVO -> PendientesStore.deTextoEstricto(t)
+                else -> PlaylistCodec.parse(t)
+            }
+            null
+        } catch (e: Exception) { "está dañada o mal formada" }
+    }
+}
 
 object BackupValidator {
     /** Nombre normalizado: «ajustes.json», «manifest.json» o «dir/archivo» (dir permitido). null = entrada que se ignora. */
@@ -537,12 +560,14 @@ object BackupValidator {
         val datos = LinkedHashMap<String, EntryInfo>(); val ignoradas = ArrayList<String>()
         val vistos = HashSet<String>(); var total = 0L
         var ajustesTxt: String? = null; var manifestTxt: String? = null; var ajustesInfo: EntryInfo? = null
+        val invalidas = LinkedHashMap<String, String>()
         for (e in lista) {
             val nombre = limpiarNombre(e.name)
             if (nombre == null) { if (!e.isDirectory) ignoradas.add(e.name); continue }
             if (!vistos.add(nombre.lowercase())) throw BackupException("duplicado", "El respaldo repite la entrada «$nombre»")
             val esJson = nombre == "ajustes.json" || nombre == "manifest.json"
-            val buf = if (esJson) java.io.ByteArrayOutputStream() else null
+            val esLista = nombre.startsWith(ContenidoRespaldo.CARPETA)
+            var buf = if (esJson || esLista) java.io.ByteArrayOutputStream() else null
             val md = MessageDigest.getInstance("SHA-256")
             val crc = java.util.zip.CRC32()
             var n = 0L
@@ -554,6 +579,7 @@ object BackupValidator {
                         n += r
                         if (n > BackupLimits.MAX_ENTRADA || (esJson && n > BackupLimits.MAX_JSON)) throw BackupException("limite", "«$nombre» es demasiado grande")
                         if (total + n > BackupLimits.MAX_TOTAL) throw BackupException("limite", "El respaldo descomprimido supera el límite")
+                        if (esLista && n > BackupLimits.MAX_JSON) buf = null          // no se acumula en memoria
                         md.update(b, 0, r); crc.update(b, 0, r); buf?.write(b, 0, r)
                     }
                 }
@@ -568,9 +594,16 @@ object BackupValidator {
             when (nombre) {
                 "ajustes.json" -> { ajustesTxt = buf!!.toString("UTF-8"); ajustesInfo = EntryInfo(n, AtomicFiles.hex(md.digest())) }
                 "manifest.json" -> manifestTxt = buf!!.toString("UTF-8")
-                else -> datos[nombre] = EntryInfo(n, AtomicFiles.hex(md.digest()))
+                else -> {
+                    datos[nombre] = EntryInfo(n, AtomicFiles.hex(md.digest()))
+                    if (esLista) ContenidoRespaldo.motivoInvalido(nombre.removePrefix(ContenidoRespaldo.CARPETA), buf?.toByteArray())
+                        ?.let { invalidas[nombre] = it }
+                }
             }
         }
+        // La posición es de la cola: si la cola no entra, tampoco su posición.
+        val posicion = ContenidoRespaldo.CARPETA + ContenidoRespaldo.POSICION
+        if (ContenidoRespaldo.CARPETA + PlaylistRepo.CURRENT in invalidas && posicion in datos) invalidas[posicion] = "pertenece a una cola que no se restaura"
         val aj = ajustesTxt ?: throw BackupException("estructura", "No es un respaldo de Kosmofonic: falta ajustes.json")
         val ajustes = SettingsCodec.parse(aj)
         val adv = ArrayList<String>()
@@ -579,14 +612,14 @@ object BackupValidator {
         val ai = ajustesInfo!!
         return if (manifestTxt != null) {
             val mv = verificarManifiesto(manifestTxt, datos, ai)
-            if (mv >= 3) ValidatedBackup(mv, true, datos, ajustes, ignoradas, total, adv, aj, ai.sha256)
+            if (mv >= 3) ValidatedBackup(mv, true, datos, ajustes, ignoradas, total, adv, aj, ai.sha256, invalidas)
             else {
                 adv.add("Respaldo con formato 2 anterior: sus archivos se comprobaron con sumas, pero ajustes.json no estaba incluido en ellas; los ajustes solo se validaron por tipo y límites.")
-                ValidatedBackup(mv, false, datos, ajustes, ignoradas, total, adv, aj, ai.sha256)
+                ValidatedBackup(mv, false, datos, ajustes, ignoradas, total, adv, aj, ai.sha256, invalidas)
             }
         } else {
             adv.add("Respaldo anterior sin manifiesto: no se pueden comprobar sumas de verificación (solo estructura y límites).")
-            ValidatedBackup(1, false, datos, ajustes, ignoradas, total, adv, aj, ai.sha256)
+            ValidatedBackup(1, false, datos, ajustes, ignoradas, total, adv, aj, ai.sha256, invalidas)
         }
     }
 
@@ -662,6 +695,7 @@ class RestoreEngine(
     companion object {
         const val RETENCION_MS = 7L * 24 * 3600 * 1000
         private const val PREVIOS = "pendientes-previos.json"
+        private const val DEL_RESPALDO = "pendientes-del-respaldo.json"
     }
 
     private val raiz get() = File(base, "restauracion")
@@ -736,6 +770,8 @@ class RestoreEngine(
         val pendientesF = File(st, PendientesRespaldo.RUTA)
         var pendientesTxt: String? = null
         val avisos = ArrayList<String>()
+        // Lo que no pasó la revisión se quita del montaje ANTES de mezclar: lo vivo con ese nombre queda como está.
+        for (ruta in v.invalidas.keys) File(st, ruta).delete()
         if (pendientesF.isFile) {
             if (pendientesF.length() <= BackupLimits.MAX_JSON) pendientesTxt = pendientesF.readText()
             else avisos.add("Las revisiones pendientes del respaldo son demasiado grandes: no se restauraron.")
@@ -771,7 +807,7 @@ class RestoreEngine(
         if (pendientesTxt != null) combinarPendientes(pendientesTxt, v, d, pv, avisos)
         // 4) verificar lo colocado contra lo validado
         for ((ruta, info) in v.entradas) {
-            if (ruta == PendientesRespaldo.RUTA) continue
+            if (ruta == PendientesRespaldo.RUTA || ruta in v.invalidas) continue
             val f = File(base, ruta)
             if (!f.isFile || f.length() != info.bytes) throw BackupException("verificacion", "Después de restaurar, «$ruta» no coincide")
             if (v.verificado) {
@@ -784,22 +820,49 @@ class RestoreEngine(
         d["estado"] = "terminado"; d["terminado"] = ahora(); guardarDiario(d)
         punto("terminado")
         runCatching { st.deleteRecursively() }; runCatching { merge(id).deleteRecursively() }
-        return Resumen(id, v.entradas.size, nuevos.size, pv, avisos)
+        return Resumen(id, v.entradas.size - v.invalidas.size, nuevos.size, pv, avisos)
     }
 
+    /**
+     * Combina solo si es seguro (KOS-28). Si lo del teléfono no se puede leer completo, no se toca. Antes de escribir se
+     * guardan el archivo principal Y su copia, para que una reversión devuelva los dos.
+     */
     private fun combinarPendientes(texto: String, v: ValidatedBackup, d: MutableMap<String, Any?>, pv: File, avisos: MutableList<String>) {
-        val delRespaldo = runCatching { PendientesStore.deTexto(texto) }.getOrNull()
-        if (delRespaldo == null) { avisos.add("Las revisiones pendientes del respaldo no se pudieron leer: no se restauraron."); return }
-        val vivo = PendientesStore.archivo(base)
-        if (vivo.exists()) vivo.copyTo(File(pv, PREVIOS), overwrite = true)
-        d["pendientes"] = true; guardarDiario(d)
+        fun apartarDelRespaldo() { File(pv, DEL_RESPALDO).writeText(texto) }
+        val delRespaldo = runCatching { PendientesStore.deTextoEstricto(texto) }.getOrNull()
+        if (delRespaldo == null) { apartarDelRespaldo(); avisos.add("Las revisiones pendientes del respaldo no se pudieron leer: no se restauraron."); return }
+        if (delRespaldo.descartadas > 0) {
+            apartarDelRespaldo()
+            avisos.add("${delRespaldo.descartadas} revisiones pendientes del respaldo no son válidas: no se restauraron.")
+        }
+        val locales = PendientesStore.cargarCompletos(base)
+        if (locales == null) {
+            apartarDelRespaldo()
+            avisos.add("Las revisiones pendientes de este teléfono no se pudieron leer completas: se dejaron como estaban y no se combinaron con las del respaldo.")
+            return
+        }
+        val vivo = PendientesStore.archivo(base); val copia = File(vivo.path + ".bak")
+        val habia = ArrayList<String>()
+        if (vivo.exists()) { vivo.copyTo(File(pv, PREVIOS), overwrite = true); habia.add("principal") }
+        if (copia.exists()) { copia.copyTo(File(pv, "$PREVIOS.bak"), overwrite = true); habia.add("copia") }
+        d["pendientes"] = true; d["pendientes_habia"] = habia; guardarDiario(d)
         punto("pendientes_copiados")
         val listas = HashMap<String, List<String>>()
-        for (f in File(base, "playlists").listFiles()?.filter { it.isFile && it.name.endsWith(".json") }.orEmpty())
+        for (f in File(base, "playlists").listFiles()?.filter { it.isFile && it.name.endsWith(".json") && it.length() <= BackupLimits.MAX_JSON }.orEmpty())
             runCatching { PlaylistCodec.parse(f.readText()).uris }.getOrNull()?.let { listas[f.name] = it }
-        val restauradas = v.entradas.keys.filter { it.startsWith("playlists/") }.map { it.removePrefix("playlists/") }.toSet()
-        PendientesStore.guardar(base, PendientesRespaldo.combinar(PendientesStore.cargar(base), delRespaldo, restauradas, listas))
+        val restauradas = v.entradas.keys.filter { it.startsWith("playlists/") && it !in v.invalidas }.map { it.removePrefix("playlists/") }.toSet()
+        PendientesStore.guardar(base, PendientesRespaldo.combinar(locales, delRespaldo.lista, restauradas, listas))
         punto("pendientes_aplicados")
+    }
+
+    /** Deja [destino] como estaba antes: con el contenido de [copia] o, si no existía, sin archivo. Se puede repetir. */
+    private fun devolver(destino: File, copia: File, existia: Boolean) {
+        if (!existia) { if (destino.exists() && !destino.delete()) throw BackupException("io", "No pude quitar «${destino.name}»"); return }
+        if (!copia.isFile) throw BackupException("io", "Falta la copia anterior de «${destino.name}»")
+        destino.parentFile?.mkdirs()
+        val tmp = File(destino.parentFile, destino.name + ".tmp")
+        copia.copyTo(tmp, overwrite = true)
+        if (!tmp.renameTo(destino)) throw BackupException("io", "No pude devolver «${destino.name}»")
     }
 
     private fun rawEncode(m: Map<String, Pref>): Map<String, Any?> = m.toSortedMap().mapValues { (_, v) ->
@@ -842,8 +905,14 @@ class RestoreEngine(
         }
         if (d["pendientes"] == true) {
             val vivo = PendientesStore.archivo(base); val copia = File(pv, PREVIOS)
-            File(vivo.path + ".bak").delete()
-            if (copia.exists()) copia.copyTo(vivo, overwrite = true) else vivo.delete()
+            val habia = (d["pendientes_habia"] as? List<*>)?.map { it.toString() }
+            if (habia == null) {                 // registro escrito por una versión anterior: solo guardaba el principal
+                File(vivo.path + ".bak").delete()
+                if (copia.exists()) copia.copyTo(vivo, overwrite = true) else vivo.delete()
+            } else {
+                devolver(vivo, copia, "principal" in habia)
+                devolver(File(vivo.path + ".bak"), File(pv, "$PREVIOS.bak"), "copia" in habia)
+            }
         }
         val fotoCompleta = File(pv, "ajustes-previos-completo.json")
         if (fotoCompleta.exists()) {
@@ -1013,6 +1082,28 @@ object PendientesStore {
     private fun crudos(t: String): List<*> = MiniJson.obj(t)["pendientes"] as? List<*> ?: throw BackupException("pendientes", "formato")
     fun deTexto(t: String): List<Pendiente> = interpretar(crudos(t))
 
+    /** Lo importado: las entradas válidas y cuántas no lo eran. Lanza si el archivo no tiene el formato. */
+    class Importados(val lista: List<Pendiente>, val descartadas: Int)
+
+    fun deTextoEstricto(t: String): Importados {
+        val crudas = crudos(t)
+        val buenas = crudas.mapNotNull { x -> interpretar(listOf(x)).singleOrNull()?.takeIf { valida(x, it) } }
+        return Importados(buenas, crudas.size - buenas.size)
+    }
+
+    /** Nada de la entrada se perdió al leerla y apunta a una lista y una posición posibles. */
+    private fun valida(crudo: Any?, p: Pendiente): Boolean {
+        val o = crudo as? Map<*, *> ?: return false
+        fun completas(k: String, leidas: Int) = o[k] == null || (o[k] as? List<*>)?.size == leidas
+        return p.lista.endsWith(".json") && '/' !in p.lista && '\\' !in p.lista && p.indice >= 0 && p.copias >= 1 &&
+            p.uriOriginal.isNotEmpty() && p.uriOriginal.length <= PlaylistEditor.MAX_URI &&
+            completas("candidatas", p.candidatas.size) && completas("anteriores", p.anteriores.size) &&
+            (o["referencia"] == null || o["referencia"] is Map<*, *>)
+    }
+
+    /** ¿El archivo se lee entero, sin descartar nada? */
+    private fun integro(f: File): Boolean = runCatching { val l = crudos(f.readText()); interpretar(l).size == l.size }.getOrDefault(false)
+
     private fun interpretar(l: List<*>): List<Pendiente> {
         return l.mapNotNull { x ->
             @Suppress("UNCHECKED_CAST") val o = x as? Map<String, Any?> ?: return@mapNotNull null
@@ -1032,22 +1123,32 @@ object PendientesStore {
 
     /**
      * Para quien necesita saber que NO falta ninguno: null si el archivo no se puede leer, si alguna entrada no se
-     * entiende o si quedó apartado por dañado sin reemplazo. Lista vacía = de verdad no hay pendientes.
+     * entiende, si pasa de [max] bytes o si quedó apartado por dañado sin reemplazo. Lista vacía = de verdad no hay
+     * pendientes.
      */
-    @Synchronized fun cargarCompletos(base: File): List<Pendiente>? {
+    @Synchronized fun cargarCompletos(base: File, max: Long = Long.MAX_VALUE): List<Pendiente>? {
         val archivo = f(base)
         if (!archivo.exists()) {
             val restos = archivo.parentFile?.listFiles()?.any { it.name == archivo.name + ".bak" || it.name.startsWith(archivo.name + ".danada-") } == true
             return if (restos) null else emptyList()
         }
-        val leido = AtomicFiles.read(archivo) { t -> MiniJson.obj(t)["pendientes"] as? List<*> ?: throw BackupException("pendientes", "formato") } ?: return null
+        if (archivo.length() > max) return null
+        val leido = AtomicFiles.read(archivo) { t -> crudos(t) } ?: return null
         if (leido.origen != "principal") return null            // la copia puede ser anterior y callar algo reciente
-        return cargar(base).takeIf { it.size == leido.valor.size }
+        return interpretar(leido.valor).takeIf { it.size == leido.valor.size }
     }
 
     @Synchronized fun guardar(base: File, l: List<Pendiente>) {
-        if (l.isEmpty()) { f(base).delete(); File(f(base).path + ".bak").delete(); return }
-        AtomicFiles.write(f(base), aTexto(l), conCopia = true)
+        val archivo = f(base)
+        // Antes de sustituir algo que no se entiende entero, se aparta: nada se pierde por reescribirlo (KOS-28).
+        val sano = !archivo.exists() || integro(archivo)
+        if (!sano) {
+            var n = System.currentTimeMillis()
+            while (File(archivo.path + ".danada-$n").exists()) n++
+            archivo.copyTo(File(archivo.path + ".danada-$n"))
+        }
+        if (l.isEmpty()) { archivo.delete(); File(archivo.path + ".bak").delete(); return }
+        AtomicFiles.write(archivo, aTexto(l), conCopia = sano)          // un principal dañado no pisa la copia buena
     }
 
     fun aTexto(l: List<Pendiente>): String {
@@ -1116,7 +1217,7 @@ enum class FaseRestauracion { ANTES_DE_APLICAR, APLICANDO }
 
 // ---------------------------------------------------------------------------------------------- Informe de la restauración
 
-enum class TipoOmision { ARCHIVO, AJUSTE_LOCAL, AJUSTE_RECHAZADO }
+enum class TipoOmision { ARCHIVO, AJUSTE_LOCAL, AJUSTE_RECHAZADO, LISTA_DANADA }
 
 /** Un elemento del respaldo que NO se restauró. [nombre] es una ruta del zip o una clave de ajuste; nunca un valor. */
 class Omitido(val tipo: TipoOmision, val nombre: String, val motivo: String)
@@ -1148,6 +1249,7 @@ class InformeRestauracion(
         fun de(v: ValidatedBackup, archivosAplicados: Int, ajustesAplicados: Int): InformeRestauracion {
             val om = ArrayList<Omitido>()
             for (r in v.ignoradas) om.add(Omitido(TipoOmision.ARCHIVO, limpiar(r), BackupValidator.motivoIgnorada(r)))
+            for ((r, motivo) in v.invalidas) om.add(Omitido(TipoOmision.LISTA_DANADA, limpiar(r), motivo))
             for (k in v.ajustes.omitidas) om.add(Omitido(TipoOmision.AJUSTE_LOCAL, limpiar(k), SettingsCodec.motivoExcluida(k)))
             for (r in v.ajustes.rechazadas) {
                 val i = r.indexOf(": ")
@@ -1167,6 +1269,8 @@ class InformeRestauracion(
         if (loc > 0) sb.append("• $loc ajustes propios de la instalación (se omiten a propósito, no es un error)\n")
         if (rec > 0) sb.append("• $rec ajustes con nombre o valor no válido (rechazados)\n")
         if (arc > 0) sb.append("• $arc archivos del respaldo fuera de lo que esta versión restaura\n")
+        val dan = cuantos(TipoOmision.LISTA_DANADA)
+        if (dan > 0) sb.append("• $dan listas o datos de listas dañados dentro del respaldo (los tuyos no se tocaron)\n")
         return sb.toString()
     }
 
@@ -1174,7 +1278,7 @@ class InformeRestauracion(
     fun detalle(): String {
         if (omitidos.isEmpty()) return "No se omitió nada."
         val sb = StringBuilder()
-        val titulos = listOf(TipoOmision.AJUSTE_LOCAL to "Ajustes propios de la instalación", TipoOmision.AJUSTE_RECHAZADO to "Ajustes rechazados", TipoOmision.ARCHIVO to "Archivos no restaurados")
+        val titulos = listOf(TipoOmision.AJUSTE_LOCAL to "Ajustes propios de la instalación", TipoOmision.AJUSTE_RECHAZADO to "Ajustes rechazados", TipoOmision.ARCHIVO to "Archivos no restaurados", TipoOmision.LISTA_DANADA to "Listas dañadas del respaldo")
         var mostrados = 0
         for ((t, titulo) in titulos) {
             val l = omitidos.filter { it.tipo == t }

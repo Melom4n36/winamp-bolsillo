@@ -41,15 +41,13 @@ fun copiarAcotado(entrada: InputStream, salida: OutputStream, max: Long): Long {
 }
 
 object ArmadoRespaldo {
-    private const val POSICION = "_posicion.json"
-
     private fun temporal(n: String) = n.startsWith(".") || n.endsWith(".tmp") || n.endsWith(".bak") || n.endsWith(".old")
 
     /**
      * Copia coherente de lo que cambia a menudo: listas, cola y pendientes. Se llama con la compuerta y el candado de
      * listas tomados. No modifica nada del original. Devuelve lo que no se pudo incluir.
      */
-    fun instantanea(filesDir: File, destino: File): List<Omision> {
+    fun instantanea(filesDir: File, destino: File, maxJson: Long = BackupLimits.MAX_JSON.toLong()): List<Omision> {
         val fuera = ArrayList<Omision>()
         val dir = File(filesDir, "playlists"); val copia = File(destino, "playlists").apply { mkdirs() }
         val todos = dir.listFiles()?.filter { it.isFile } ?: if (dir.exists()) throw BackupException("lectura", "No pude leer tus playlists") else emptyList()
@@ -59,11 +57,10 @@ object ArmadoRespaldo {
                 continue
             }
             if (!f.name.endsWith(".json") || f.name == PendientesRespaldo.ARCHIVO) continue
+            if (f.length() > maxJson) { fuera.add(Omision(f.name, "demasiado grande para poder restaurarla")); continue }   // sin leerla
             fun leer(x: File): ByteArray? = runCatching {
-                val b = x.readBytes()
-                val t = b.toString(Charsets.UTF_8)
-                if (f.name == POSICION) MiniJson.obj(t) else PlaylistCodec.parse(t)
-                b
+                if (x.length() > maxJson) return@runCatching null
+                x.readBytes().takeIf { ContenidoRespaldo.motivoInvalido(f.name, it) == null }
             }.getOrNull()
             var b = leer(f)
             if (b == null) {
@@ -72,9 +69,13 @@ object ArmadoRespaldo {
             }
             if (b == null) fuera.add(Omision(f.name, "lista ilegible")) else File(copia, f.name).writeBytes(b)
         }
-        val pendientes = PendientesStore.cargarCompletos(filesDir)
+        val pendientes = PendientesStore.cargarCompletos(filesDir, maxJson)
         if (pendientes == null) fuera.add(Omision("revisiones pendientes", "no se pudieron leer completas"))
-        else if (pendientes.isNotEmpty()) File(copia, PendientesRespaldo.ARCHIVO).writeText(PendientesStore.aTexto(pendientes))
+        else if (pendientes.isNotEmpty()) {
+            val texto = PendientesStore.aTexto(pendientes).toByteArray()
+            if (texto.size > maxJson) fuera.add(Omision("revisiones pendientes", "son demasiadas para poder restaurarlas"))
+            else File(copia, PendientesRespaldo.ARCHIVO).writeBytes(texto)
+        }
         return fuera
     }
 
@@ -128,12 +129,17 @@ object ArmadoRespaldo {
                     if (runCatching { BackupValidator.limpiarNombre(ruta) }.getOrNull() != ruta) { fuera.add(Omision(ruta, "nombre no admitido en un respaldo")); continue }
                     if (!vistos.add(ruta.lowercase())) { fuera.add(Omision(ruta, "otro archivo se llama igual salvo mayúsculas")); continue }
                     if (original.length() > limites.entrada) { fuera.add(Omision(ruta, "demasiado grande")); continue }
+                    if (d == "playlists" && original.length() > limites.json) { fuera.add(Omision(ruta, "demasiado grande para poder restaurarla")); continue }
                     if (datos.size + 1 >= limites.entradas) { fuera.add(Omision(ruta, "el respaldo ya tiene el máximo de archivos")); continue }
                     var f = original; var temporalPropio: File? = null
                     try {
                         val medida = try {
                             if (d == "playlists") {
-                                val t = File(trabajo, "entrada.json"); t.writeBytes(transformar(original)); f = t; temporalPropio = t
+                                val t = File(trabajo, "entrada.json")
+                                // Si al añadirle datos pasara del tope que exige restaurar, va tal como está.
+                                val enriquecida = transformar(original)
+                                t.writeBytes(if (enriquecida.size > limites.json) original.readBytes() else enriquecida)
+                                f = t; temporalPropio = t
                             }
                             medir(f)
                         } catch (e: IOException) { fuera.add(Omision(ruta, "no se pudo leer")); continue }
@@ -165,6 +171,7 @@ object ArmadoRespaldo {
 
     /** Lo armado tiene que pasar exactamente la validación que hará la restauración. */
     fun comprobar(zipF: File): ValidatedBackup = BackupValidator.abrir(zipF).use { BackupValidator.validar(it) }
+        .also { v -> v.invalidas.keys.firstOrNull()?.let { throw BackupException("contenido", "El respaldo preparado tiene «$it» que no se podría restaurar. No lo guardé.") } }
 
     /**
      * Copia el respaldo ya comprobado al destino. Lanza si no se pudo escribir entero o si lo releído no coincide.

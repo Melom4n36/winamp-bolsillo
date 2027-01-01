@@ -13,9 +13,10 @@ object CsvLista {
 
     /**
      * Una hoja de cálculo ejecuta como fórmula lo que empieza con estos signos. Se antepone un apóstrofo (y también a lo
-     * que ya parecía protegido, para que la vuelta sea exacta).
+     * que ya parecía protegido, para que la vuelta sea exacta). Los espacios delante no lo evitan: hay hojas que los
+     * recortan al abrir.
      */
-    private val FORMULA = Regex("^'*[=+\\-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20]")
+    private val FORMULA = Regex("^'*[ \u00A0\u2000-\u200B\u3000\uFEFF]*[=+\\-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20]")
     fun protegido(s: String) = if (FORMULA.containsMatchIn(s)) "'$s" else s
     fun desprotegido(s: String) = if (s.startsWith("'") && FORMULA.containsMatchIn(s)) s.substring(1) else s
 
@@ -146,7 +147,7 @@ object LectorCsv {
                 c == sep -> finCelda()
                 c == '\r' || c == '\n' -> { finFila(); if (c == '\r' && texto.getOrNull(i + 1) == '\n') i++ }
                 cerrada -> malo("hay texto después de cerrar las comillas")
-                c == '"' && celda.isEmpty() -> comillas = true
+                c == '"' -> if (celda.isEmpty()) comillas = true else malo("hay comillas en medio de una celda que no está entre comillas")
                 else -> agrega(c)
             }
             i++
