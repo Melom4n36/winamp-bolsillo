@@ -366,3 +366,45 @@ Sobre `c44dd68`. Dos commits: A (correcciones del bloque 1) y B (respaldos, impo
 - **Límites:** (1) sin limpieza automática los permisos se acumulan (Android tiene un máximo por app); (2) la reconexión en espera se pierde si la pantalla se recrea; (3) un CSV solo con título y artista no recibe candidatas (no se busca por parecido); (4) las candidatas restauradas exigen buscar de nuevo; (5) pendientes restaurados cuya entrada ya no existe se conservan, pero no se pueden aplicar; (6) si el proveedor no deja releer, el respaldo queda «sin comprobar»; (7) la restauración no rechaza una lista dañada dentro del zip (anterior a este bloque).
 - **Verificado:** 585 pruebas JVM y 10 de cableado, con sustitutos de Android/Media3; tipos contra `android.jar` con sustitutos para AndroidX.
 - **No verificado:** compilación Android, lint, Gradle y teléfono. Sin prueba automática: `ColaGuard` en el servicio, `Completado`, SAF y diálogos.
+
+## 10. Consolidación final · Bloque 3/6: reproducción diaria e interfaz (1 ene 2027)
+
+Sobre `6db71fb`. Correcciones del bloque 2 (A) separadas de las mejoras del bloque 3 (B, C). No reclasifica los 71 de §3.
+
+### A. Correcciones del bloque 2 (defectos de la entrega anterior)
+
+| ID | Defecto | Corrección |
+|---|---|---|
+| KOS-27 | Sumas correctas bastaban para restaurar una lista malformada sobre una sana (límite 7 de §9) | Cada lista, cola, posición y pendientes se valida antes de tocar nada; lo inválido se omite y se informa, el resto entra |
+| KOS-28 | Pendientes locales ilegibles contaban como lista vacía | No se combinan: se apartan los del respaldo; la vuelta atrás repone principal y copia |
+| KOS-29 | Se podía exportar más de lo que luego se restaura | Mismos topes al armar y al restaurar; se mide antes de leer |
+| KOS-30 | CSV con comillas sueltas aceptado; fórmulas tras espacios sin proteger | Comillas estrictas; protección ampliada. M3U/CSV comparten el mismo reconocedor, sin cambios |
+
+### B. Reproducción y experiencia diaria
+
+| ID | Resultado | Cambio |
+|---|---|---|
+| KOS-10 | Confirmado por lectura: al conectar se perdía cómo y desde dónde reproducir | Órdenes completas, en orden; «reemplazar» descarta las anteriores; las previas a una restauración no se ejecutan |
+| KOS-12/20 | Confirmado por lectura: el menú actuaba sobre una posición que podía haber cambiado | Se revalida la canción (incluidas repetidas) y vaciar pide confirmación |
+| KOS-19 | Lectura de Media3 1.11.1: `onDestroy` podía tocar un reproductor ya liberado; los *getters* no fallan, no se reprodujo un cierre | Liberación única |
+| KOS-21 | Selección sin tope dentro del Intent | Archivo temporal acotado (100 000 canciones / 32 MB), sin recortar |
+| KOS-14 | Diagnóstico nuevo, solo a petición (Ajustes → «Acceso a tu música») | Distingue sin permiso, temporal, perdido y otro archivo; no limpia permisos ni verifica al reproducir |
+| KOS-15 | Confirmado por lectura: el kbps de una canción anterior podía llegar tarde | Identificador por solicitud |
+| KOS-22 | Medido en JVM: biblioteca de 20 000 canciones en 4.5–8.4 ms | Sin cambios |
+| KOS-23 | Medido en JVM: historial con repetidas, 20 000 entradas en 6.4 s | Cálculo lineal: ≈1.9 ms; comparado con la definición anterior en 20 000 casos |
+| KOS-24 | Media3 ya limitaba a apps no confiables; las confiables ajenas podían cambiar la cola | Controladores de otro proceso sin comandos para poner o modificar elementos |
+
+### C. Interfaz
+
+- Selector de skins con búsqueda, filtro incluidas/importadas, miniatura (el `main` de cada skin) y la actual marcada. Ningún `.wsz` cambió.
+- Lector de pantalla: etiquetas que cambian, estado activado, preset del EQ y acceso a «Mi música».
+- Botones de la fila de presets 44×48 dp; pie y encabezado de la lista de al menos 44 dp. La bienvenida decía 48 skins.
+- EQ: acceso y estado revisados; zonas táctiles ya ampliadas antes. Sin cambios en curvas, ganancia ni procesamiento.
+- No existen favoritos de skins; los favoritos de presets no se tocaron.
+
+### Límites y verificación
+
+- **Límites:** (1) una orden pendiente se pierde si la pantalla se destruye antes de conectar; (2) tras cerrar desde recientes, si Android mantiene enlazado el servicio, reabrir podría no conectar (anterior, solo lectura); (3) un archivo perdido vía SAF puede verse como «no se pudo comprobar»; (4) un asistente ya no puede reemplazar la cola con «reproduce X»; (5) un CSV de otra herramienta con comillas sueltas ahora se rechaza; (6) el rendimiento solo se midió en JVM.
+- **Verificado:** 615 pruebas JVM y 10 de cableado, con sustitutos de Android/Media3; tipos contra `android.jar` con sustitutos para AndroidX en una parte de los archivos.
+- **Solo lectura estática:** cambios de `PlaybackService` y parte de `MainActivity`.
+- **No verificado:** compilación Android, lint, Gradle y teléfono.
