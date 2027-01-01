@@ -36,19 +36,24 @@ import androidx.core.view.WindowInsetsCompat
 class LibraryActivity : ComponentActivity() {
 
     companion object {
-        const val EXTRA_URIS = "uris"
-        const val EXTRA_NAMES = "names"
+        /** Las canciones elegidas no viajan en el Intent: va el nombre de un archivo temporal ([Traspaso], KOS-21). */
+        const val EXTRA_TOKEN = "seleccion"
         const val EXTRA_START = "start"
         const val EXTRA_HOW = "how"
         const val PLAY = "play"
         const val NEXT = "next"
         const val APPEND = "append"
-        /** Modo «elegir canciones» para una playlist: selección múltiple; no reproduce nada. Devuelve [EXTRA_URIS]. */
+        /** Modo «elegir canciones» para una playlist: selección múltiple; no reproduce nada. Devuelve [EXTRA_TOKEN]. */
         const val EXTRA_PICK = "pick"
         const val EXTRA_PICK_PLAYLIST = "pick_playlist"
         const val PICK = "pick"
         /** Tope por selección: el resultado viaja por un Intent (límite de ~1 MB). */
         const val MAX_SELECCION = 3000
+
+        private fun traspaso(c: android.content.Context) = Traspaso(java.io.File(c.cacheDir, "traspaso"))
+
+        /** Lo que devolvió esta pantalla (una sola vez); null si no se pudo recuperar completo. */
+        fun seleccion(c: android.content.Context, d: Intent): Traspaso.Seleccion? = d.getStringExtra(EXTRA_TOKEN)?.let { traspaso(c).tomar(it) }
     }
 
     private enum class Tab(val label: String) { SONGS("Canciones"), ARTISTS("Artistas"), ALBUMS("Álbumes"), FOLDERS("Carpetas") }
@@ -333,8 +338,7 @@ class LibraryActivity : ComponentActivity() {
         val porId = all.associateBy { it.id }
         val uris = elegidas.mapNotNull { porId[it] }.map { MusicLibrary.uriOf(it).toString() }
         if (uris.isEmpty()) { finish(); return }
-        setResult(RESULT_OK, Intent().putExtra(EXTRA_HOW, PICK).putStringArrayListExtra(EXTRA_URIS, ArrayList(uris)))
-        finish()
+        entregar(PICK, uris)
     }
 
     private fun cancelarElegir() {
@@ -362,11 +366,15 @@ class LibraryActivity : ComponentActivity() {
 
     private fun send(how: String, songs: List<Song>, start: Int) {
         if (songs.isEmpty()) return
-        setResult(RESULT_OK, Intent()
-            .putExtra(EXTRA_HOW, how)
-            .putExtra(EXTRA_START, start)
-            .putStringArrayListExtra(EXTRA_URIS, ArrayList(songs.map { MusicLibrary.uriOf(it).toString() }))
-            .putStringArrayListExtra(EXTRA_NAMES, ArrayList(songs.map { it.title })))
+        entregar(how, songs.map { MusicLibrary.uriOf(it).toString() }, songs.map { it.title }, start)
+    }
+
+    private fun entregar(how: String, uris: List<String>, nombres: List<String> = emptyList(), start: Int = 0) {
+        val token = try { traspaso(this).guardar(uris, nombres) } catch (e: TraspasoException) {
+            android.widget.Toast.makeText(this, "${e.message}. No cambié nada.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_HOW, how).putExtra(EXTRA_START, start).putExtra(EXTRA_TOKEN, token))
         finish()
     }
 

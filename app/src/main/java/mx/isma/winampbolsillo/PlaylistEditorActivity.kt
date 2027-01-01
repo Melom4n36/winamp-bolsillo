@@ -56,8 +56,11 @@ class PlaylistEditorActivity : ComponentActivity() {
     private var pendientesTrasCarga: List<String>? = null
 
     private val elegir = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        val uris = r.data?.getStringArrayListExtra(LibraryActivity.EXTRA_URIS).orEmpty()
-        if (r.resultCode == RESULT_OK && uris.isNotEmpty()) { if (cargada) alElegir(uris) else pendientesTrasCarga = uris }
+        val d = r.data
+        if (r.resultCode != RESULT_OK || d == null) return@registerForActivityResult
+        val uris = LibraryActivity.seleccion(this, d)?.uris
+        if (uris == null) android.widget.Toast.makeText(this, "No pude recuperar la selección; vuelve a elegirla. La playlist no cambió.", android.widget.Toast.LENGTH_LONG).show()
+        else if (uris.isNotEmpty()) { if (cargada) alElegir(uris) else pendientesTrasCarga = uris }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

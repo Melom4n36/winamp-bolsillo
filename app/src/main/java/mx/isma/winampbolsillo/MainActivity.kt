@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
     private var stopped = true
     private var kbpsFor: String? = null
     private lateinit var favBtn: BarButton
-    private var pendingQueue: List<Pair<Uri, String>>? = null
+    private val ordenes = OrdenesPendientes()          // lo pedido mientras el reproductor conecta (KOS-10)
     private lateinit var root: LinearLayout
     private lateinit var sideCol: LinearLayout
     private lateinit var sideScroll: ScrollView
@@ -133,9 +133,9 @@ class MainActivity : ComponentActivity() {
     private val openLibrary = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val d = r.data
         if (r.resultCode != RESULT_OK || d == null) return@registerForActivityResult
-        val uris = d.getStringArrayListExtra(LibraryActivity.EXTRA_URIS).orEmpty()
-        val names = d.getStringArrayListExtra(LibraryActivity.EXTRA_NAMES).orEmpty()
-        val items = uris.mapIndexed { i, u -> Uri.parse(u) to (names.getOrNull(i) ?: "Pista") }
+        val sel = LibraryActivity.seleccion(this, d)
+            ?: return@registerForActivityResult toast("No pude recuperar la selección; vuelve a elegirla. No cambié la cola.")
+        val items = sel.uris.mapIndexed { i, u -> Uri.parse(u) to (sel.nombres.getOrNull(i) ?: "Pista") }
         if (items.isEmpty()) return@registerForActivityResult
         when (d.getStringExtra(LibraryActivity.EXTRA_HOW)) {
             LibraryActivity.APPEND -> setQueue(items, append = true, stripExt = false)
@@ -394,7 +394,6 @@ class MainActivity : ComponentActivity() {
         i.action = null // no repetir al girar la pantalla
         keepPermission(uri)
         val name = runCatching { displayName(uri) }.getOrDefault("Pista")
-        if (controller == null) { pendingQueue = listOf(uri to name); return }
         setQueue(listOf(uri to name))
     }
 
@@ -546,13 +545,15 @@ class MainActivity : ComponentActivity() {
             updateTitle(); updatePlayState()
             // Fuente de verdad única: el servicio ya restauró la cola. La pantalla solo restaura como respaldo si el
             // reproductor está vacío y no hay cola entrante pendiente (RestauracionCola; mismo comportamiento de antes).
-            if (RestauracionCola.pantallaDebeRestaurar(pendingQueue != null, c.mediaItemCount)) restoreQueue(c)
+            if (RestauracionCola.pantallaDebeRestaurar(ordenes.hayReemplazo, c.mediaItemCount)) restoreQueue(c)
             finishQueueReload()   // si una restauración dejó la cola esperando (cancelaron el selector o se recreó la pantalla), se completa aquí
             reconexionEnEspera?.let { reconexionEnEspera = null; reconectar(it) }
             // El servicio ya restauró la cola en su posición: no es un "stop", es una pausa.
             // Sin esto, Play reiniciaba la canción desde 0 (fallo #20 del build 42).
             if (c.mediaItemCount > 0 && c.currentPosition > 0) stopped = false
-            pendingQueue?.let { pendingQueue = null; setQueue(it) }
+            val entrega = ordenes.tomar(ColaGuard.marca())
+            entrega.vigentes.forEach { aplicar(c, it) }
+            if (entrega.descartadas > 0) toast("La cola se restauró: no apliqué ${entrega.descartadas} orden(es) pedida(s) antes")
             if (revisarColaAlConectar) revisarCola()
             plPanel.refresh()
             checkMusicAccess()
@@ -636,29 +637,45 @@ class MainActivity : ComponentActivity() {
             .build()
     }
 
-    private fun playNext(items: List<Pair<Uri, String>>) {
-        val c = controller
-        if (c == null || c.mediaItemCount == 0) { setQueue(items, stripExt = false); return }
-        c.addMediaItems(c.currentMediaItemIndex + 1, mediaOf(items, stripExt = false))
-        toast(if (items.size == 1) "Sonará después de la actual" else "${items.size} canciones sonarán después de la actual")
-    }
+    private fun playNext(items: List<Pair<Uri, String>>) =
+        ordenar(Orden(ComoEntra.SIGUIENTE, items.map { it.first.toString() to it.second }))
 
-    private fun setQueue(items: List<Pair<Uri, String>>, append: Boolean = false, start: Int = 0, stripExt: Boolean = true) {
+    private fun setQueue(items: List<Pair<Uri, String>>, append: Boolean = false, start: Int = 0, stripExt: Boolean = true) =
+        ordenar(Orden(if (append) ComoEntra.AL_FINAL else ComoEntra.REEMPLAZAR, items.map { it.first.toString() to it.second }, start, stripExt))
+
+    /** Toda orden de reproducción pasa por aquí: se aplica ya o se guarda completa hasta que conecte. */
+    private fun ordenar(o: Orden) {
         val c = controller ?: run {
-            pendingQueue = items
+            ordenes.anotar(o)
             toast("Conectando con el reproductor…")
             return
         }
-        val media = mediaOf(items, stripExt)
-        if (append && c.mediaItemCount > 0) {
-            c.addMediaItems(media)
-            toast("${media.size} canción(es) agregada(s) a la lista")
-        } else {
-            c.setMediaItems(media, start.coerceIn(0, media.size - 1), 0)
-            c.prepare()
-            stopped = false
-            c.play()
-            toast("${media.size} canción(es) en la lista")
+        aplicar(c, o)
+    }
+
+    private fun aplicar(c: MediaController, o: Orden) {
+        if (o.items.isEmpty()) return
+        val media = o.items.map { (uri, nombre) ->
+            if (nombre == null) itemFor(uri)
+            else mediaOf(listOf(Uri.parse(uri) to nombre), o.quitarExtension).single()
+        }
+        val hayCola = c.mediaItemCount > 0
+        when {
+            o.como == ComoEntra.AL_FINAL && hayCola -> {
+                c.addMediaItems(media)
+                toast("${media.size} canción(es) agregada(s) a la lista")
+            }
+            o.como == ComoEntra.SIGUIENTE && hayCola -> {
+                c.addMediaItems(c.currentMediaItemIndex + 1, media)
+                toast(if (media.size == 1) "Sonará después de la actual" else "${media.size} canciones sonarán después de la actual")
+            }
+            else -> {
+                c.setMediaItems(media, o.inicio.coerceIn(0, media.size - 1), 0)
+                c.prepare()
+                stopped = false
+                c.play()
+                toast("${media.size} canción(es) en la lista")
+            }
         }
         saveQueue(force = true)
     }
@@ -971,6 +988,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onLongPress(i: Int, anchor: View) {
             val c = controller ?: return
+            val elegida = SeleccionCola(currentUris(), i)
             val m = PopupMenu(this@MainActivity, anchor)
             m.menu.add(0, 1, 0, "▶ Reproducir ahora")
             m.menu.add(0, 2, 1, "⤵ Reproducir después de la actual")
@@ -978,6 +996,7 @@ class MainActivity : ComponentActivity() {
             m.menu.add(0, 4, 3, "▼ Bajar")
             m.menu.add(0, 5, 4, "✕ Quitar de la lista")
             m.setOnMenuItemClickListener { item ->
+                if (!elegida.vigente(currentUris())) { colaCambio(); return@setOnMenuItemClickListener true }
                 val n = c.mediaItemCount
                 when (item.itemId) {
                     1 -> play(i)
@@ -1001,11 +1020,12 @@ class MainActivity : ComponentActivity() {
             val c = controller ?: return
             val sel = plPanel.selectedIndex.takeIf { it in 0 until c.mediaItemCount } ?: c.currentMediaItemIndex
             val m = PopupMenu(this@MainActivity, anchor)
+            val elegida = SeleccionCola(currentUris(), sel)
             if (sel >= 0 && c.mediaItemCount > 0) m.menu.add(0, 1, 0, "Quitar: ${TrackInfo.label(this@MainActivity, uriAt(sel))}")
             m.menu.add(0, 2, 1, "Vaciar toda la lista")
             m.setOnMenuItemClickListener { item ->
-                if (item.itemId == 1) c.removeMediaItem(sel)
-                else { c.stop(); c.clearMediaItems(); stopped = true }
+                if (item.itemId == 1) { if (elegida.vigente(currentUris())) c.removeMediaItem(sel) else colaCambio() }
+                else confirmarVaciado()
                 true
             }
             m.show()
@@ -1044,6 +1064,20 @@ class MainActivity : ComponentActivity() {
             true
         }
         m.show()
+    }
+
+    private fun colaCambio() = toast("La lista cambió mientras el menú estaba abierto. No hice nada; vuelve a abrirlo.")
+
+    /** Vaciar detiene la música y no se puede deshacer: siempre se confirma (KOS-20). «Cancelar» no toca nada. */
+    private fun confirmarVaciado() {
+        val n = controller?.mediaItemCount ?: 0
+        if (n == 0) return
+        android.app.AlertDialog.Builder(this)
+            .setTitle("¿Vaciar la lista?")
+            .setMessage("Se quitarán $n canciones de la cola y la música se detendrá. Tus playlists guardadas no cambian.")
+            .setPositiveButton("Vaciar") { _, _ -> controller?.let { it.stop(); it.clearMediaItems(); stopped = true } }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun currentUris(): List<String> {
@@ -1175,21 +1209,15 @@ class MainActivity : ComponentActivity() {
      * [only] >= 0 usa una sola canción de la playlist (por posición). La cola actual no se toca en ningún otro caso.
      */
     private fun playPlaylist(name: String, how: String?, start: Int, only: Int) {
-        val c = controller ?: return toast("Conectando con el reproductor… vuelve a intentarlo en un momento")
         val l = PlaylistStore.load(this, name) ?: return toast("No pude abrir esa playlist")
         val uris = if (only in l.uris.indices) listOf(l.uris[only]) else l.uris
         if (uris.isEmpty()) return toast("Esa playlist está vacía")
-        val items = uris.map { itemFor(it) }
-        val hayCola = c.mediaItemCount > 0
-        when {
-            how == LibraryActivity.APPEND && hayCola -> { c.addMediaItems(items); toast("${items.size} canción(es) de \"$name\" al final de la cola") }
-            how == LibraryActivity.NEXT && hayCola -> { c.addMediaItems(c.currentMediaItemIndex + 1, items); toast("Sonará después de la actual") }
-            else -> {
-                c.setMediaItems(items, start.coerceIn(0, items.size - 1), 0)
-                c.prepare(); stopped = false; c.play()
-                toast("Playlist \"$name\": ${items.size} canciones")
-            }
+        val como = when (how) {
+            LibraryActivity.APPEND -> ComoEntra.AL_FINAL
+            LibraryActivity.NEXT -> ComoEntra.SIGUIENTE
+            else -> ComoEntra.REEMPLAZAR
         }
+        ordenar(Orden(como, uris.map { it to null }, start))
     }
 
     // ---------- Skins ----------

@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.widget.Toast
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -125,6 +126,29 @@ class PlaybackService : MediaLibraryService() {
         // Es "biblioteca" (MediaLibraryService) solo porque Android exige eso para mostrar la tarjeta
         // de "reanudar" en los controles de música del sistema después de reiniciar. La raíz va vacía.
         session = MediaLibrarySession.Builder(this, FallbackMetadataPlayer(player, art), object : MediaLibrarySession.Callback {
+                /**
+                 * Solo esta app cambia el CONTENIDO de la cola (KOS-24). Lo de fuera (sistema, audífonos, relojes) conserva
+                 * lo que Media3 ya le daba menos poner, añadir, mover o quitar canciones. Media3 deja por omisión a las apps
+                 * no confiables en solo lectura; esto además cubre a las confiables.
+                 */
+                override fun onConnectAsync(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): ListenableFuture<MediaSession.ConnectionResult> {
+                    val base = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build()
+                    if (controller.uid == Process.myUid()) return Futures.immediateFuture(base)
+                    return Futures.immediateFuture(
+                        MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                            .setAvailablePlayerCommands(
+                                base.availablePlayerCommands.buildUpon()
+                                    .remove(Player.COMMAND_SET_MEDIA_ITEM)
+                                    .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                                    .build()
+                            )
+                            .build()
+                    )
+                }
+
                 override fun onGetLibraryRoot(
                     session: MediaLibrarySession,
                     browser: MediaSession.ControllerInfo,
@@ -193,8 +217,7 @@ class PlaybackService : MediaLibraryService() {
                 QueueStore.savePosition(this, uris(), player.currentMediaItemIndex.coerceAtLeast(0), player.currentPosition.coerceAtLeast(0))
             }
             // Soltar la sesión quita la notificación aunque el sistema siga conectado al servicio
-            session?.run { this.player.release(); release() }
-            session = null
+            liberar()
             stopSelf()
         }
     }
@@ -330,17 +353,27 @@ class PlaybackService : MediaLibraryService() {
             .build()
     }
 
-    override fun onDestroy() {
+    /**
+     * Suelta reproductor y sesión UNA sola vez (KOS-19). [exo] queda en null antes de liberar, así que nada de lo que
+     * llegue después (onDestroy tras onTaskRemoved, el guardado periódico) toca un reproductor liberado.
+     */
+    private fun liberar() {
         h.removeCallbacks(posTicker)
-        savePos()
-        QueueStore.avisoDeFallo = null
-        soltarCola()
+        if (exo == null) return
         SleepTimer.detach()
+        exo = null
         session?.run {
             player.release()
             release()
         }
         session = null
+    }
+
+    override fun onDestroy() {
+        savePos()
+        QueueStore.avisoDeFallo = null
+        soltarCola()
+        liberar()
         super.onDestroy()
     }
 
