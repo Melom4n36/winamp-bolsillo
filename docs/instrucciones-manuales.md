@@ -134,7 +134,7 @@ En orden de importancia. Si algo falla, anota el paso y sigue.
 
 **Antes**
 1. En tu Kosmofonic actual: Ajustes → Respaldar configuración. Guarda el archivo en Descargas.
-2. `tools\comprobar.cmd` y `tools\compilar.cmd`. Deben terminar sin `FALLO` ni `PENDIENTE`. Instala **encima** de Kosmofonic EXP, sin desinstalar.
+2. En la carpeta del proyecto: `git fetch`, `git checkout experimental/barras-exp63`, `git pull` (la sección A menciona otra rama, más antigua). Luego `tools\comprobar.cmd` y `tools\compilar.cmd`. Deben terminar sin `FALLO` ni `PENDIENTE`. Instala **encima** de Kosmofonic EXP, sin desinstalar. Si Android no deja instalar, **no desinstales**: avísame.
 
 **P1: tus datos**
 3. Abre: siguen tus listas, favoritos, skin, ajustes, cola y posición; la guía no salta sola.
