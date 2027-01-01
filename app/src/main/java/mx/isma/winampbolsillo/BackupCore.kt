@@ -1087,22 +1087,40 @@ object PendientesStore {
 
     fun deTextoEstricto(t: String): Importados {
         val crudas = crudos(t)
-        val buenas = crudas.mapNotNull { x -> interpretar(listOf(x)).singleOrNull()?.takeIf { valida(x, it) } }
+        val buenas = crudas.mapNotNull { x -> interpretar(listOf(x)).singleOrNull()?.takeIf { entera(x) && valida(it) } }
         return Importados(buenas, crudas.size - buenas.size)
     }
 
-    /** Nada de la entrada se perdió al leerla y apunta a una lista y una posición posibles. */
-    private fun valida(crudo: Any?, p: Pendiente): Boolean {
+    /** La entrada apunta a una lista y una posición posibles (se exige a lo que viene de fuera). */
+    private fun valida(p: Pendiente): Boolean =
+        p.lista.endsWith(".json") && '/' !in p.lista && '\\' !in p.lista && p.indice >= 0 && p.copias >= 1 &&
+            p.uriOriginal.isNotEmpty() && p.uriOriginal.length <= PlaylistEditor.MAX_URI
+
+    /**
+     * ¿Convertir esta entrada la conserva entera? (KOS-31). Cada campo conocido, si viene, debe ser del tipo que
+     * [interpretar] sabe leer, y cada candidata debe tener su «uri». Un campo ausente o nulo es válido: así son los
+     * formatos anteriores. Las claves desconocidas no se juzgan (las puede haber escrito una versión más nueva).
+     */
+    private fun entera(crudo: Any?): Boolean {
         val o = crudo as? Map<*, *> ?: return false
-        fun completas(k: String, leidas: Int) = o[k] == null || (o[k] as? List<*>)?.size == leidas
-        return p.lista.endsWith(".json") && '/' !in p.lista && '\\' !in p.lista && p.indice >= 0 && p.copias >= 1 &&
-            p.uriOriginal.isNotEmpty() && p.uriOriginal.length <= PlaylistEditor.MAX_URI &&
-            completas("candidatas", p.candidatas.size) && completas("anteriores", p.anteriores.size) &&
-            (o["referencia"] == null || o["referencia"] is Map<*, *>)
+        fun texto(m: Map<*, *>, vararg ks: String) = ks.all { m[it] == null || m[it] is String }
+        fun entero(v: Any?) = v == null || v is Long || v is Int || (v is Double && v % 1.0 == 0.0 && kotlin.math.abs(v) < 9e15)
+        fun enteroChico(v: Any?) = entero(v) && (v == null || (v as Number).toLong() in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong())
+        fun candidatas(v: Any?) = v == null || (v is List<*> && v.all { x ->
+            val c = x as? Map<*, *> ?: return@all false
+            c["uri"] is String && texto(c, "nombre", "huella") && entero(c["bytes"]) && entero(c["duracionMs"])
+        })
+        val r = o["referencia"]
+        return interpretar(listOf(crudo)).size == 1 &&
+            texto(o, "nombre", "motivo", "solicitada", "firma") &&
+            (o["nivel"] == null || Nivel.entries.any { it.name == o["nivel"] }) &&
+            enteroChico(o["indice"]) && enteroChico(o["copias"]) &&
+            candidatas(o["candidatas"]) && candidatas(o["anteriores"]) &&
+            (r == null || (r is Map<*, *> && texto(r, "nombre", "titulo", "artista", "huella") && entero(r["bytes"]) && entero(r["duracionMs"])))
     }
 
-    /** ¿El archivo se lee entero, sin descartar nada? */
-    private fun integro(f: File): Boolean = runCatching { val l = crudos(f.readText()); interpretar(l).size == l.size }.getOrDefault(false)
+    /** ¿El archivo se lee entero, sin descartar ni alterar nada? */
+    private fun integro(f: File): Boolean = runCatching { crudos(f.readText()).all { entera(it) } }.getOrDefault(false)
 
     private fun interpretar(l: List<*>): List<Pendiente> {
         return l.mapNotNull { x ->
@@ -1135,19 +1153,23 @@ object PendientesStore {
         if (archivo.length() > max) return null
         val leido = AtomicFiles.read(archivo) { t -> crudos(t) } ?: return null
         if (leido.origen != "principal") return null            // la copia puede ser anterior y callar algo reciente
-        return interpretar(leido.valor).takeIf { it.size == leido.valor.size }
+        return if (leido.valor.all { entera(it) }) interpretar(leido.valor) else null
     }
 
     @Synchronized fun guardar(base: File, l: List<Pendiente>) {
         val archivo = f(base)
-        // Antes de sustituir algo que no se entiende entero, se aparta: nada se pierde por reescribirlo (KOS-28).
-        val sano = !archivo.exists() || integro(archivo)
+        // Antes de sustituir algo que no se entiende entero, se apartan el principal Y su copia: la escritura siguiente
+        // rota la copia, así que sin esto se acabaría perdiendo (KOS-28, KOS-31).
+        val copia = File(archivo.path + ".bak")
+        val sano = if (archivo.exists()) integro(archivo) else !copia.isFile     // una copia huérfana tampoco se borra
         if (!sano) {
             var n = System.currentTimeMillis()
-            while (File(archivo.path + ".danada-$n").exists()) n++
-            archivo.copyTo(File(archivo.path + ".danada-$n"))
+            while (File(archivo.path + ".danada-$n").exists() || File(archivo.path + ".danada-$n.bak").exists()) n++
+            if (archivo.exists()) archivo.copyTo(File(archivo.path + ".danada-$n"))
+            if (copia.isFile) copia.copyTo(File(archivo.path + ".danada-$n.bak"))
         }
-        if (l.isEmpty()) { archivo.delete(); File(archivo.path + ".bak").delete(); return }
+        // Vacía sobre algo dañado: se escribe una lista vacía (completa) en vez de borrar principal y copia.
+        if (l.isEmpty() && sano) { archivo.delete(); copia.delete(); return }
         AtomicFiles.write(archivo, aTexto(l), conCopia = sano)          // un principal dañado no pisa la copia buena
     }
 

@@ -545,7 +545,7 @@ class MainActivity : ComponentActivity() {
             updateTitle(); updatePlayState()
             // Fuente de verdad única: el servicio ya restauró la cola. La pantalla solo restaura como respaldo si el
             // reproductor está vacío y no hay cola entrante pendiente (RestauracionCola; mismo comportamiento de antes).
-            if (RestauracionCola.pantallaDebeRestaurar(ordenes.hayReemplazo, c.mediaItemCount)) restoreQueue(c)
+            if (RestauracionCola.pantallaDebeRestaurar(ordenes.hayReemplazo(ColaGuard.marca()), c.mediaItemCount)) restoreQueue(c)
             finishQueueReload()   // si una restauración dejó la cola esperando (cancelaron el selector o se recreó la pantalla), se completa aquí
             reconexionEnEspera?.let { reconexionEnEspera = null; reconectar(it) }
             // El servicio ya restauró la cola en su posición: no es un "stop", es una pausa.
@@ -553,7 +553,7 @@ class MainActivity : ComponentActivity() {
             if (c.mediaItemCount > 0 && c.currentPosition > 0) stopped = false
             val entrega = ordenes.tomar(ColaGuard.marca())
             entrega.vigentes.forEach { aplicar(c, it) }
-            if (entrega.descartadas > 0) toast("La cola se restauró: no apliqué ${entrega.descartadas} orden(es) pedida(s) antes")
+            if (entrega.descartadas > 0) toast("Hubo una restauración por medio: no apliqué ${entrega.descartadas} pedido(s). Vuelve a pedirlo.")
             if (revisarColaAlConectar) revisarCola()
             plPanel.refresh()
             checkMusicAccess()
@@ -645,12 +645,20 @@ class MainActivity : ComponentActivity() {
 
     /** Toda orden de reproducción pasa por aquí: se aplica ya o se guarda completa hasta que conecte. */
     private fun ordenar(o: Orden) {
+        if (!colaAbierta()) return
         val c = controller ?: run {
             ordenes.anotar(o)
             toast("Conectando con el reproductor…")
             return
         }
         aplicar(c, o)
+    }
+
+    /** Con la cola cerrada avisa y devuelve false: nada se cambia en el reproductor (KOS-32). */
+    private fun colaAbierta(): Boolean {
+        val motivo = PuertaCola.motivoParaNoCambiar { finishQueueReload() } ?: return true
+        toast(motivo)
+        return false
     }
 
     private fun aplicar(c: MediaController, o: Orden) {
@@ -999,6 +1007,7 @@ class MainActivity : ComponentActivity() {
             m.menu.add(0, 4, 3, "▼ Bajar")
             m.menu.add(0, 5, 4, "✕ Quitar de la lista")
             m.setOnMenuItemClickListener { item ->
+                if (item.itemId != 1 && !colaAbierta()) return@setOnMenuItemClickListener true    // 1 = oírla: no cambia la lista
                 if (!elegida.vigente(currentUris())) { colaCambio(); return@setOnMenuItemClickListener true }
                 val n = c.mediaItemCount
                 when (item.itemId) {
@@ -1027,8 +1036,8 @@ class MainActivity : ComponentActivity() {
             if (sel >= 0 && c.mediaItemCount > 0) m.menu.add(0, 1, 0, "Quitar: ${TrackInfo.label(this@MainActivity, uriAt(sel))}")
             m.menu.add(0, 2, 1, "Vaciar toda la lista")
             m.setOnMenuItemClickListener { item ->
-                if (item.itemId == 1) { if (elegida.vigente(currentUris())) c.removeMediaItem(sel) else colaCambio() }
-                else confirmarVaciado()
+                if (item.itemId != 1) confirmarVaciado()
+                else if (colaAbierta()) { if (elegida.vigente(currentUris())) c.removeMediaItem(sel) else colaCambio() }
                 true
             }
             m.show()
@@ -1078,7 +1087,7 @@ class MainActivity : ComponentActivity() {
         android.app.AlertDialog.Builder(this)
             .setTitle("¿Vaciar la lista?")
             .setMessage("Se quitarán $n canciones de la cola y la música se detendrá. Tus playlists guardadas no cambian.")
-            .setPositiveButton("Vaciar") { _, _ -> controller?.let { it.stop(); it.clearMediaItems(); stopped = true } }
+            .setPositiveButton("Vaciar") { _, _ -> if (colaAbierta()) controller?.let { it.stop(); it.clearMediaItems(); stopped = true } }
             .setNegativeButton("Cancelar", null)
             .show()
     }

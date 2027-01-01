@@ -408,3 +408,17 @@ Sobre `6db71fb`. Correcciones del bloque 2 (A) separadas de las mejoras del bloq
 - **Verificado:** 615 pruebas JVM y 10 de cableado, con sustitutos de Android/Media3; tipos contra `android.jar` con sustitutos para AndroidX en una parte de los archivos.
 - **Solo lectura estática:** cambios de `PlaybackService` y parte de `MainActivity`.
 - **No verificado:** compilación Android, lint, Gradle y teléfono.
+
+## 11. Cierre focal del bloque 3 (31 dic 2026)
+
+Sobre `cb4fcb7`. Dos puntos de integridad; ambos reproducidos con pruebas antes de corregir. No reclasifica los 71 de §3.
+
+| ID | Reproducido | Corrección |
+|---|---|---|
+| KOS-31 | Una candidata sin `uri`, un campo de otro tipo o un `nivel` desconocido se descartaban al convertir y la lectura contaba como completa; restaurar combinaba y reescribía encima | Validación campo por campo, la misma para el archivo local, lo importado y la comprobación previa a reescribir. Ausente o nulo sigue siendo válido (los tres formatos anteriores) |
+| KOS-31 (relacionado) | Al quedar vacía la revisión, `guardar` borraba la copia `.bak` aunque el principal no se leyera entero | Se apartan principal y copia como `.danada-*` y se escribe una lista vacía; una copia sin principal tampoco se borra |
+| KOS-32 | Una orden pedida con la compuerta cerrada quedaba sin marca y «coincidía» al conectar con la compuerta aún cerrada; con el reproductor conectado se aplicaba sin poder guardarse | Con la cola cerrada no se anota ni se aplica, y se avisa. También quitar, mover y vaciar. Si falta cargar lo restaurado, se carga y se pide repetir |
+
+- **Límites:** (1) con una recuperación fallida sin resolver no se puede cambiar la cola (lo que suena sigue); (2) la comprobación está en la pantalla, único origen de cambios (KOS-24): el servicio sigue siendo dueño de la cola y no rechaza por sí mismo; (3) las acciones normales de revisión o reconexión sobre un pendiente parcial siguen reescribiendo el principal: el original queda en `.danada-*`, sin aviso en pantalla ni forma de recuperarlo desde la app; (4) las claves desconocidas no se juzgan y una reescritura no las conserva.
+- **Verificado:** 631 pruebas JVM (9 nuevas en `PendientesIntegrosTest`, 7 en `PuertaColaTest`; 2 líneas de `OrdenesColaTest` adaptadas) y 10 de cableado, con sustitutos de Android/Media3. Fragmento de `MainActivity` (órdenes) compilado con sustitutos; los menús y la conexión, solo lectura.
+- **No verificado:** compilación Android, lint, Gradle y teléfono.

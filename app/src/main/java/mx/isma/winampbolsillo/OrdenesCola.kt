@@ -11,6 +11,7 @@ enum class ComoEntra { REEMPLAZAR, AL_FINAL, SIGUIENTE }
 /**
  * Una orden completa de reproducción (KOS-10): no basta con las canciones. [items] son (ruta, nombre o null si se debe
  * averiguar al aplicarla). [marca] es la de [ColaGuard] al PEDIRLA: si la cola se restauró después, la orden ya no vale.
+ * Una marca nula (pedida con la cola cerrada) no vale nunca (KOS-32).
  */
 class Orden(
     val como: ComoEntra,
@@ -27,21 +28,49 @@ class Orden(
 class OrdenesPendientes {
     private val cola = ArrayList<Orden>()
 
-    val hayReemplazo: Boolean get() = cola.any { it.como == ComoEntra.REEMPLAZAR }
+    /** ¿Alguna orden que todavía vale va a reemplazar la cola? Entonces la pantalla no restaura la guardada. */
+    fun hayReemplazo(marcaActual: Long?): Boolean = cola.any { it.como == ComoEntra.REEMPLAZAR && vale(it, marcaActual) }
 
-    fun anotar(o: Orden) {
+    /** false = no se anotó: se pidió con la cola cerrada y no se podría guardar. No toca las anteriores. */
+    fun anotar(o: Orden): Boolean {
+        if (o.marca == null) return false
         if (o.como == ComoEntra.REEMPLAZAR) cola.clear()
         cola.add(o)
+        return true
     }
 
-    /** Entrega una sola vez. [descartadas]: pedidas antes de que la cola se restaurara; no se ejecutan sobre la nueva. */
+    /** Entrega una sola vez. [descartadas]: ya no valen (hubo una restauración después, o la cola está cerrada). */
     class Entrega(val vigentes: List<Orden>, val descartadas: Int)
 
     fun tomar(marcaActual: Long?): Entrega {
-        val vigentes = cola.filter { it.marca == marcaActual }
+        val vigentes = cola.filter { vale(it, marcaActual) }
         val r = Entrega(vigentes, cola.size - vigentes.size)
         cola.clear()
         return r
+    }
+
+    private fun vale(o: Orden, marcaActual: Long?) = o.marca != null && o.marca == marcaActual
+}
+
+/**
+ * La pantalla pregunta aquí antes de cambiar la cola (KOS-32): con la compuerta de [ColaGuard] cerrada, lo que se cambiara
+ * en el reproductor no se guardaría, o lo pisaría la recarga de lo restaurado.
+ */
+object PuertaCola {
+    const val CERRADA = "Hay una restauración en curso o sin terminar: no cambié la lista. Lo que suena sigue igual."
+    const val SIN_CARGAR = "Todavía no cargo la lista restaurada, así que no cambié nada. Inténtalo otra vez; " +
+        "si sigue igual, cierra y vuelve a abrir Kosmofonic."
+    const val RECIEN_CARGADA = "Acabo de cargar la lista restaurada. Vuelve a pedirlo."
+
+    /**
+     * null = se puede cambiar. Si falta cargar lo restaurado intenta [completarRecarga], pero esa vez no deja cambiar nada
+     * aunque salga bien: la persona pidió el cambio mirando la lista anterior.
+     */
+    fun motivoParaNoCambiar(completarRecarga: () -> Unit): String? {
+        if (!ColaGuard.congelada()) return null
+        if (!ColaGuard.recargaPendiente()) return CERRADA
+        completarRecarga()
+        return if (ColaGuard.congelada()) SIN_CARGAR else RECIEN_CARGADA
     }
 }
 

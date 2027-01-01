@@ -25,20 +25,20 @@ class OrdenesColaTest {
     @Test fun una_de_reemplazo_descarta_las_anteriores() {
         val p = OrdenesPendientes()
         p.anotar(orden(ComoEntra.AL_FINAL, "a"))
-        assertFalse(p.hayReemplazo)
+        assertFalse(p.hayReemplazo(1L))
         p.anotar(orden(ComoEntra.REEMPLAZAR, "b"))
-        assertTrue(p.hayReemplazo)
+        assertTrue(p.hayReemplazo(1L))
         assertEquals(listOf("b"), p.tomar(1L).vigentes.flatMap { o -> o.items.map { it.first } })
     }
 
     @Test fun lo_pedido_antes_de_restaurar_no_se_ejecuta() {
         val p = OrdenesPendientes()
         p.anotar(orden(ComoEntra.AL_FINAL, "vieja", marca = 1L))
-        p.anotar(orden(ComoEntra.AL_FINAL, "durante", marca = null))
+        assertFalse("pedida con la cola cerrada", p.anotar(orden(ComoEntra.AL_FINAL, "durante", marca = null)))
         p.anotar(orden(ComoEntra.AL_FINAL, "nueva", marca = 2L))
         val r = p.tomar(2L)
         assertEquals(listOf("nueva"), r.vigentes.map { it.items[0].first })
-        assertEquals(2, r.descartadas)
+        assertEquals(1, r.descartadas)
     }
 
     @Test fun el_menu_no_actua_si_la_cola_cambio_aunque_haya_repetidas() {
