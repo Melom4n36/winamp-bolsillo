@@ -60,6 +60,7 @@ class WelcomeActivity : ComponentActivity() {
                 R.drawable.ic_k_list, K.MOSTAZA, listOf(
                     Tip(R.drawable.ic_k_list, "Ver la cola: PL en Clásico, o Cola en Deck. Toca una canción para oírla; mantenla presionada (o usa sus tres puntos en Deck) para moverla o quitarla."),
                     Tip(R.drawable.ic_k_books, "Puedes sumar canciones después de la actual o al final. Vaciar la cola pide confirmación."),
+                    Tip(R.drawable.ic_k_star, "Favoritas: la estrella en Deck, o mantén presionada una canción de la cola. Se guardan en la playlist «★ Favoritas»."),
                     Tip(R.drawable.ic_k_deck, "Para conservar la cola: ☰ Listas → Guardar la cola actual (en Deck: Cola → Guardar)."),
                 ),
                 "Kosmofonic recuerda la cola y dónde ibas, aunque cierres la app."),
@@ -73,7 +74,7 @@ class WelcomeActivity : ComponentActivity() {
             Page("PASO 5", "Skins y ecualizador",
                 "Cambian el aspecto y el sonido, y se conservan al pasar de Clásico a Deck.",
                 R.drawable.ic_k_palette, K.TERRACOTA, listOf(
-                    Tip(R.drawable.ic_k_palette, "Toca Skin (o la barra de título). Hay 67 incluidas, la base y las que importes en .wsz. Se ven en el modo Clásico."),
+                    Tip(R.drawable.ic_k_palette, "Toca Skin (o la barra de título). Hay 67 incluidas, la base y las que importes en .wsz. Marca tus preferidas con la estrella y fíltralas en Favoritas."),
                     Tip(R.drawable.ic_k_adjustments_horizontal, "Abre EQ y toca ON para activarlo: apagado, no cambia el sonido."),
                     Tip(null, "PRESETS ofrece ajustes listos. En Deck, el botón EQ abre el mismo ecualizador."),
                 )),
@@ -81,7 +82,7 @@ class WelcomeActivity : ComponentActivity() {
                 "Dibujos que se mueven con la música. Cada uno es un «preset».",
                 R.drawable.ic_k_bolt, K.TURQUESA, listOf(
                     Tip(R.drawable.ic_k_chevron_right, "Toca a la derecha o izquierda, o desliza, para cambiar. En Clásico, toca el centro para verlo completo."),
-                    Tip(R.drawable.ic_k_star, "La estrella lo guarda en favoritos; el candado evita que cambie solo."),
+                    Tip(R.drawable.ic_k_star, "La estrella guarda el preset en favoritos; el candado evita que cambie solo."),
                     Tip(R.drawable.ic_k_books, "Toca su nombre para elegir colección. En Deck, usa Visualizador y el menú de tres puntos."),
                 ),
                 "Si el celular se calienta o se traba, elige la calidad Ahorro."),
@@ -95,7 +96,7 @@ class WelcomeActivity : ComponentActivity() {
             Page("PASO 8", "Radio mundial",
                 "Emisoras de un directorio que mantiene su comunidad (Radio Browser).",
                 R.drawable.ic_k_radio, K.MOSTAZA, listOf(
-                    Tip(R.drawable.ic_k_radio, "Toca Radio y busca por lugar, nombre, género o idioma. Guarda favoritas con la estrella."),
+                    Tip(R.drawable.ic_k_radio, "Toca Radio y busca por lugar (en lista o sobre el mapa), nombre, género o idioma. Guarda emisoras con la estrella."),
                     Tip(R.drawable.ic_k_books, "Tu cola queda guardada. «Volver a mi música» (o «Mi música» en la pantalla de radio) la recupera en pausa."),
                     Tip(null, "Necesita internet y gasta datos sin Wi‑Fi. Solo transmisiones https; una emisora puede estar caída o no abrir."),
                 )),
@@ -105,6 +106,7 @@ class WelcomeActivity : ComponentActivity() {
                     Tip(R.drawable.ic_k_settings, "Ajustes → Respaldar configuración guarda listas, favoritos, ecualizador, ajustes y lo que hayas importado."),
                     Tip(null, "Ajustes → Restaurar un respaldo lo recupera. Lee los avisos: ahí se dice si algo quedó fuera."),
                     Tip(null, "El respaldo no incluye tus archivos de música: consérvalos aparte."),
+                    Tip(null, "Si algo no se puede leer: Ajustes → Archivos con problemas lo conserva, lo exporta y explica qué se puede recuperar."),
                 )),
             Page("ÚLTIMO PASO", "¡Listo para sonar!",
                 "La notificación permite que la música siga con la pantalla apagada y controlarla desde ahí.",
