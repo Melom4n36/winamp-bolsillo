@@ -549,3 +549,8 @@ Los registros de restauración anteriores siguen valiendo. Pruebas nuevas: `Reve
 
 **Ejecutado en Linux:** 689 pruebas JVM en 61 clases sin fallos y con los mínimos cumplidos; 14 de cableado; tipos de `main` y `test` sin errores, con sustitutos. Con la reversión anterior simulada fallan 7. **No ejecutado:** Windows, Gradle, lint, APK ni teléfono.
 
+## 19. Consolidación integral (1 ene 2027, desde `7f0321e`)
+
+Cerrados en código los límites de recuperación (registro ilegible, pendientes y favoritas apartados, principal de radio sin apartar, identificadores repetidos, pedidos perdidos al destruirse la pantalla). Añadidas favoritas de canciones y skins, mapa de radio y regiones por tandas. Radio HTTP bloqueada: exigiría una excepción global. Detalle, evidencia y riesgos en `docs/dictamen-consolidacion-kosmofonic.md`.
+
+**Ejecutado:** 710 pruebas JVM en 64 clases, 14 de cableado y tipos con sustitutos. **No ejecutado:** Windows, Gradle, lint, Robolectric, APK, emulador ni teléfono.

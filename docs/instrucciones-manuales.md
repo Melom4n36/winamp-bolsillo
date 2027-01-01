@@ -137,7 +137,7 @@ En orden de importancia. Si algo falla, anota el paso y sigue.
 2. En la carpeta del proyecto: `git fetch`, `git checkout experimental/barras-exp63`, `git pull` (la sección A menciona otra rama, más antigua). Luego `tools\comprobar.cmd` y `tools\compilar.cmd`. Deben terminar sin `FALLO` ni `PENDIENTE`. Instala **encima** de Kosmofonic EXP, sin desinstalar. Si Android no deja instalar, **no desinstales**: avísame.
 
 **P1: tus datos**
-3. Abre: siguen tus listas, favoritos, skin, ajustes, cola y posición; la guía no salta sola.
+3. Abre: siguen tus listas, favoritos, skin, ajustes, cola y posición; la guía no salta sola. Ajustes → Archivos con problemas: lo normal es que no muestre nada que recuperar; si muestra algo, no elijas nada y mándame captura.
 4. En Kosmofonic EXP restaura el respaldo del paso 1. Lee las cuentas y avisos.
 5. Con la lista a mitad de canción (con una repetida): radio → Volver a mi música. Mismo orden, canción y posición, en pausa. Repite cerrando desde recientes con la radio sonando.
 6. Abre un audio desde Archivos con «Abrir con». Cambia de canción o de lista, quita la app de recientes (o déjala horas) y vuelve: **no** debe reemplazar tu lista con aquel archivo.
@@ -147,12 +147,14 @@ En orden de importancia. Si algo falla, anota el paso y sigue.
 8. Modo avión con la radio: tras el aviso, vuelve la red y pulsa Play: debe reintentar.
 9. Pausa y saltos desde notificación y Bluetooth, con pantalla apagada. Temporizador de 15 min.
 10. Toca una emisora y enseguida «Mi música»: tu música sigue y la emisora no entra después.
-11. Radio: busca por lugar, género e idioma, «Ver más», favorita y tres emisoras. Anota las que fallen.
+11. Radio: busca por lugar, género e idioma, «Ver más», «Buscar más regiones», favorita y tres emisoras. Anota las que fallen.
+12. Radio → Por lugar → Ver en el mapa: arrastra, pellizca, usa + y −, toca México y Explorar. Gira con el mapa abierto.
 
 **P3: pantallas**
-12. Marca canciones en Mi música y gira: siguen marcadas. En el editor, cambia algo, gira y pulsa Deshacer.
-13. Clásico ↔ Deck: misma canción y skin. EQ desde ambos, ON y un preset.
-14. MilkDrop: cambia de preset, bloquea y desbloquea. «Otra app» con YouTube y con Spotify (señal parcial esperada); Detener.
-15. Ajustes → Ayuda → Ver la guía: recorre las 11 páginas, gira, sube el tamaño de letra y prueba una vez con TalkBack. Debe decir «Cerrar».
-16. Si puedes, instala en otro teléfono sin datos: la guía aparece una vez y el permiso de notificaciones se pide al final.
+13. Favoritas: estrella en Deck y «Añadir a favoritas» manteniendo presionada una canción de la cola; aparecen en «★ Favoritas» y siguen tras cerrar. En el selector de skins marca dos y usa el filtro Favoritas.
+14. Marca canciones en Mi música y gira: siguen marcadas. En el editor, cambia algo, gira y pulsa Deshacer.
+15. Clásico ↔ Deck: misma canción y skin. EQ desde ambos, ON y un preset.
+16. MilkDrop: cambia de preset, bloquea y desbloquea. «Otra app» con YouTube y con Spotify (señal parcial esperada); Detener.
+17. Ajustes → Ayuda → Ver la guía: recorre las 11 páginas, gira, sube el tamaño de letra y prueba una vez con TalkBack. El último botón debe decir «Cerrar» y no pedir permisos.
+18. Si puedes, instala en otro teléfono sin datos: la guía aparece una vez y el permiso de notificaciones se pide al final.
 
