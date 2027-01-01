@@ -1253,7 +1253,13 @@ class MainActivity : ComponentActivity() {
 
     private var favoritas: Set<String> = emptySet()
 
-    private fun recargarFavoritas() { favoritas = PlaylistStore.favoritas(this); actualizarDeck() }
+    private fun recargarFavoritas() {
+        val app = applicationContext
+        Thread {    // leer las listas puede tardar: fuera del hilo de la pantalla
+            val f = PlaylistStore.favoritas(app)
+            runOnUiThread { if (!isDestroyed) { favoritas = f; actualizarDeck() } }
+        }.start()
+    }
 
     /** Marca o desmarca una canción local. La radio no entra: no es un archivo tuyo. */
     private fun alternarFavorita(uri: String) {

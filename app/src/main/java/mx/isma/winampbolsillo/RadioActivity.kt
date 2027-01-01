@@ -71,6 +71,7 @@ class RadioActivity : ComponentActivity() {
     private val regionesVistas = java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER)
     private var regionesDesde = 0
     private var masRegiones = false
+    private var mapaAbierto: android.app.Dialog? = null
     private var filas: List<Fila> = emptyList()
     private var halladas: List<Emisora> = emptyList()
     private var sinCifrar = 0
@@ -136,6 +137,7 @@ class RadioActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        mapaAbierto?.dismiss(); mapaAbierto = null
         turnos.cancelar(); sintonias.cancelar()
         hilos.shutdownNow()
         super.onDestroy()
@@ -386,6 +388,7 @@ class RadioActivity : ComponentActivity() {
         botones.addView(chico("Cerrar") { d.dismiss() })
         caja.addView(botones)
         d.setContentView(caja)
+        mapaAbierto = d
         ViewCompat.setOnApplyWindowInsetsListener(caja) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             v.setPadding(b.left, b.top, b.right, b.bottom); insets

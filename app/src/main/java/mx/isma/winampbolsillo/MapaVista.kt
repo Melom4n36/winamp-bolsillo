@@ -47,7 +47,7 @@ class MapaVista(
     private val gestos = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
         override fun onScroll(a: MotionEvent?, b: MotionEvent, dx: Float, dy: Float): Boolean {
-            if (zoom > 0f) { cx += dx / zoom; cy += dy / zoom; limitar(); invalidate() }
+            if (zoom > 0f && b.pointerCount == 1 && !pellizco.isInProgress) { cx += dx / zoom; cy += dy / zoom; limitar(); invalidate() }
             return true
         }
         override fun onSingleTapUp(e: MotionEvent): Boolean {
@@ -101,7 +101,7 @@ class MapaVista(
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         pellizco.onTouchEvent(event)
-        if (!pellizco.isInProgress) gestos.onTouchEvent(event)
+        gestos.onTouchEvent(event)      // recibe el gesto entero; con dos dedos no arrastra
         parent?.requestDisallowInterceptTouchEvent(true)
         return true
     }
