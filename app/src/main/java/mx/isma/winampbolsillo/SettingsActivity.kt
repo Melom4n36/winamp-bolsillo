@@ -77,7 +77,8 @@ class SettingsActivity : ComponentActivity() {
         actionRow("💾  Respaldar configuración", "Guarda tus listas, favoritos, ecualizador y ajustes en un archivo.", "backup")
         actionRow("📥  Restaurar un respaldo", null, "restore")
         actionRow("🔗  Reconectar música de mis listas", "Si tus listas dejaron de sonar (por ejemplo, después de mover tu música).", "reconnect")
-        row("🔐  Acceso a tu música", runCatching { Permisos.texto(Permisos.revisar(this)) }.getOrDefault("No pude revisarlo.")) { }
+        row("🔐  Acceso a tu música", runCatching { Permisos.texto(Permisos.revisar(this)) }.getOrDefault("No pude revisarlo.") +
+            "\nToca para comprobar archivo por archivo.") { comprobarAcceso() }
 
         // ---------- Ayuda ----------
         col.addView(K.section(this, "AYUDA"))
@@ -220,6 +221,24 @@ class SettingsActivity : ComponentActivity() {
             cornerRadius = dp(10).toFloat()
             if (on) setColor(K.TURQUESA) else { setColor(Color.TRANSPARENT); setStroke(dp(1), K.MARINO) }
         }
+    }
+
+    /** Comprobación completa, solo cuando se pide (KOS-14): abre cada archivo en un hilo aparte. */
+    private fun comprobarAcceso() {
+        val espera = android.app.AlertDialog.Builder(this).setMessage("Comprobando tus archivos…").setCancelable(false).show()
+        Thread {
+            val texto = runCatching { Permisos.comprobarArchivos(applicationContext) }.getOrDefault("No pude terminar la comprobación.")
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                espera.dismiss()
+                android.app.AlertDialog.Builder(this).setTitle("Acceso a tu música").setMessage(texto)
+                    .setPositiveButton("Reconectar") { _, _ ->
+                        setResult(RESULT_OK, Intent().putExtra(EXTRA_ACTION, "reconnect")); finish()
+                    }
+                    .setNegativeButton("Cerrar", null)
+                    .show()
+            }
+        }.start()
     }
 
     private fun row(label: String, help: String?, onClick: (View) -> Unit) {

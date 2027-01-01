@@ -60,6 +60,8 @@
       "mx.isma.winampbolsillo.CsvTest": 11,
       "mx.isma.winampbolsillo.RespaldoSemanticoTest": 11,
       "mx.isma.winampbolsillo.OrdenesColaTest": 7,
+      "mx.isma.winampbolsillo.AccesoTest": 4,
+      "mx.isma.winampbolsillo.HistorialLargoTest": 2,
       "mx.isma.winampbolsillo.ReconocimientoTest": 32,
       "mx.isma.winampbolsillo.PlaylistEditorTest": 40,
       "mx.isma.winampbolsillo.ControlAnteriorTest": 6,

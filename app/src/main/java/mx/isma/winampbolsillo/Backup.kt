@@ -348,7 +348,7 @@ object Backup {
      * Compara nombre y tamaño para cualquier URI, también MediaStore (content://media): que se abra no prueba que sea
      * la canción esperada. Solo puede CONTRADECIR; nunca demuestra identidad (ver [Identidad]).
      */
-    private fun identidadContradice(context: Context, meta: TrackMeta, uri: String): Boolean {
+    fun identidadContradice(context: Context, meta: TrackMeta, uri: String): Boolean {
         val (n, t) = nombreYTamano(context, uri.toUri())
         return Identidad.contradiceDatos(meta, n, t)
     }

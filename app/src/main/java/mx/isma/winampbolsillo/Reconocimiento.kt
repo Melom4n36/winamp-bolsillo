@@ -117,9 +117,24 @@ object Historial {
             explicaciones++
         }
 
+        // Quitar una o insertar un tramo: el punto k puede ser cualquiera de [desde, hasta]. Probarlos todos costaba
+        // longitud × longitud con muchas repetidas seguidas (KOS-23); por posición solo hay tres casos posibles.
+        if (n == m - 1) {
+            val desde = maxOf(0, m - 1 - suf); val hasta = minOf(pre, m - 1)
+            if (desde > hasta) return List(n) { null }
+            return List(n) { j ->
+                unico(hasta > j, { previas[j].original }, false, desde <= j, { previas[j + 1].original })
+            }
+        }
+        if (n > m) {
+            val d = n - m; val desde = maxOf(0, m - suf); val hasta = minOf(pre, m)
+            if (desde > hasta) return List(n) { null }
+            return List(n) { j ->
+                unico(hasta > j, { previas[j].original }, maxOf(desde, j - d + 1) <= minOf(hasta, j),
+                    desde <= j - d, { previas[j - d].original })
+            }
+        }
         when {
-            n == m - 1 -> for (k in maxOf(0, m - 1 - suf)..minOf(pre, m - 1)) explicar { j -> if (j < k) j else j + 1 }
-            n > m -> { val d = n - m; for (k in maxOf(0, m - suf)..minOf(pre, m)) explicar { j -> if (j < k) j else if (j < k + d) -1 else j - d } }
             n == m -> {
                 val f = pre; val l = n - 1 - suf      // primera y última posición que cambiaron
                 if (f == l) explicar { j -> if (j == f) -1 else j }
@@ -134,6 +149,21 @@ object Historial {
             }
         }
         return List(n) { if (explicaciones > 0 && firme[it]) historial[it] else null }
+    }
+
+    /**
+     * El historial de una posición entre las tres formas de explicarla (se queda donde estaba, es nueva, o se desplazó):
+     * solo se conserva si todas las posibles dan lo mismo.
+     */
+    private inline fun unico(igual: Boolean, deIgual: () -> TrackMeta?, nueva: Boolean, corrida: Boolean, deCorrida: () -> TrackMeta?): TrackMeta? {
+        val a = if (igual) deIgual() else null
+        val b = if (corrida) deCorrida() else null
+        return when {
+            nueva -> null                          // una explicación dice «entrada nueva»: cualquier otro valor discrepa
+            igual && corrida -> a.takeIf { it == b }
+            igual -> a
+            else -> b
+        }
     }
 
     /** Todos los «mover de p a q» que convierten [antes] en [uris]. null si son demasiados para revisarlos. */

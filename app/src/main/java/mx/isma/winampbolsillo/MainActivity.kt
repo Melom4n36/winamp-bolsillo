@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
     private var indiceAlArrastrar = -1
     private var mediaAlArrastrar: String? = null
     private var stopped = true
-    private var kbpsFor: String? = null
+    private val kbpsPedido = SolicitudPorCancion()
     private lateinit var favBtn: BarButton
     private val ordenes = OrdenesPendientes()          // lo pedido mientras el reproductor conecta (KOS-10)
     private lateinit var root: LinearLayout
@@ -763,14 +763,15 @@ class MainActivity : ComponentActivity() {
     /** kbps promedio = tamaño del archivo / duración (lo mismo que muestra Winamp en VBR). */
     private fun updateKbps() {
         val c = controller ?: return
-        val id = c.currentMediaItem?.mediaId ?: return
+        val id = c.currentMediaItem?.mediaId
+        if (kbpsPedido.cambiaA(id)) mainWin.kbps = 0          // nunca se muestra el dato de la canción anterior
         val dur = c.duration
-        if (dur <= 0 || id == kbpsFor) return
-        kbpsFor = id
+        if (id == null || dur <= 0) return
+        val comprobante = kbpsPedido.pedir() ?: return
         Thread {
             val len = runCatching { DocumentFile.fromSingleUri(this, Uri.parse(id))?.length() ?: 0L }.getOrDefault(0L)
             val k = if (len > 0) (len * 8 / dur).toInt() else 0 // bytes*8/ms = kbit/s
-            runOnUiThread { mainWin.kbps = k.coerceIn(0, 999) }
+            runOnUiThread { if (kbpsPedido.vigente(comprobante)) mainWin.kbps = k.coerceIn(0, 999) }
         }.start()
     }
 
@@ -1805,11 +1806,13 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if ((r != null && r.canciones > 0 && r.sinAcceso * 2 >= r.canciones) || flag) {
+                    val sinPermiso = r != null && r.canciones > 0 && r.sinAcceso * 2 >= r.canciones
                     android.app.AlertDialog.Builder(this)
-                        .setTitle("Tus listas perdieron el acceso a la música")
-                        .setMessage("Android quitó el permiso de Kosmofonic para leer tus canciones " +
-                            "(puede pasar al actualizar la app). Elige otra vez tu carpeta de música, por ejemplo \"Download\", " +
-                            "y tus listas vuelven a sonar sin perder nada.")
+                        .setTitle(if (sinPermiso) "Faltan permisos para leer tu música" else "No puedo abrir parte de tu música")
+                        .setMessage((if (sinPermiso) "Varias canciones de tus listas no tienen un permiso guardado (puede pasar al actualizar la app). "
+                            else "Algunas canciones no se pudieron abrir: puede que se hayan movido o borrado, o que falte el permiso. ") +
+                            "Elige tu carpeta de música, por ejemplo \"Download\", para buscarlas; no se cambia ninguna sin que la confirmes. " +
+                            "En Ajustes → «Acceso a tu música» puedes ver qué le pasa a cada grupo.")
                         .setPositiveButton("Elegir carpeta") { _, _ -> reconnectMusic.launch(null) }
                         .setNegativeButton("Ahora no", null)
                         .show()
