@@ -105,3 +105,26 @@ Un archivo de cada uno en el celular: `.mp3` VBR, `.flac` 16/44.1, `.flac` 24/96
 ## Playlists independientes
 
 Los pasos para probar *Mis playlists* y las miniaturas están en `docs/informe-playlists-independientes.md`, sección 5.
+
+## G. Deck y radio (pendiente de probar en el POCO)
+
+### Cómo se usan
+- **Deck:** botón **Deck** junto a los presets. Arriba, **Clásico / Deck**. El menú ⋮ tiene el resto (ajustes, dormir, otra app, presets, skin).
+- **Radio:** botón **Radio** (barra de abajo en Clásico, arriba en Deck, o al tocar ⏏). **Añadir dirección** sirve para una emisora que no esté en el directorio.
+- **Volver a tus canciones:** **Volver a mi música** (en Deck o en la tira inferior de la radio), o ⏏ → «↩ Volver a mi música» en Clásico.
+- Con la radio puesta no se puede sumar, mover, quitar, vaciar ni guardar tu lista. Si eliges otras canciones para reproducir, pregunta antes de reemplazarla.
+
+### Comprobar (con los datos que ya tienes; haz antes un respaldo)
+1. Reproduce una lista con alguna canción repetida, a mitad de canción. Cambia Clásico ↔ Deck varias veces: no debe cortarse ni cambiar de posición.
+2. Deck: canción con portada, sin portada y sin artista; la portada no se deforma ni se queda la de la canción anterior al saltar rápido.
+3. Deck: pausar y saltar desde la notificación y desde audífonos Bluetooth; la pantalla debe seguirlos.
+4. Deck: abre EQ, cambia un preset, cierra y vuelve a Clásico: mismo sonido y el EQ sigue en su sitio. Visualizador ↔ portada.
+5. Deck: abre **Cola**, deja pasar una canción y quita otra desde el menú: no debe quitar una distinta.
+6. Gira el teléfono y sube el tamaño de letra: nada importante debe quedar fuera. Cierra la app y ábrela: recuerda el modo.
+7. Radio: **Por lugar** (México → una región), **Buscar**, filtro de género e idioma, **Ver más**.
+8. Escucha tres emisoras distintas, al menos una HLS y una añadida por dirección. Anota las que fallen.
+9. **Lo más importante:** con tu lista a mitad de una canción, pon la radio y toca **Volver a mi música**: mismas canciones, orden, actual y posición, en pausa. Repite cerrando la app desde recientes mientras suena la radio, y reiniciando el teléfono.
+10. Radio con la pantalla apagada, en la notificación y con Bluetooth: sin adelantar ni anterior/siguiente.
+11. Activa modo avión con la radio sonando: debe reintentar unas veces y detenerse con aviso. Vuelve la red y toca reproducir.
+12. Marca favoritas, haz un respaldo, quita una y restaura: vuelve sin duplicar las demás.
+

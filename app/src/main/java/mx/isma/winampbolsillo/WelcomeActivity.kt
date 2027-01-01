@@ -97,6 +97,15 @@ class WelcomeActivity : ComponentActivity() {
                     Tip(R.drawable.ic_k_moon, "Dormir detiene la música en 15 a 90 minutos, o al terminar la canción, bajando el volumen poco a poco."),
                     Tip(R.drawable.ic_k_settings, "Ajustes: pantalla encendida, volumen parejo, respaldos y esta guía."),
                 )),
+            Page("PASO 7", "Modo Deck y radio mundial",
+                "La misma música con otra pantalla, y emisoras de todo el mundo.",
+                R.drawable.ic_k_radio, K.TURQUESA, listOf(
+                    Tip(R.drawable.ic_k_deck, "El botón Deck abre una pantalla grande con portada, cola y EQ. Arriba, \"Clásico\" te regresa."),
+                    Tip(R.drawable.ic_k_radio, "Radio: explora por lugar, busca por nombre, género o idioma, y guarda favoritas con la estrella."),
+                    Tip(R.drawable.ic_k_books, "Mientras suena una emisora tu lista queda guardada. \"Volver a mi música\" la recupera, en pausa."),
+                    Tip(null, "La radio usa internet (y datos móviles sin Wi‑Fi). Solo se escuchan transmisiones cifradas (https)."),
+                ),
+                "El directorio lo mantiene una comunidad: puede haber emisoras caídas o datos incompletos."),
             Page("ÚLTIMO PASO", "¡Listo para sonar!",
                 "Una cosa más: Kosmofonic usa una notificación para que la música siga con la pantalla apagada " +
                     "y puedas controlarla desde ahí o desde la pantalla de bloqueo.",

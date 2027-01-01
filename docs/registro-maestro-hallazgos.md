@@ -460,3 +460,22 @@ Desde EXP70, `res/`, `AndroidManifest.xml`, Gradle, CMake y `tools/compilar.ps1`
 - Una orden pendiente se pierde si la pantalla se destruye antes de conectar.
 - Los respaldos creados antes de KOS-33 no anotan lo que les faltó.
 - KOS-19 y KOS-24 sin comprobar en dispositivo.
+
+## 13. Modo Deck y radio mundial (1 ene 2027)
+
+Funciones nuevas; no reclasifica los hallazgos. Rama `experimental/barras-exp63`, sobre `fc38cf6`.
+
+| Commit | Qué hace |
+|---|---|
+| `684779b` | Modo Deck: segunda pantalla sobre el mismo `PlaybackService`; un solo visualizador y un solo EQ |
+| `68640af` | Radio mundial (Radio Browser), favoritas y recientes, respaldo, permiso `INTERNET`, `media3-exoplayer-hls` |
+| `897860b` | Radio sin recrearse al girar; prueba de cableado de la protección de la cola |
+
+**Cómo se protege la cola.** Antes de la primera emisora se guarda la lista y se relee (canciones, orden, actual, posición); si no coincide, la radio no empieza. Mientras suena, `QueueStore` descarta cualquier lista que contenga una emisora. Volver, cerrar o reiniciar carga la lista del disco. El orden aleatorio se vuelve a barajar, como al reabrir la app.
+
+**Política de red.** Solo https. A una dirección http se le intenta la misma en https; si no responde, no se reproduce. No hay tráfico sin cifrar ni excepción en el manifiesto. Formatos previstos: audio directo (MP3, AAC, Ogg), HLS y listas `.pls`/`.m3u` de un enlace; ninguno probado en Android.
+
+**Evidencia.** 675 pruebas JVM en 59 clases (32 nuevas de radio, 9 de Deck) y 14 de cableado (4 nuevas), con sustitutos de Android/Media3; tipos de todo `main` y `test` sin errores. La red se sustituyó en las pruebas: **no se consultó ningún servidor de radio**. Solo lectura de código: `PlaybackService` en radio, `RadioActivity`, `MainActivity`. **No ejecutado:** Gradle, lint, compilación Android ni teléfono. No existe APK de estos commits.
+
+**Límites.** (1) No hay vista de mapa ni globo: la exploración es por continente, país y región; las regiones salen de las 200 emisoras más escuchadas de cada país. (2) Emisoras solo http quedan fuera. (3) Sin favoritos de canciones (no existían). (4) La radio no se reanuda sola tras cerrar la app: vuelve tu lista. (5) Mientras suena una emisora no se puede editar la lista. (6) `media3-exoplayer-hls` es una dependencia nueva que Gradle debe descargar. (7) Lint puede señalar algo nuevo y detener la compilación.
+

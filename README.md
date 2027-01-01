@@ -13,6 +13,9 @@ App Android (rama de trabajo `experimental/barras-exp63`):
 - Ecualizador de 10 bandas con presets.
 - MilkDrop con [projectM](https://github.com/projectM-visualizer/projectm), con ~9,800 presets de *Cream of the Crop*.
 - «Otra app»: el visualizador con el sonido de otras apps, cuando esa app y Android lo permiten.
+- Modo Deck: una segunda pantalla del mismo reproductor, con portada, controles grandes, cola, EQ y visualizador.
+- Radio mundial: emisoras del directorio comunitario [Radio Browser](https://www.radio-browser.info/), con favoritas y
+  recientes. Es lo único que usa internet; solo reproduce transmisiones https. Las transmisiones son de cada emisora.
 
 Qué está probado y qué no, por versión: `docs/registro-maestro-hallazgos.md`. La app tiene su propia guía de uso al abrirla
 por primera vez.
