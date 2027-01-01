@@ -41,6 +41,9 @@ object SkinSelector {
         val d = a.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
 
+        val prefs = a.getSharedPreferences("winamp", android.content.Context.MODE_PRIVATE)
+        var favoritas: Set<String> = prefs.getStringSet(CatalogoSkins.CLAVE_FAVORITOS, null).orEmpty().toSet()
+        var alCambiarFavoritas: () -> Unit = {}
         var consulta = ""
         var filtro = FiltroSkins.TODAS
         var filas = emptyList<EntradaSkin>()
@@ -58,6 +61,9 @@ object SkinSelector {
                     textos.addView(TextView(a).apply { textSize = 15f; maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
                     textos.addView(TextView(a).apply { textSize = 12f })
                     addView(textos, LinearLayout.LayoutParams(0, -2, 1f))
+                    // No toma el foco de la fila: tocar la fila sigue eligiendo el skin.
+                    addView(TextView(a).apply { textSize = 24f; gravity = Gravity.CENTER; isFocusable = false; isClickable = true },
+                        LinearLayout.LayoutParams(dp(48), dp(48)))
                 }
                 val e = filas[i]
                 val textos = fila.getChildAt(1) as LinearLayout
@@ -67,6 +73,16 @@ object SkinSelector {
                 }
                 (textos.getChildAt(1) as TextView).text =
                     (if (e.incluida) "Incluida" else "Importada") + if (e.actual) " · En uso" else ""
+                (fila.getChildAt(2) as TextView).apply {
+                    text = if (e.favorita) "★" else "☆"
+                    contentDescription = (if (e.favorita) "Quitar de favoritas: " else "Añadir a favoritas: ") + e.titulo
+                    setOnClickListener {
+                        val clave = e.archivo.orEmpty()
+                        favoritas = if (clave in favoritas) favoritas - clave else favoritas + clave
+                        prefs.edit().putStringSet(CatalogoSkins.CLAVE_FAVORITOS, HashSet(favoritas)).apply()
+                        alCambiarFavoritas()
+                    }
+                }
                 miniatura(a, fila.getChildAt(0) as ImageView, e.archivo?.let { porNombre[it] })
                 return fila
             }
@@ -86,7 +102,7 @@ object SkinSelector {
 
         val botones = ArrayList<Button>()
         fun refrescar() {
-            filas = CatalogoSkins.lista(archivos.map { it.name }, incluidos, actual, consulta, filtro)
+            filas = CatalogoSkins.lista(archivos.map { it.name }, incluidos, actual, consulta, filtro, favoritas)
             vacio.visibility = if (filas.isEmpty()) View.VISIBLE else View.GONE
             botones.forEachIndexed { i, b ->
                 val puesto = FiltroSkins.entries[i] == filtro
@@ -96,6 +112,7 @@ object SkinSelector {
             }
             adapter.notifyDataSetChanged()
         }
+        alCambiarFavoritas = { refrescar() }
         for (f in FiltroSkins.entries) {
             val b = Button(a).apply { text = f.etiqueta; isAllCaps = false; setOnClickListener { filtro = f; refrescar(); lista.setSelection(0) } }
             botones.add(b)

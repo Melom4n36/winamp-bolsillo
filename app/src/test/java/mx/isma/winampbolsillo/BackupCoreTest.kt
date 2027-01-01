@@ -823,7 +823,7 @@ class BackupCoreTest {
     private fun clavesV1(locales: List<String>, total: Int): Map<String, Map<String, Any?>> {
         val m = LinkedHashMap<String, Map<String, Any?>>()
         // Las claves que ganaron tipo después entran aquí como genéricas: los totales de estos casos no cambian.
-        val despues = setOf("eqOn", "eqPre", "balance", "rgMode", "audioShuffle", "audioRepeatAll", "audioVolumen", "radioAviso", "welcomeVersion") +
+        val despues = setOf("eqOn", "eqPre", "balance", "rgMode", "audioShuffle", "audioRepeatAll", "audioVolumen", "radioAviso", "welcomeVersion", "skinsFavoritos") +
             (0 until 10).map { "eq$it" }
         for ((k, t) in SettingsCodec.TIPOS.filterKeys { it !in despues }) m[k] = when (t) { "b" -> b(true); "f" -> mapOf("t" to "f", "v" to 8.0); "s" -> s("x"); else -> mapOf("t" to "set", "v" to listOf("a")) }
         for (k in locales) m[k] = s("SECRETO-$k")

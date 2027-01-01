@@ -135,6 +135,15 @@ object PlaylistStore {
         }
     }
 
+    /** null = hay una restauración en curso. */
+    fun alternarFavorita(context: Context, uri: String, meta: TrackMeta?): ResultadoFavorita? {
+        var r: ResultadoFavorita? = null
+        ColaGuard.intentarEscribir { r = repo(context).alternarFavorita(uri, meta) }
+        return r
+    }
+
+    fun favoritas(context: Context): Set<String> = runCatching { repo(context).favoritas() }.getOrDefault(emptySet())
+
     const val CURRENT = PlaylistRepo.CURRENT
     const val RESTAURANDO = ImportacionM3u.RESTAURANDO
 }

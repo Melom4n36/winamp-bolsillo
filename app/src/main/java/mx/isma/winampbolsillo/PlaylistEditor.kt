@@ -128,6 +128,8 @@ sealed class ResultadoGuardado {
     object Restaurando : ResultadoGuardado()
 }
 
+enum class ResultadoFavorita { ANADIDA, QUITADA, FALLO }
+
 /** [base]: carpeta de la app donde viven los pendientes; con ella, borrar o estrenar un archivo limpia los de ese nombre. */
 class PlaylistRepo(private val dir: File, private val base: File? = null, private val eliminar: (File) -> Unit = { it.delete() }) {
     init { dir.mkdirs() }
@@ -367,13 +369,32 @@ class PlaylistRepo(private val dir: File, private val base: File? = null, privat
         return Borrado.BORRADA
     }
 
+    /**
+     * Pone o quita una canción de [FAVORITAS], que es una playlist normal: así hereda respaldo, reconexión, edición y
+     * exportación. Si existe y no se puede leer, no se escribe nada. Quitar quita todas sus apariciones.
+     */
+    fun alternarFavorita(uri: String, meta: TrackMeta?): ResultadoFavorita = CandadoListas.con {
+        val f = archivoDe(FAVORITAS)
+        if (f == null) { crearNueva(FAVORITAS, listOf(uri), meta?.let { listOf(it) }); return@con ResultadoFavorita.ANADIDA }
+        val d = doc(f) ?: return@con ResultadoFavorita.FALLO
+        val alineadas = d.pistas?.takeIf { it.size == d.uris.size }
+        val estaba = uri in d.uris
+        val quedan = d.uris.indices.filter { d.uris[it] != uri }
+        val uris = if (estaba) quedan.map { d.uris[it] } else d.uris + uri
+        val pistas = alineadas?.let { p -> if (estaba) quedan.map { p[it] } else p + (meta ?: TrackMeta(uri)) }
+        AtomicFiles.write(f, PlaylistCodec.write(PlaylistDoc(d.nombre ?: FAVORITAS, uris, 0, 0, pistas, d.extra)), conCopia = true)
+        if (estaba) ResultadoFavorita.QUITADA else ResultadoFavorita.ANADIDA
+    }
+
+    fun favoritas(): Set<String> = archivoDe(FAVORITAS)?.let { doc(it) }?.uris?.toSet() ?: emptySet()
+
     /** La lista en curso. Su archivo es fijo y no se alcanza por nombre de playlist. */
     fun cargarCola(): Cargada? {
         val l = runCatching { AtomicFiles.read(File(dir, CURRENT)) { PlaylistCodec.parse(it) } }.getOrNull() ?: return null
         return Cargada(l.valor.nombre, l.valor.uris, l.valor.index, l.valor.positionMs, l.valor.pistas)
     }
 
-    companion object { const val CURRENT = "_en_curso.json"; const val MAX_NOMBRE = 100 }
+    companion object { const val CURRENT = "_en_curso.json"; const val MAX_NOMBRE = 100; const val FAVORITAS = "★ Favoritas" }
 }
 
 object CoverMath {

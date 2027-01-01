@@ -20,6 +20,7 @@ import android.widget.TextView
 /** Lo que la pantalla principal le cuenta a Deck en cada refresco. Deck no guarda estado de reproducción propio. */
 class EstadoVistaDeck(
     val titulo: String,
+    val favorita: Boolean = false,
     val artista: String?,
     val album: String?,
     val estado: String,
@@ -59,6 +60,7 @@ class DeckVista(private val context: Context, private val host: Host) {
         fun ecualizador()
         fun mas(ancla: View)
         fun radio()
+        fun favorita()
         fun volverAMiMusica()
     }
 
@@ -81,6 +83,7 @@ class DeckVista(private val context: Context, private val host: Host) {
     private lateinit var eq: BarButton
     private lateinit var escena: BarButton
     private lateinit var volver: Button
+    private lateinit var estrella: ImageView
     private var arrastrando = false
     private var marca: String? = null
     private var arrastrandoVolumen = false
@@ -122,6 +125,12 @@ class DeckVista(private val context: Context, private val host: Host) {
         selector.addView(segmento("Deck", true) {})
         fila.addView(selector)
         fila.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+        estrella = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            isClickable = true; isFocusable = true
+            setOnClickListener { host.favorita() }
+        }
+        fila.addView(estrella, LinearLayout.LayoutParams(dp(48), dp(48)))
         fila.addView(boton(R.drawable.ic_k_radio, "Radio") { host.radio() }.apply { contentDescription = "Radio mundial" },
             LinearLayout.LayoutParams(dp(56), dp(48)))
         fila.addView(boton(R.drawable.ic_k_dots, "") { host.mas(it) }.apply { contentDescription = "Más opciones" },
@@ -232,6 +241,10 @@ class DeckVista(private val context: Context, private val host: Host) {
 
     fun actualizar(e: EstadoVistaDeck) {
         poner(titulo, e.titulo)
+        estrella.visibility = if (e.hayCancion && !e.enVivo) View.VISIBLE else View.INVISIBLE
+        estrella.setImageResource(if (e.favorita) R.drawable.ic_k_star_f else R.drawable.ic_k_star)
+        estrella.imageTintList = ColorStateList.valueOf(if (e.favorita) K.MOSTAZA else K.CREMA)
+        estrella.contentDescription = if (e.favorita) "Quitar de favoritas" else "Añadir a favoritas"
         poner(artista, e.artista)
         poner(album, e.album)
         poner(estado, e.estado)

@@ -437,6 +437,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         applySettings()
         viz.onResume()
+        recargarFavoritas()     // pudieron cambiar en Mis playlists
         maybeAskFirstMusic()
     }
 
@@ -1093,7 +1094,10 @@ class MainActivity : ComponentActivity() {
             m.menu.add(0, 3, 2, "▲ Subir")
             m.menu.add(0, 4, 3, "▼ Bajar")
             m.menu.add(0, 5, 4, "✕ Quitar de la lista")
+            val uriElegida = currentUris().getOrNull(i)
+            if (uriElegida != null) m.menu.add(0, 6, 5, if (uriElegida in favoritas) "☆ Quitar de favoritas" else "★ Añadir a favoritas")
             m.setOnMenuItemClickListener { item ->
+                if (item.itemId == 6) { uriElegida?.let { alternarFavorita(it) }; return@setOnMenuItemClickListener true }
                 if (item.itemId != 1 && !colaAbierta()) return@setOnMenuItemClickListener true    // 1 = oírla: no cambia la lista
                 if (!elegida.vigente(currentUris())) { colaCambio(); return@setOnMenuItemClickListener true }
                 val n = c.mediaItemCount
@@ -1245,6 +1249,31 @@ class MainActivity : ComponentActivity() {
         c.setMediaItems(l.uris.map { itemFor(it) }, l.index.coerceIn(0, l.uris.size - 1), l.positionMs)
         c.prepare()
         stopped = false // queda en pausa, lista para continuar
+    }
+
+    private var favoritas: Set<String> = emptySet()
+
+    private fun recargarFavoritas() { favoritas = PlaylistStore.favoritas(this); actualizarDeck() }
+
+    /** Marca o desmarca una canción local. La radio no entra: no es un archivo tuyo. */
+    private fun alternarFavorita(uri: String) {
+        if (RadioReglas.esRadio(uri)) { toast("Las emisoras se guardan con la estrella de la pantalla de radio."); return }
+        val app = applicationContext
+        Thread {
+            val r = runCatching {
+                val meta = Reconocimiento.alinear(listOf(uri), QueueStore.load(app)?.pistas?.filter { it.uri == uri }?.take(1))?.firstOrNull()
+                PlaylistStore.alternarFavorita(app, uri, meta)
+            }
+            runOnUiThread {
+                toast(when (if (r.isSuccess) r.getOrNull() else ResultadoFavorita.FALLO) {
+                    ResultadoFavorita.ANADIDA -> "Añadida a «${PlaylistRepo.FAVORITAS}»"
+                    ResultadoFavorita.QUITADA -> "Quitada de tus favoritas"
+                    ResultadoFavorita.FALLO -> "No pude guardar tus favoritas; no cambié nada."
+                    null -> PlaylistStore.RESTAURANDO
+                })
+                if (!isDestroyed) recargarFavoritas()
+            }
+        }.start()
     }
 
     private fun askSaveList() {
@@ -1968,6 +1997,7 @@ class MainActivity : ComponentActivity() {
                 cargando = c?.playbackState == Player.STATE_BUFFERING, quiereSonar = c?.playWhenReady == true,
                 hayError = c?.playerError != null, enVivo = radio),
             progreso = DeckModelo.progreso(c?.currentPosition ?: 0L, if (capturando) 0L else duracion, buscable && !radio, radio),
+            favorita = uri != null && uri in favoritas,
             hayCancion = uri != null,
             // El botón sigue la intención (también mientras carga); la línea de estado dice lo que de verdad pasa.
             sonando = c != null && c.playWhenReady && c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED,
@@ -2016,6 +2046,7 @@ class MainActivity : ComponentActivity() {
         override fun playlists() { openPlaylists.launch(Intent(this@MainActivity, PlaylistsActivity::class.java)) }
         override fun ecualizador() = abrirEqDeck()
         override fun mas(ancla: View) = menuDeck(ancla)
+        override fun favorita() { controller?.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }?.let { alternarFavorita(it) } }
     }
 
     private val deckColaHost = object : DeckCola.Host {

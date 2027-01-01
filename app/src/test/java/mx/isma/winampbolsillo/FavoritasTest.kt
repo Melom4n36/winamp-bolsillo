@@ -1,0 +1,38 @@
+package mx.isma.winampbolsillo
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+
+class FavoritasTest {
+    private val base = File.createTempFile("fav", "").let { it.delete(); it.mkdirs(); it }
+    private val repo = PlaylistRepo(File(base, "playlists"), base)
+    private fun uris() = repo.load(PlaylistRepo.FAVORITAS)!!.uris
+
+    @Test fun poner_y_quitar_conserva_las_demas_y_su_orden() {
+        assertEquals(ResultadoFavorita.ANADIDA, repo.alternarFavorita("a", TrackMeta("a", "a.mp3")))
+        repo.alternarFavorita("b", TrackMeta("b", "b.mp3"))
+        repo.alternarFavorita("c", null)
+        assertEquals(ResultadoFavorita.QUITADA, repo.alternarFavorita("b", null))
+        assertEquals(listOf("a", "c"), uris())
+        assertEquals(listOf("a.mp3", null), repo.load(PlaylistRepo.FAVORITAS)!!.pistas!!.map { it.nombre })
+        assertEquals(setOf("a", "c"), repo.favoritas())
+    }
+
+    @Test fun es_una_playlist_visible_y_entra_al_respaldo_como_las_demas() {
+        repo.alternarFavorita("a", null)
+        assertEquals(listOf(PlaylistRepo.FAVORITAS), repo.names())
+        assertEquals(1, repo.files().size)
+    }
+
+    @Test fun sin_favoritas_no_crea_nada() {
+        assertTrue(repo.favoritas().isEmpty())
+        assertTrue(repo.names().isEmpty())
+    }
+
+    @Test fun el_filtro_de_skins_favoritos_incluye_la_base() {
+        val l = CatalogoSkins.lista(listOf("A.wsz", "B.wsz"), setOf("A.wsz"), "", "", FiltroSkins.FAVORITAS, setOf("", "B.wsz"))
+        assertEquals(listOf(null, "B.wsz"), l.map { it.archivo })
+        assertEquals("set", SettingsCodec.TIPOS[CatalogoSkins.CLAVE_FAVORITOS])
+    }
+}
