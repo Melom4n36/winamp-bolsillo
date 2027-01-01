@@ -565,3 +565,14 @@ Cerrados en código los límites de recuperación (registro ilegible, pendientes
 
 **Ejecutado:** 717 pruebas JVM en 64 clases, 14 de cableado y tipos con sustitutos. **No ejecutado:** Windows, Gradle, lint, Robolectric, APK, emulador ni teléfono. Límites en el §18 del dictamen.
 
+
+## 21. Última revisión antes de compilar (1 ene 2027, desde `25f4a71`)
+
+| Hallazgo | Corrección | Prueba |
+|---|---|---|
+| Mapa: un toque junto a una costa elegía el país vecino (se medía contra la caja del país) | Distancia al borde del contorno | `MapaMundiTest` |
+| Radio: la región se buscaba por fragmento y se filtraba después (páginas medio vacías) | `stateExact=true` | `MapaMundiTest` (solo la petición) |
+
+Mejoras: sintonía sin cola de espera, aviso al renombrar «★ Favoritas», aviso de radio más claro.
+
+**Ejecutado (código `81ed5c4`):** 720 pruebas JVM en 64 clases, 14 de cableado y tipos con sustitutos. **No ejecutado:** Gradle, lint, compilación Android, emulador, POCO, consultas reales a Radio Browser. Detalle en `docs/dictamen-candidata-compilacion.md`.
