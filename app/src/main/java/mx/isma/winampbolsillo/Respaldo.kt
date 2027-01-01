@@ -163,7 +163,7 @@ object ArmadoRespaldo {
             }
             zip.setLevel(Deflater.DEFAULT_COMPRESSION)
             zip.putNextEntry(ZipEntry("manifest.json"))
-            zip.write(BackupValidator.manifiesto(datos, appVersion, mapOf("archivos" to archivos)).toByteArray())
+            zip.write(BackupValidator.manifiesto(datos, appVersion, mapOf("archivos" to archivos) + IncidenciasRespaldo.conteos(fuera)).toByteArray())
             zip.closeEntry()
         }
         return Armado(archivos, fuera)

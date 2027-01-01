@@ -144,4 +144,56 @@ class RespaldoSemanticoTest {
         assertEquals("skin propia", texto("skins/Mia.wsz"))
         assertEquals(antes, locales)
     }
+
+    // ---- KOS-33: lo que faltó al CREAR el respaldo se dice al restaurarlo
+
+    private fun crear(origen: File): File {
+        val foto = File.createTempFile("kos33", "").let { it.delete(); it.mkdirs(); it }
+        val previas = ArmadoRespaldo.instantanea(origen, foto)
+        val zip = File(foto, "r.zip")
+        ArmadoRespaldo.armar(zip, AJUSTES.toByteArray(), listOf("playlists" to File(foto, "playlists")), previas, "prueba", foto)
+        return zip
+    }
+
+    private fun informe(z: File): InformeRestauracion {
+        val v = validar(z); val r = restaurar(z)
+        return InformeRestauracion.de(v, r.archivos, r.ajustes)
+    }
+
+    @Test fun un_respaldo_creado_sin_una_lista_ilegible_no_se_presenta_como_completo() {
+        val origen = File(base, "origen")
+        File(origen, "playlists").mkdirs()
+        File(origen, "playlists/Sana.json").writeText(lista("content://a"))
+        File(origen, "playlists/Rota.json").writeText("{roto")
+        val inf = informe(crear(origen))
+        assertEquals(1, inf.incidenciasAlCrear)
+        assertTrue(inf.conAvisos)
+        assertTrue(inf.resumen(), "NO es una copia completa" in inf.resumen())
+        assertFalse("la lista sana sí entró: no se cuenta como no restaurada", "No se restauraron" in inf.resumen())
+        assertTrue(inf.detalle(), "Rota.json" in inf.detalle())
+        assertEquals(lista("content://a"), texto("playlists/Sana.json"))
+    }
+
+    @Test fun un_respaldo_completo_o_anterior_no_inventa_incidencias() {
+        val origen = File(base, "origen")
+        File(origen, "playlists").mkdirs()
+        File(origen, "playlists/Sana.json").writeText(lista("content://a"))
+        for (z in listOf(crear(origen), zip("playlists/Vieja.json" to lista("content://b")))) {
+            val inf = informe(z)
+            assertEquals(0, inf.incidenciasAlCrear)
+            assertFalse(inf.conAvisos)
+            assertFalse("copia completa" in inf.resumen())
+        }
+    }
+
+    @Test fun las_incidencias_se_acotan_sin_perder_la_cuenta_y_un_dato_raro_se_ignora() {
+        val muchas = (1..IncidenciasRespaldo.MAX + 7).map { Omision("f$it\n", "demasiado grande") }
+        val man = BackupValidator.manifiesto(emptyMap(), "prueba", IncidenciasRespaldo.conteos(muchas))
+        val (detalle, total) = IncidenciasRespaldo.leer(man)
+        assertEquals(IncidenciasRespaldo.MAX, detalle.size)
+        assertEquals(IncidenciasRespaldo.MAX + 7, total)
+        assertFalse(detalle.any { '\n' in it.first })
+        assertEquals(0, IncidenciasRespaldo.leer("{\"conteos\":{\"incidencias\":\"x\"}}").second)
+        assertEquals(0, IncidenciasRespaldo.leer("{\"conteos\":7}").second)
+    }
 }

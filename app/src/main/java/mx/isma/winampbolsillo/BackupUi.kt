@@ -39,7 +39,7 @@ object BackupUi {
     /** Diálogo de «Respaldo restaurado». Con elementos omitidos añade «Ver detalle», que NO cierra este diálogo. */
     fun dialogoRestaurado(activity: Activity, r: Backup.Result, texto: String, alElegir: () -> Unit, alAhoraNo: () -> Unit) {
         val inf = r.informe
-        val b = AlertDialog.Builder(activity).setTitle("Respaldo restaurado").setMessage(texto)
+        val b = AlertDialog.Builder(activity).setTitle(if (inf?.conAvisos == true) "Respaldo restaurado con avisos" else "Respaldo restaurado").setMessage(texto)
             .setPositiveButton("Elegir carpeta") { _, _ -> alElegir() }
             .setNegativeButton("Ahora no") { _, _ -> alAhoraNo() }
             .setCancelable(false)
@@ -49,7 +49,7 @@ object BackupUi {
     }
 
     fun verDetalle(activity: Activity, inf: InformeRestauracion) {
-        AlertDialog.Builder(activity).setTitle("Lo que no se restauró").setMessage(inf.detalle()).setPositiveButton("Cerrar", null).show()
+        AlertDialog.Builder(activity).setTitle("Omisiones y avisos").setMessage(inf.detalle()).setPositiveButton("Cerrar", null).show()
     }
 
     // ---------------------------------------------------------------- Revisión de canciones pendientes, una por una

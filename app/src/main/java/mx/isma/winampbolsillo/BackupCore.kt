@@ -501,7 +501,38 @@ class ValidatedBackup(
     val ajustesSha256: String,
     /** Entradas de «playlists/» que NO se restauran (ruta → motivo): nunca llegan a pisar lo vivo (KOS-27). */
     val invalidas: Map<String, String> = emptyMap(),
+    /** Lo que ya faltaba, o venía de una copia anterior, cuando se creó el respaldo (KOS-33). */
+    val alCrear: List<Pair<String, String>> = emptyList(),
+    val alCrearTotal: Int = 0,
 )
+
+/**
+ * Un respaldo creado con omisiones lo dice en su manifiesto, para que al restaurarlo no parezca completo (KOS-33).
+ * Va dentro de «conteos»: las versiones anteriores no lo miran. Es informativo y no cambia qué se restaura, así que
+ * un dato raro se ignora en vez de rechazar el respaldo.
+ */
+object IncidenciasRespaldo {
+    const val MAX = 500
+    private const val LISTA = "incidencias"
+    private const val TOTAL = "incidencias_total"
+
+    fun conteos(fuera: List<Omision>): Map<String, Any?> = if (fuera.isEmpty()) emptyMap() else mapOf(
+        LISTA to fuera.take(MAX).map { linkedMapOf("nombre" to InformeRestauracion.limpiar(it.nombre), "motivo" to InformeRestauracion.limpiar(it.motivo)) },
+        TOTAL to fuera.size,
+    )
+
+    /** (detalle, total). Los respaldos anteriores no traen nada. */
+    fun leer(manifiesto: String): Pair<List<Pair<String, String>>, Int> {
+        val c = MiniJson.obj(manifiesto)["conteos"] as? Map<*, *> ?: return emptyList<Pair<String, String>>() to 0
+        val lista = (c[LISTA] as? List<*>).orEmpty().take(MAX).mapNotNull { x ->
+            val o = x as? Map<*, *> ?: return@mapNotNull null
+            val n = o["nombre"] as? String ?: return@mapNotNull null
+            InformeRestauracion.limpiar(n) to InformeRestauracion.limpiar(o["motivo"] as? String ?: "sin detalle")
+        }
+        val total = (c[TOTAL] as? Number)?.toInt() ?: 0
+        return lista to maxOf(total, lista.size)
+    }
+}
 
 /** Qué tiene que ser cada archivo de «playlists/» de un respaldo. La misma regla al exportar y al restaurar. */
 object ContenidoRespaldo {
@@ -612,11 +643,9 @@ object BackupValidator {
         val ai = ajustesInfo!!
         return if (manifestTxt != null) {
             val mv = verificarManifiesto(manifestTxt, datos, ai)
-            if (mv >= 3) ValidatedBackup(mv, true, datos, ajustes, ignoradas, total, adv, aj, ai.sha256, invalidas)
-            else {
-                adv.add("Respaldo con formato 2 anterior: sus archivos se comprobaron con sumas, pero ajustes.json no estaba incluido en ellas; los ajustes solo se validaron por tipo y límites.")
-                ValidatedBackup(mv, false, datos, ajustes, ignoradas, total, adv, aj, ai.sha256, invalidas)
-            }
+            val (alCrear, alCrearTotal) = IncidenciasRespaldo.leer(manifestTxt)
+            if (mv < 3) adv.add("Respaldo con formato 2 anterior: sus archivos se comprobaron con sumas, pero ajustes.json no estaba incluido en ellas; los ajustes solo se validaron por tipo y límites.")
+            ValidatedBackup(mv, mv >= 3, datos, ajustes, ignoradas, total, adv, aj, ai.sha256, invalidas, alCrear, alCrearTotal)
         } else {
             adv.add("Respaldo anterior sin manifiesto: no se pueden comprobar sumas de verificación (solo estructura y límites).")
             ValidatedBackup(1, false, datos, ajustes, ignoradas, total, adv, aj, ai.sha256, invalidas)
@@ -1239,7 +1268,7 @@ enum class FaseRestauracion { ANTES_DE_APLICAR, APLICANDO }
 
 // ---------------------------------------------------------------------------------------------- Informe de la restauración
 
-enum class TipoOmision { ARCHIVO, AJUSTE_LOCAL, AJUSTE_RECHAZADO, LISTA_DANADA }
+enum class TipoOmision { ARCHIVO, AJUSTE_LOCAL, AJUSTE_RECHAZADO, LISTA_DANADA, AL_CREAR }
 
 /** Un elemento del respaldo que NO se restauró. [nombre] es una ruta del zip o una clave de ajuste; nunca un valor. */
 class Omitido(val tipo: TipoOmision, val nombre: String, val motivo: String)
@@ -1253,9 +1282,13 @@ class Omitido(val tipo: TipoOmision, val nombre: String, val motivo: String)
 class InformeRestauracion(
     val archivosRestaurados: Int, val ajustesAplicados: Int, val ajustesEnRespaldo: Int,
     val entradasEnZip: Int, val omitidos: List<Omitido>,
+    /** Incidencias anotadas al crear el respaldo; puede ser mayor que las que se detallan. */
+    val incidenciasAlCrear: Int = 0,
 ) {
     fun cuantos(t: TipoOmision) = omitidos.count { it.tipo == t }
     val total: Int get() = omitidos.size
+    /** Algo no se recuperó (o venía incompleto), aparte de lo propio de cada instalación, que se omite a propósito. */
+    val conAvisos: Boolean get() = incidenciasAlCrear > 0 || omitidos.any { it.tipo != TipoOmision.AJUSTE_LOCAL }
     val ajustesNoRestaurados: Int get() = ajustesEnRespaldo - ajustesAplicados
 
     companion object {
@@ -1277,16 +1310,19 @@ class InformeRestauracion(
                 val i = r.indexOf(": ")
                 om.add(Omitido(TipoOmision.AJUSTE_RECHAZADO, limpiar(if (i > 0) r.substring(0, i) else r), if (i > 0) limpiar(r.substring(i + 2)) else "no válido"))
             }
+            for ((n, motivo) in v.alCrear) om.add(Omitido(TipoOmision.AL_CREAR, n, motivo))
             val entradas = v.entradas.size + v.ignoradas.size + 1 + (if (v.version >= 2) 1 else 0)
-            return InformeRestauracion(archivosAplicados, ajustesAplicados, v.ajustes.totalClaves, entradas, om)
+            return InformeRestauracion(archivosAplicados, ajustesAplicados, v.ajustes.totalClaves, entradas, om, v.alCrearTotal)
         }
     }
 
     /** Resumen corto que se muestra siempre: cuántos y por qué, sin listar. */
     fun resumen(): String {
         val sb = StringBuilder("Se restauraron $ajustesAplicados de $ajustesEnRespaldo ajustes y $archivosRestaurados archivos.\n")
-        if (total == 0) return sb.toString()
-        sb.append("No se restauraron $total elementos:\n")
+        if (incidenciasAlCrear > 0) sb.append("Este respaldo se creó con $incidenciasAlCrear incidencia(s): NO es una copia completa (algo faltó o se guardó desde una copia anterior).\n")
+        val aqui = total - cuantos(TipoOmision.AL_CREAR)
+        if (aqui == 0) return sb.toString()
+        sb.append("No se restauraron $aqui elementos:\n")
         val loc = cuantos(TipoOmision.AJUSTE_LOCAL); val rec = cuantos(TipoOmision.AJUSTE_RECHAZADO); val arc = cuantos(TipoOmision.ARCHIVO)
         if (loc > 0) sb.append("• $loc ajustes propios de la instalación (se omiten a propósito, no es un error)\n")
         if (rec > 0) sb.append("• $rec ajustes con nombre o valor no válido (rechazados)\n")
@@ -1300,7 +1336,7 @@ class InformeRestauracion(
     fun detalle(): String {
         if (omitidos.isEmpty()) return "No se omitió nada."
         val sb = StringBuilder()
-        val titulos = listOf(TipoOmision.AJUSTE_LOCAL to "Ajustes propios de la instalación", TipoOmision.AJUSTE_RECHAZADO to "Ajustes rechazados", TipoOmision.ARCHIVO to "Archivos no restaurados", TipoOmision.LISTA_DANADA to "Listas dañadas del respaldo")
+        val titulos = listOf(TipoOmision.AL_CREAR to "Incidencias de cuando se creó el respaldo", TipoOmision.AJUSTE_LOCAL to "Ajustes propios de la instalación", TipoOmision.AJUSTE_RECHAZADO to "Ajustes rechazados", TipoOmision.ARCHIVO to "Archivos no restaurados", TipoOmision.LISTA_DANADA to "Listas dañadas del respaldo")
         var mostrados = 0
         for ((t, titulo) in titulos) {
             val l = omitidos.filter { it.tipo == t }

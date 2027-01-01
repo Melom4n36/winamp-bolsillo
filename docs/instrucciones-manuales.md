@@ -68,7 +68,7 @@ Cómo leer los resultados con honestidad: las pausas voluntarias (cambiar calida
 
 1. En tu **Kosmofonic de siempre**: Ajustes → *Respaldar configuración* → guárdalo en Descargas (no se sobrescribe ningún respaldo anterior).
 2. En **Kosmofonic EXP**: Ajustes → *Restaurar un respaldo* → ese archivo.
-2b. En el cuadro «Respaldo restaurado» lee las tres cuentas (ajustes «X de Y», archivos, y cuántos no se restauraron por categoría) y toca **«Ver detalle»**: cada elemento sale con su nombre y su motivo. **Anótalos o haz una captura** (sin valores de ajustes: solo nombres). Si la cuenta no cuadra con lo que esperabas, esa captura es la evidencia que falta.
+2b. En el cuadro «Respaldo restaurado» (o «Respaldo restaurado con avisos», si algo no entró o el respaldo ya se creó incompleto) lee las tres cuentas (ajustes «X de Y», archivos, y cuántos no se restauraron por categoría) y toca **«Ver detalle»**: cada elemento sale con su nombre y su motivo. **Anótalos o haz una captura** (sin valores de ajustes: solo nombres). Si la cuenta no cuadra con lo que esperabas, esa captura es la evidencia que falta.
 3. Compara: listas, favoritos, ecualizador, skin, calidad, lista en curso. Anota cualquier diferencia con una captura. Esto **no toca** tu instalación original.
 
 ### D.2 Probar la integridad en Kosmofonic EXP (Encargo 03, ≈20 min)
