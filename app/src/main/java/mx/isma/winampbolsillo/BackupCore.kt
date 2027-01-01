@@ -481,7 +481,7 @@ object BackupLimits {
     const val MAX_JSON = 16 * 1024 * 1024
     const val MAX_RAZON = 100            // descomprimido : comprimido
     const val RAZON_LIBRE_HASTA = 1024L * 1024   // por debajo de 1 MB no se exige razón (JSON pequeños comprimen mucho)
-    val DIRS = listOf("playlists", "skins", "miwinamp", "textures")
+    val DIRS = listOf("playlists", "skins", "miwinamp", "textures", "radio")
     const val FORMATO = "kosmofonic-respaldo"
     const val MANIFIESTO_ACTUAL = 3
     const val MAX_ZIP = MAX_TOTAL + 32L * 1024 * 1024   // lo que se acepta copiar antes de validar
@@ -531,6 +531,18 @@ object IncidenciasRespaldo {
         }
         val total = (c[TOTAL] as? Number)?.toInt() ?: 0
         return lista to maxOf(total, lista.size)
+    }
+}
+
+/** Qué tiene que ser lo que viene en «radio/»: solo el archivo de favoritas y recientes, legible y acotado. */
+object ContenidoRadio {
+    const val CARPETA = LibroRadio.CARPETA + "/"
+
+    fun motivoInvalido(ruta: String, bytes: ByteArray?): String? = when {
+        ruta != LibroRadio.RUTA -> "no es un archivo de emisoras que esta versión restaure"
+        bytes == null -> "demasiado grande para leerse con seguridad"
+        runCatching { LibroRadio.leer(bytes.toString(Charsets.UTF_8)) }.isFailure -> "las emisoras guardadas están dañadas o mal formadas"
+        else -> null
     }
 }
 
@@ -598,7 +610,8 @@ object BackupValidator {
             if (!vistos.add(nombre.lowercase())) throw BackupException("duplicado", "El respaldo repite la entrada «$nombre»")
             val esJson = nombre == "ajustes.json" || nombre == "manifest.json"
             val esLista = nombre.startsWith(ContenidoRespaldo.CARPETA)
-            var buf = if (esJson || esLista) java.io.ByteArrayOutputStream() else null
+            val esRadio = nombre.startsWith(ContenidoRadio.CARPETA)
+            var buf = if (esJson || esLista || esRadio) java.io.ByteArrayOutputStream() else null
             val md = MessageDigest.getInstance("SHA-256")
             val crc = java.util.zip.CRC32()
             var n = 0L
@@ -611,6 +624,7 @@ object BackupValidator {
                         if (n > BackupLimits.MAX_ENTRADA || (esJson && n > BackupLimits.MAX_JSON)) throw BackupException("limite", "«$nombre» es demasiado grande")
                         if (total + n > BackupLimits.MAX_TOTAL) throw BackupException("limite", "El respaldo descomprimido supera el límite")
                         if (esLista && n > BackupLimits.MAX_JSON) buf = null          // no se acumula en memoria
+                        if (esRadio && n > LibroRadio.MAX_BYTES) buf = null
                         md.update(b, 0, r); crc.update(b, 0, r); buf?.write(b, 0, r)
                     }
                 }
@@ -629,6 +643,7 @@ object BackupValidator {
                     datos[nombre] = EntryInfo(n, AtomicFiles.hex(md.digest()))
                     if (esLista) ContenidoRespaldo.motivoInvalido(nombre.removePrefix(ContenidoRespaldo.CARPETA), buf?.toByteArray())
                         ?.let { invalidas[nombre] = it }
+                    if (esRadio) ContenidoRadio.motivoInvalido(nombre, buf?.toByteArray())?.let { invalidas[nombre] = it }
                 }
             }
         }
@@ -806,6 +821,8 @@ class RestoreEngine(
             else avisos.add("Las revisiones pendientes del respaldo son demasiado grandes: no se restauraron.")
             pendientesF.delete()
         }
+        // Las emisoras tampoco se copian encima: lo del montaje pasa a ser la combinación con lo que ya hay.
+        combinarRadio(st, avisos)
         val dirs = BackupLimits.DIRS.filter { File(st, it).isDirectory }
         val existia = dirs.filter { File(base, it).isDirectory }
         val d = leerDiario() ?: linkedMapOf<String, Any?>("id" to id)
@@ -836,7 +853,7 @@ class RestoreEngine(
         if (pendientesTxt != null) combinarPendientes(pendientesTxt, v, d, pv, avisos)
         // 4) verificar lo colocado contra lo validado
         for ((ruta, info) in v.entradas) {
-            if (ruta == PendientesRespaldo.RUTA || ruta in v.invalidas) continue
+            if (ruta == PendientesRespaldo.RUTA || ruta == LibroRadio.RUTA || ruta in v.invalidas) continue
             val f = File(base, ruta)
             if (!f.isFile || f.length() != info.bytes) throw BackupException("verificacion", "Después de restaurar, «$ruta» no coincide")
             if (v.verificado) {
@@ -850,6 +867,32 @@ class RestoreEngine(
         punto("terminado")
         runCatching { st.deleteRecursively() }; runCatching { merge(id).deleteRecursively() }
         return Resumen(id, v.entradas.size - v.invalidas.size, nuevos.size, pv, avisos)
+    }
+
+    /**
+     * Favoritas y recientes: las del teléfono se conservan y del respaldo se añaden las que faltan. Si las del teléfono
+     * no se pueden leer, no se tocan. Deja en el montaje el archivo ya combinado: la mezcla por carpetas (y su reversión)
+     * hace lo demás.
+     */
+    private fun combinarRadio(st: File, avisos: MutableList<String>) {
+        val montado = File(st, LibroRadio.RUTA)
+        fun quitar() {
+            montado.delete()
+            val carpeta = File(st, LibroRadio.CARPETA)
+            if (carpeta.list()?.isEmpty() == true) carpeta.delete()
+        }
+        if (!montado.isFile) return quitar()
+        val delRespaldo = runCatching { LibroRadio.leer(montado.readText()) }.getOrNull()
+        if (delRespaldo == null) { avisos.add("Las emisoras del respaldo no se pudieron leer: no se restauraron."); return quitar() }
+        val local = LibroRadio.deDisco(base)
+        if (local == null) {
+            avisos.add("Las emisoras guardadas en este teléfono no se pudieron leer: se dejaron como estaban y no se combinaron.")
+            return quitar()
+        }
+        val c = local.combinar(delRespaldo.libro)
+        if (delRespaldo.descartadas > 0) avisos.add("${delRespaldo.descartadas} emisoras del respaldo no son válidas: no se restauraron.")
+        if (c.sinLugar > 0) avisos.add("${c.sinLugar} emisoras favoritas del respaldo no caben (máximo ${LibroRadio.MAX_FAVORITAS}).")
+        montado.writeText(c.libro.aTexto())
     }
 
     /**

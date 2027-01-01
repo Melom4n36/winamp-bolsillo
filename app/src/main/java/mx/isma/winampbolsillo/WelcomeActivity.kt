@@ -37,7 +37,7 @@ class WelcomeActivity : ComponentActivity() {
                 "Un reproductor para la música de tu celular con el alma de los reproductores de los 2000. " +
                     "Esta guía toma un minuto y te enseña todo lo que hay.",
                 null, K.MARINO, listOf(
-                    Tip(R.drawable.ic_k_player_play, "Tu música local, sin anuncios y sin internet."),
+                    Tip(R.drawable.ic_k_player_play, "Tu música local, sin anuncios. Solo la radio mundial usa internet."),
                     Tip(R.drawable.ic_k_palette, "Ventanas clásicas con skins de los 2000 y ecualizador de 10 bandas."),
                     Tip(R.drawable.ic_k_bolt, "Visuales MilkDrop que bailan al ritmo de lo que escuchas."),
                 )),

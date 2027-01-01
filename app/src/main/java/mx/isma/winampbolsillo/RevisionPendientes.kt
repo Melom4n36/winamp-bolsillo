@@ -195,6 +195,7 @@ enum class Motivo(val texto: String) {
     COLA_EN_CURSO("La lista en curso se cambia desde la reproducción."),
     SERVICIO_NO_CONECTADO("La reproducción no está conectada. Abre la app e inténtalo de nuevo."),
     CANCION_SONANDO("Esa canción está sonando. Confírmala cuando termine o cambie."),
+    EN_RADIO("Estás escuchando la radio. Vuelve a tu música y revísala otra vez."),
 }
 
 /** En qué quedó un cambio pedido a la cola en curso. */

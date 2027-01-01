@@ -43,7 +43,8 @@ object CrashLog {
                 val sw = java.io.StringWriter()
                 e.printStackTrace(java.io.PrintWriter(sw))
                 val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
-                File(dir(app), "cierre_$stamp.txt").writeText(header(app) + "Hilo: ${t.name}\n\n$sw\n\n--- Registro ---\n" + recentLog())
+                File(dir(app), "cierre_$stamp.txt").writeText(
+                    RadioReglas.ocultarSecretos(header(app) + "Hilo: ${t.name}\n\n$sw\n\n--- Registro ---\n" + recentLog()))
             }
             prev?.uncaughtException(t, e)
         }
@@ -71,7 +72,8 @@ object CrashLog {
     fun share(c: Context, text: String) {
         val i = Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, "Reporte de Kosmofonic")
-            .putExtra(Intent.EXTRA_TEXT, text.takeLast(90_000))
+            // Las direcciones de radio que aparezcan en el registro salen sin usuario, contraseña ni parámetros.
+            .putExtra(Intent.EXTRA_TEXT, RadioReglas.ocultarSecretos(text).takeLast(90_000))
         c.startActivity(Intent.createChooser(i, "Compartir reporte").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 

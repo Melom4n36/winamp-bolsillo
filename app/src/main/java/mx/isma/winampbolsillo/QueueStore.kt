@@ -98,10 +98,37 @@ object QueueStore {
         // Compuerta: durante una restauración (y hasta que el reproductor tenga la cola restaurada) no se escribe, ni
         // tampoco después lo que se pidió antes: la marca se toma AQUÍ, no cuando le toque al hilo de escritura.
         val p = PedidoCola(uris.toList(), index, positionMs, ColaGuard.marca())
-        enDisco(c.applicationContext, { it.contenido(p) }, alTerminar)
+        // Una emisora nunca se guarda como lista: la que hay en disco es la de canciones y así se queda.
+        val radio = RadioReglas.contieneRadio(p.uris)
+        enDisco(c.applicationContext, { if (!radio) it.contenido(p) }, alTerminar)
     }
 
+    /**
+     * Guarda la cola y COMPRUEBA releyéndola que quedó igual (canciones, orden, actual y posición). Antes de poner la
+     * radio: solo si [listo] recibe true se puede cambiar lo que hay en el reproductor. [listo] llega en el hilo de escritura.
+     */
+    fun resguardar(c: Context, uris: List<String>, index: Int, positionMs: Long, listo: (Boolean) -> Unit) {
+        val app = c.applicationContext
+        val p = PedidoCola(uris.toList(), index, positionMs, ColaGuard.marca())
+        io.execute {
+            val ok = runCatching {
+                if (p.marca == null || RadioReglas.contieneRadio(p.uris)) return@runCatching false
+                val g = guardado(app)
+                g.contenido(p)
+                if (g.hayPendiente || p.marca != ColaGuard.marca()) return@runCatching false
+                val l = load(app)
+                l != null && l.uris == p.uris && l.index == p.index && l.positionMs == p.positionMs
+            }.getOrDefault(false)
+            agendarReintento(app)
+            listo(ok)
+        }
+    }
+
+    /** true si hay un archivo de cola, se pueda leer o no. */
+    fun hayArchivo(c: Context): Boolean = File(dir(c), PlaylistStore.CURRENT).exists()
+
     fun savePosition(c: Context, uris: List<String>, index: Int, positionMs: Long) {
+        if (RadioReglas.contieneRadio(uris)) return
         val p = PedidoCola(uris.toList(), index, positionMs, ColaGuard.marca())
         enDisco(c.applicationContext, { it.posicion(p) })
     }

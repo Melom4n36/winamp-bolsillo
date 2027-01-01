@@ -589,7 +589,7 @@ class MainActivity : ComponentActivity() {
 
     // ---------- Reproducción ----------
     private val playerListener = object : Player.Listener {
-        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) = updateTitle()
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) { updateTitle(); actualizarDeck() }
         override fun onIsPlayingChanged(isPlaying: Boolean) = updatePlayState()
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             updateTitle(); plPanel.refresh(); saveQueue(force = true)
@@ -697,6 +697,17 @@ class MainActivity : ComponentActivity() {
             if (nombre == null) itemFor(uri)
             else mediaOf(listOf(Uri.parse(uri) to nombre), o.quitarExtension).single()
         }
+        // Con la radio puesta, tu lista está guardada y no en el reproductor: sumar no se puede; reemplazarla se pregunta.
+        if (RadioReglas.esRadio(c.currentMediaItem?.mediaId)) {
+            if (o.como != ComoEntra.REEMPLAZAR) { toast(AVISO_RADIO); return }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("¿Dejar la radio y cambiar tu lista?")
+                .setMessage("Estas ${media.size} canción(es) reemplazarán la lista que tenías antes de la radio.")
+                .setPositiveButton("Reemplazar") { _, _ -> if (colaAbierta()) controller?.let { reemplazarCola(it, media, o.inicio); saveQueue(force = true) } }
+                .setNegativeButton("Cancelar", null)
+                .show()
+            return
+        }
         val hayCola = c.mediaItemCount > 0
         when {
             o.como == ComoEntra.AL_FINAL && hayCola -> {
@@ -707,15 +718,38 @@ class MainActivity : ComponentActivity() {
                 c.addMediaItems(c.currentMediaItemIndex + 1, media)
                 toast(if (media.size == 1) "Sonará después de la actual" else "${media.size} canciones sonarán después de la actual")
             }
-            else -> {
-                c.setMediaItems(media, o.inicio.coerceIn(0, media.size - 1), 0)
-                c.prepare()
-                stopped = false
-                c.play()
-                toast("${media.size} canción(es) en la lista")
-            }
+            else -> reemplazarCola(c, media, o.inicio)
         }
         saveQueue(force = true)
+    }
+
+    private fun reemplazarCola(c: MediaController, media: List<MediaItem>, inicio: Int) {
+        c.setMediaItems(media, inicio.coerceIn(0, media.size - 1), 0)
+        c.prepare()
+        stopped = false
+        c.play()
+        toast("${media.size} canción(es) en la lista")
+    }
+
+    // ---------- Radio (el mismo reproductor; la emisora ocupa el lugar de la lista mientras suena) ----------
+    private fun enRadio() = RadioReglas.esRadio(controller?.currentMediaItem?.mediaId)
+
+    /** Para lo que cambia o guarda tu lista: con la radio puesta avisa y devuelve false. */
+    private fun soloConMiMusica(): Boolean {
+        if (!enRadio()) return true
+        toast(AVISO_RADIO)
+        return false
+    }
+
+    /** Lo que la emisora dice que suena (metadatos ICY), si lo dice. */
+    private fun sonandoEnEmisora(nombre: String): String? =
+        controller?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() && it != nombre }
+
+    private fun abrirRadio() = startActivity(Intent(this, RadioActivity::class.java))
+
+    private fun volverAMiMusica() {
+        val radio = PlaybackService.radio ?: return toast("El reproductor no está listo")
+        radio.volverAMiMusica()?.let { toast(it) } ?: run { stopped = false }
     }
 
     private fun updateTitle() {
@@ -723,12 +757,16 @@ class MainActivity : ComponentActivity() {
         // El título sale de la misma fuente que la lista (etiquetas del archivo o su nombre), no de los
         // metadatos de la sesión: esos podían quedarse con la canción anterior cuando la nueva no trae etiquetas.
         val uri = c.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }
+        val radio = RadioReglas.esRadio(uri)
         var t = ""
-        if (uri != null) {
+        if (radio) {
+            val nombre = NombresRadio.de(uri.orEmpty())
+            t = listOfNotNull(nombre, sonandoEnEmisora(nombre)).joinToString(" · ")
+        } else if (uri != null) {
             t = TrackInfo.label(this, uri)
             if (TrackInfo.peek(uri) == null) TrackInfo.load(this, uri) { updateTitle() }
         }
-        val n = if (c.mediaItemCount > 0) "${c.currentMediaItemIndex + 1}. " else ""
+        val n = if (radio) "En directo: " else if (c.mediaItemCount > 0) "${c.currentMediaItemIndex + 1}. " else ""
         if (!CaptureService.active) mainWin.title = if (t.isBlank()) "KOSMOFONIC" else "$n$t"
         songText = t
         updateKbps()
@@ -764,17 +802,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private val mainListener = object : MainWindowView.Listener {
-        override fun onPrev() { anteriorCombinado() }
+        override fun onPrev() { if (enRadio()) toast(SIN_SALTOS) else anteriorCombinado() }
         override fun onPlay() {
             val c = controller ?: return
             if (c.mediaItemCount == 0) { showAddMenu(mainWin, append = false); return }
+            if (c.playbackState == Player.STATE_IDLE && enRadio()) c.prepare()
             if (stopped) c.seekTo(0)
             stopped = false
             c.play()
         }
-        override fun onPause() { controller?.let { if (it.isPlaying) it.pause() else if (!stopped) it.play() } }
+        override fun onPause() {
+            // En directo, pausar también mientras conecta.
+            controller?.let { if (it.isPlaying || (enRadio() && it.playWhenReady)) it.pause() else if (!stopped) it.play() }
+        }
         override fun onStop() { controller?.let { it.pause(); it.seekTo(0) }; stopped = true }
-        override fun onNext() { controller?.seekToNextMediaItem() }
+        override fun onNext() { if (enRadio()) toast(SIN_SALTOS) else controller?.seekToNextMediaItem() }
         override fun onEject() { showAddMenu(mainWin, append = false) }
         override fun onSeek(fraction: Float) { controller?.let { if (it.duration > 0) it.seekTo((it.duration * fraction).toLong()) } }
         override fun onVolume(v: Float) {
@@ -783,9 +825,9 @@ class MainActivity : ComponentActivity() {
             // reproductor por otro camino y nunca llega aquí, así que no puede guardarse un volumen atenuado.
             prefs.edit { putFloat(EstadoReproductor.CLAVE_VOLUMEN, EstadoReproductor.volumenValido(v)) }
         }
-        override fun onShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
+        override fun onShuffle() { if (soloConMiMusica()) controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
         override fun onRepeat() {
-            controller?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF }
+            if (soloConMiMusica()) controller?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF }
         }
         override fun onEq() {
             val show = eqWin.visibility != View.VISIBLE
@@ -804,7 +846,7 @@ class MainActivity : ComponentActivity() {
         val id = c.currentMediaItem?.mediaId
         if (kbpsPedido.cambiaA(id)) mainWin.kbps = 0          // nunca se muestra el dato de la canción anterior
         val dur = c.duration
-        if (id == null || dur <= 0) return
+        if (id == null || RadioReglas.esRadio(id) || dur <= 0) return
         val comprobante = kbpsPedido.pedir() ?: return
         Thread {
             val len = runCatching { DocumentFile.fromSingleUri(this, Uri.parse(id))?.length() ?: 0L }.getOrDefault(0L)
@@ -1029,6 +1071,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onLongPress(i: Int, anchor: View) {
             val c = controller ?: return
+            if (!soloConMiMusica()) return
             val elegida = SeleccionCola(currentUris(), i)
             val m = PopupMenu(this@MainActivity, anchor)
             m.menu.add(0, 1, 0, "▶ Reproducir ahora")
@@ -1060,6 +1103,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onRemove(anchor: View) {
             val c = controller ?: return
+            if (!soloConMiMusica()) return
             val sel = plPanel.selectedIndex.takeIf { it in 0 until c.mediaItemCount } ?: c.currentMediaItemIndex
             val m = PopupMenu(this@MainActivity, anchor)
             val elegida = SeleccionCola(currentUris(), sel)
@@ -1094,12 +1138,17 @@ class MainActivity : ComponentActivity() {
      * append = true suma al final de la lista (botón + de la lista); false la reemplaza (⏏ o Play sin música).
      */
     private fun showAddMenu(anchor: View, append: Boolean) {
+        if (append && !soloConMiMusica()) return
         val m = PopupMenu(this, anchor)
         val tail = if (append && (controller?.mediaItemCount ?: 0) > 0) " (se suman al final)" else ""
         m.menu.add(0, 9, 0, "📚 Mi música: artistas, álbumes, carpetas…")
         m.menu.add(0, 1, 1, "🎵 Elegir canciones sueltas…$tail")
         m.menu.add(0, 2, 2, "📁 Una carpeta completa…$tail")
+        m.menu.add(0, 10, 3, "📻 Radio mundial…")
+        if (enRadio()) m.menu.add(0, 11, 4, "↩ Volver a mi música")
         m.setOnMenuItemClickListener { item ->
+            if (item.itemId == 10) { abrirRadio(); return@setOnMenuItemClickListener true }
+            if (item.itemId == 11) { volverAMiMusica(); return@setOnMenuItemClickListener true }
             if (item.itemId == 9) { openLibrary.launch(Intent(this, LibraryActivity::class.java)); return@setOnMenuItemClickListener true }
             appendNext = append
             if (item.itemId == 1) pickFiles.launch(arrayOf("audio/*")) else pickFolder.launch(null)
@@ -1113,7 +1162,7 @@ class MainActivity : ComponentActivity() {
     /** Vaciar detiene la música y no se puede deshacer: siempre se confirma (KOS-20). «Cancelar» no toca nada. */
     private fun confirmarVaciado() {
         val n = controller?.mediaItemCount ?: 0
-        if (n == 0) return
+        if (n == 0 || !soloConMiMusica()) return
         android.app.AlertDialog.Builder(this)
             .setTitle("¿Vaciar la lista?")
             .setMessage("Se quitarán $n canciones de la cola y la música se detendrá. Tus playlists guardadas no cambian.")
@@ -1133,6 +1182,7 @@ class MainActivity : ComponentActivity() {
     private fun revisarCola() {
         if (controller == null) { revisarColaAlConectar = true; return }
         revisarColaAlConectar = false
+        if (!soloConMiMusica()) return
         BackupUi.revisarPendientes(this, cambiosDeCola, PlaylistStore.CURRENT) { plPanel.refresh() }
     }
 
@@ -1151,6 +1201,7 @@ class MainActivity : ComponentActivity() {
         override fun enMemoria(): List<String>? = cola()?.uris()
 
         override fun cambiar(p: Pendiente, mostrada: Candidate, alTerminar: (Motivo?) -> Unit) {
+            if (enRadio()) return alTerminar(Motivo.EN_RADIO)
             val app = applicationContext
             Thread {
                 val rev = runCatching { Revalidacion.de(p.referencia, mostrada, Backup.consultar(app, mostrada, p.referencia)) }
@@ -1164,6 +1215,7 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun reintentar(p: Pendiente, alTerminar: (Motivo?) -> Unit) {
+            if (enRadio()) return alTerminar(Motivo.EN_RADIO)
             val app = applicationContext
             OperacionCola.reintentar(app.filesDir, p, cola(), { Backup.colaEnDisco(app) }) { r -> avisar(r, alTerminar) }
         }
@@ -1182,6 +1234,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun askSaveList() {
+        if (!soloConMiMusica()) return
         if (currentUris().isEmpty()) { toast("La lista está vacía"); return }
         val input = android.widget.EditText(this).apply { hint = "Nombre de la lista"; setSingleLine() }
         android.app.AlertDialog.Builder(this)
@@ -1688,6 +1741,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         add(captureBtn)
+        add(BarButton(this, R.drawable.ic_k_radio, "Radio", compact = true).apply {
+            contentDescription = "Radio mundial"
+            setOnClickListener { abrirRadio() }
+        })
         add(BarButton(this, R.drawable.ic_k_palette, "Skin", compact = true).apply { setOnClickListener { showSkinMenu(it) } })
         qBtn = BarButton(this, R.drawable.ic_k_adjustments_horizontal, viz.quality.label, K.MOSTAZA, compact = true)
         qBtn.setOnClickListener {
@@ -1747,7 +1804,8 @@ class MainActivity : ComponentActivity() {
             val hasMusic = (controller?.mediaItemCount ?: 0) > 0
             when (val id = item.itemId) {
                 2 -> { SleepTimer.cancel(); toast("Temporizador cancelado") }
-                1 -> if (hasMusic && SleepTimer.startEndOfTrack()) toast("Se detendrá al terminar esta canción") else toast("Primero pon música")
+                1 -> if (enRadio()) toast("En radio no hay final de canción: elige unos minutos.")
+                    else if (hasMusic && SleepTimer.startEndOfTrack()) toast("Se detendrá al terminar esta canción") else toast("Primero pon música")
                 else -> if (hasMusic && SleepTimer.start(id)) toast("Se detendrá en $id min, bajando el volumen poco a poco") else toast("Primero pon música")
             }
             refreshSleep()
@@ -1865,8 +1923,11 @@ class MainActivity : ComponentActivity() {
         if (modo != ModoPantalla.DECK) return
         val c = controller
         val uri = c?.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }
+        val radio = RadioReglas.esRadio(uri)
         if (deckSolicitud.cambiaA(uri)) { ficha = null; deckPortada.imagen = null }
-        if (uri != null) deckSolicitud.pedir()?.let { turno ->
+        deckPortada.leyenda = if (radio) "En directo" else "Sin portada"
+        // Una emisora no tiene archivo que leer: no se buscan etiquetas ni portada.
+        if (uri != null && !radio) deckSolicitud.pedir()?.let { turno ->
             DeckMetadatos.cargar(this, uri, { deckSolicitud.vigente(turno) }) { f ->
                 ficha = f
                 deckPortada.imagen = f.portada
@@ -1877,23 +1938,26 @@ class MainActivity : ComponentActivity() {
         val duracion = c?.duration ?: 0L
         val buscable = c != null && c.isCurrentMediaItemSeekable && c.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
         val mostrarVisual = prefs.getBoolean("showViz", true)
+        val emisora = if (radio) NombresRadio.de(uri.orEmpty()) else null
+        val alAire = emisora?.let { sonandoEnEmisora(it) }
         deck.actualizar(EstadoVistaDeck(
             titulo = when {
                 capturando -> CaptureService.status.title
                 uri == null -> "Kosmofonic"
+                emisora != null -> alAire ?: emisora
                 else -> ficha?.titulo ?: TrackInfo.fileName(this, uri)
             },
-            artista = if (capturando) null else ficha?.artista,
-            album = if (capturando) null else ficha?.album,
+            artista = if (capturando) null else if (emisora != null) emisora.takeIf { alAire != null } else ficha?.artista,
+            album = if (capturando) null else if (radio) PlaybackService.emisora?.detalle()?.takeIf { it.isNotBlank() } else ficha?.album,
             estado = if (capturando) "Visualizando otra app" else DeckModelo.estado(
                 hayCancion = uri != null, sonando = c?.isPlaying == true,
                 cargando = c?.playbackState == Player.STATE_BUFFERING, quiereSonar = c?.playWhenReady == true,
-                hayError = c?.playerError != null, enVivo = false),
-            progreso = DeckModelo.progreso(c?.currentPosition ?: 0L, if (capturando) 0L else duracion, buscable, false),
+                hayError = c?.playerError != null, enVivo = radio),
+            progreso = DeckModelo.progreso(c?.currentPosition ?: 0L, if (capturando) 0L else duracion, buscable && !radio, radio),
             hayCancion = uri != null,
             // El botón sigue la intención (también mientras carga); la línea de estado dice lo que de verdad pasa.
             sonando = c != null && c.playWhenReady && c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED,
-            enVivo = false,
+            enVivo = radio,
             azar = c?.shuffleModeEnabled == true,
             repetir = c != null && c.repeatMode != Player.REPEAT_MODE_OFF,
             volumen = c?.volume ?: 1f,
@@ -1936,7 +2000,9 @@ class MainActivity : ComponentActivity() {
             prefs.edit { putString(EscenaDeck.CLAVE, escena.name) }
             actualizarEscenario(); actualizarDeck()
         }
-        override fun cola() = deckCola.abrir()
+        override fun cola() { if (enRadio()) toast("Tu lista está guardada. Vuelve a tu música para verla.") else deckCola.abrir() }
+        override fun radio() = abrirRadio()
+        override fun volverAMiMusica() = this@MainActivity.volverAMiMusica()
         override fun biblioteca() { openLibrary.launch(Intent(this@MainActivity, LibraryActivity::class.java)) }
         override fun playlists() { openPlaylists.launch(Intent(this@MainActivity, PlaylistsActivity::class.java)) }
         override fun ecualizador() = abrirEqDeck()
@@ -2069,6 +2135,8 @@ class MainActivity : ComponentActivity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     companion object {
+        private const val AVISO_RADIO = "Estás en la radio: toca «Volver a mi música» para cambiar tu lista."
+        private const val SIN_SALTOS = "En directo no hay anterior ni siguiente."
         /** Tope al importar una skin (los .wsz, incluso con capa HD, son pequeños); evita cargar un archivo enorme. */
         private const val MAX_SKIN_BYTES = 16 * 1024 * 1024
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT

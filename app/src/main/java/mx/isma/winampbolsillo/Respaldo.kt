@@ -125,6 +125,7 @@ object ArmadoRespaldo {
                     val nombre = original.name
                     if (temporal(nombre) || ".danada-" in nombre) continue
                     if (d == "playlists" && !nombre.endsWith(".json")) continue
+                    if (d == LibroRadio.CARPETA && nombre != LibroRadio.ARCHIVO) continue
                     val ruta = "$d/$nombre"
                     if (runCatching { BackupValidator.limpiarNombre(ruta) }.getOrNull() != ruta) { fuera.add(Omision(ruta, "nombre no admitido en un respaldo")); continue }
                     if (!vistos.add(ruta.lowercase())) { fuera.add(Omision(ruta, "otro archivo se llama igual salvo mayúsculas")); continue }
@@ -133,6 +134,16 @@ object ArmadoRespaldo {
                     if (datos.size + 1 >= limites.entradas) { fuera.add(Omision(ruta, "el respaldo ya tiene el máximo de archivos")); continue }
                     var f = original; var temporalPropio: File? = null
                     try {
+                        if (d == LibroRadio.CARPETA) {
+                            // Se guarda una foto legible (el reproductor puede estar anotando un reciente); nunca una dañada.
+                            val base = carpeta.parentFile ?: carpeta
+                            val sano = runCatching { LibroRadio.leer(original.readText()) }.isSuccess
+                            val libro = LibroRadio.deDisco(base)
+                            if (libro == null) { fuera.add(Omision(ruta, "emisoras guardadas dañadas: no se pudieron leer")); continue }
+                            if (!sano) fuera.add(Omision(ruta, "estaba dañado: se guardó la copia anterior"))
+                            val t = File(trabajo, "radio.json")
+                            t.writeText(libro.aTexto()); f = t; temporalPropio = t
+                        }
                         val medida = try {
                             if (d == "playlists") {
                                 val t = File(trabajo, "entrada.json")

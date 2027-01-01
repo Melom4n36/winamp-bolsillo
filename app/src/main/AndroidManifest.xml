@@ -15,6 +15,8 @@
     <!-- Visualizer(0): barras de espectro del audio de salida cuando AudioPlaybackCapture no recibe PCM -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Solo para la radio mundial (directorio y transmisiones cifradas). Sin tráfico sin cifrar ni ubicación. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".App"
@@ -48,6 +50,8 @@
         <activity android:name=".DiagnosticsActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro" />
         <activity android:name=".WelcomeActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro" />
         <activity android:name=".LibraryActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".RadioActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PlaylistsActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro" />
         <activity android:name=".PlaylistEditorActivity" android:exported="false" android:theme="@style/Theme.Kosmofonic.Claro" />

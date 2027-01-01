@@ -10,6 +10,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import android.net.Uri
@@ -17,6 +18,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -32,6 +34,16 @@ import androidx.media3.session.MediaLibraryService.LibraryParams
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+
+/** Lo que la pantalla puede pedirle al reproductor sobre la radio (mismo proceso, hilo principal). */
+interface ControlRadio {
+    /** [listo] recibe null si empezó a sintonizar, [SUSTITUIDA] si se pidió otra después, o el motivo del fallo. */
+    fun sintonizar(e: Emisora, url: String, hls: Boolean, listo: (String?) -> Unit)
+    /** Recupera la lista de canciones guardada, en pausa y donde se quedó. null si salió bien. */
+    fun volverAMiMusica(): String?
+
+    companion object { const val SUSTITUIDA = "" }
+}
 
 /**
  * Reproductor en segundo plano: sigue sonando con la pantalla apagada,
@@ -70,8 +82,34 @@ class PlaybackService : MediaLibraryService() {
             if (!needArt && !needTitle) return md
             val b = md.buildUpon()
             if (needArt) b.setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-            if (needTitle) b.setTitle(fileName)
+            if (needTitle) { b.setTitle(fileName); if (enRadio()) b.setArtist("Radio en directo") }
             return b.build()
+        }
+
+        // En directo no hay a dónde saltar: la notificación, los audífonos y la pantalla no ofrecen adelantar ni
+        // cambiar de canción, y si algo lo pide de todos modos no pasa nada.
+        private fun enRadio() = RadioReglas.esRadio(currentMediaItem?.mediaId)
+        override fun getAvailableCommands(): Player.Commands =
+            if (!enRadio()) super.getAvailableCommands()
+            else super.getAvailableCommands().buildUpon().removeAll(*SALTOS).build()
+        override fun isCommandAvailable(command: Int): Boolean = !(enRadio() && command in SALTOS) && super.isCommandAvailable(command)
+        override fun seekTo(positionMs: Long) { if (!enRadio()) super.seekTo(positionMs) }
+        override fun seekTo(mediaItemIndex: Int, positionMs: Long) { if (!enRadio()) super.seekTo(mediaItemIndex, positionMs) }
+        override fun seekToDefaultPosition() { if (!enRadio()) super.seekToDefaultPosition() }
+        override fun seekToDefaultPosition(mediaItemIndex: Int) { if (!enRadio()) super.seekToDefaultPosition(mediaItemIndex) }
+        override fun seekBack() { if (!enRadio()) super.seekBack() }
+        override fun seekForward() { if (!enRadio()) super.seekForward() }
+        override fun seekToPrevious() { if (!enRadio()) super.seekToPrevious() }
+        override fun seekToPreviousMediaItem() { if (!enRadio()) super.seekToPreviousMediaItem() }
+        override fun seekToNext() { if (!enRadio()) super.seekToNext() }
+        override fun seekToNextMediaItem() { if (!enRadio()) super.seekToNextMediaItem() }
+
+        private companion object {
+            val SALTOS = intArrayOf(
+                Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD,
+                Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            )
         }
     }
 
@@ -104,6 +142,7 @@ class PlaybackService : MediaLibraryService() {
         }
         QueueStore.avisoDeFallo = { h.post { toast("No pude guardar la cola. La música sigue; lo volveré a intentar.") } }
         recargarCola = ::recargarDeDisco
+        radio = controlRadio
         // Restaurar aleatorio/repetición/volumen (AUD-08). No toca la cola ni inicia la reproducción.
         val sp = getSharedPreferences("winamp", MODE_PRIVATE)
         val e = EstadoReproductor.estado(
@@ -212,7 +251,7 @@ class PlaybackService : MediaLibraryService() {
             player?.pause()
             SleepTimer.detach()
             soltarCola()
-            if (player != null && player.mediaItemCount > 0) runCatching {
+            if (player != null && player.mediaItemCount > 0 && !sonandoRadio()) runCatching {
                 // Guardar dónde se quedó (la música pudo seguir avanzando con la app en segundo plano)
                 QueueStore.savePosition(this, uris(), player.currentMediaItemIndex.coerceAtLeast(0), player.currentPosition.coerceAtLeast(0))
             }
@@ -241,6 +280,7 @@ class PlaybackService : MediaLibraryService() {
         override fun indiceActual(): Int = exo?.currentMediaItemIndex ?: -1
         override fun reemplazar(indice: Int, uri: String) {
             val p = exo ?: return
+            if (sonandoRadio()) return
             // Reemplazar quita e inserta: sin esto la canción nueva caería en otro punto del orden aleatorio.
             val t = p.currentTimeline
             val orden = ArrayList<Int>()
@@ -251,11 +291,12 @@ class PlaybackService : MediaLibraryService() {
         }
         override fun guardar(alTerminar: () -> Unit) {
             val p = exo ?: return alTerminar()
+            if (sonandoRadio()) return alTerminar()
             QueueStore.saveContent(this@PlaybackService, uris(), p.currentMediaItemIndex.coerceAtLeast(0), p.currentPosition.coerceAtLeast(0), alTerminar)
         }
     }
 
-    private fun soltarCola() { if (cola === colaPropia) { cola = null; recargarCola = null } }
+    private fun soltarCola() { if (cola === colaPropia) { cola = null; recargarCola = null; radio = null; emisora = null } }
 
     /**
      * Pone en el reproductor la cola que está en disco, aquí y en el acto (no por mensaje desde la pantalla): así, cuando
@@ -263,6 +304,8 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun recargarDeDisco(): Boolean {
         val p = exo ?: return false
+        pedidoRadio++                                   // lo que estuviera por sintonizarse ya no entra
+        if (sonandoRadio()) p.playWhenReady = false     // las canciones vuelven en pausa, no de golpe
         val l = QueueStore.load(this)
         if (l == null || l.uris.isEmpty()) p.clearMediaItems()
         else {
@@ -274,7 +317,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun savePos() {
         val p = exo ?: return
-        if (p.mediaItemCount == 0) return
+        if (p.mediaItemCount == 0 || sonandoRadio()) return
         QueueStore.savePosition(this, uris(), p.currentMediaItemIndex.coerceAtLeast(0), p.currentPosition.coerceAtLeast(0))
     }
 
@@ -288,6 +331,12 @@ class PlaybackService : MediaLibraryService() {
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
             if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
             val p = exo ?: return
+            val antes = enModoRadio
+            val ahora = sonandoRadio()
+            if (antes != ahora) { enModoRadio = ahora; if (ahora) entrarEnRadio(p) else salirDeRadio(p) }
+            if (ahora) return
+            // Quitar la emisora deja el reproductor vacío: eso no es «vaciar tu lista».
+            if (antes && p.mediaItemCount == 0) return
             QueueStore.saveContent(this@PlaybackService, uris(), p.currentMediaItemIndex.coerceAtLeast(0), p.currentPosition.coerceAtLeast(0))
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = savePos()
@@ -296,6 +345,7 @@ class PlaybackService : MediaLibraryService() {
             getSharedPreferences("winamp", MODE_PRIVATE).edit { putBoolean(EstadoReproductor.CLAVE_SHUFFLE, enabled) }
         }
         override fun onRepeatModeChanged(repeatMode: Int) {
+            if (sonandoRadio()) return        // la radio no repite; eso no cambia tu preferencia
             getSharedPreferences("winamp", MODE_PRIVATE).edit {
                 putBoolean(EstadoReproductor.CLAVE_REPEAT, repeatMode != Player.REPEAT_MODE_OFF)
             }
@@ -308,12 +358,31 @@ class PlaybackService : MediaLibraryService() {
             h.removeCallbacks(posTicker)
             if (isPlaying) {
                 failStreak = 0
-                exo?.currentMediaItem?.mediaId?.let { FailedTracks.remove(this@PlaybackService, it) }
+                if (sonandoRadio()) h.postDelayed(radioEstable, RADIO_ESTABLE_MS)
+                else exo?.currentMediaItem?.mediaId?.let { FailedTracks.remove(this@PlaybackService, it) }
                 h.postDelayed(posTicker, 5000)
-            } else savePos()
+            } else { h.removeCallbacks(radioEstable); savePos() }
+        }
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            val p = exo ?: return
+            if (!sonandoRadio()) return
+            if (!playWhenReady) { pausadoDesde = SystemClock.elapsedRealtime(); return }
+            // Tras una pausa larga (o un fallo) se vuelve a conectar: en directo no tiene sentido seguir donde se quedó.
+            val vieja = pausadoDesde > 0 && SystemClock.elapsedRealtime() - pausadoDesde > PAUSA_LARGA_MS
+            pausadoDesde = 0
+            if (vieja || p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) {
+                intentosRadio = 0
+                reconectarRadio(p)
+            }
+        }
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            // Una transmisión no «termina»: si el servidor la corta, se vuelve a intentar.
+            if (playbackState == Player.STATE_ENDED && sonandoRadio() && exo?.playWhenReady == true) programarReintentoRadio()
         }
         override fun onPlayerError(error: PlaybackException) {
             val p = exo ?: return
+            // Una emisora caída no es una canción perdida: no se anota como fallida ni se salta.
+            if (sonandoRadio()) { if (p.playWhenReady) programarReintentoRadio(); return }
             val id = p.currentMediaItem?.mediaId
             val name = id?.let { nameFromUri(it) } ?: "Canción"
             val code = error.errorCode
@@ -340,6 +409,110 @@ class PlaybackService : MediaLibraryService() {
                 p.seekToNextMediaItem(); p.prepare(); p.play()
             }
         }
+    }
+
+    // ---------- Radio: el mismo reproductor y la misma sesión, con una emisora en lugar de la lista ----------
+    private var enModoRadio = false
+    private var pedidoRadio = 0
+    private var intentosRadio = 0
+    private var pausadoDesde = 0L
+
+    private fun sonandoRadio(): Boolean = RadioReglas.esRadio(exo?.currentMediaItem?.mediaId)
+
+    private fun entrarEnRadio(p: ExoPlayer) {
+        p.repeatMode = Player.REPEAT_MODE_OFF
+        p.setWakeMode(C.WAKE_MODE_NETWORK)
+    }
+
+    private fun salirDeRadio(p: ExoPlayer) {
+        h.removeCallbacks(reintentoRadio); h.removeCallbacks(radioEstable)
+        intentosRadio = 0; pausadoDesde = 0
+        emisora = null
+        val repetir = getSharedPreferences("winamp", MODE_PRIVATE)
+            .getBoolean(EstadoReproductor.CLAVE_REPEAT, EstadoReproductor.PREDETERMINADO.repeatAll)
+        p.repeatMode = if (repetir) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+        p.setWakeMode(C.WAKE_MODE_LOCAL)
+    }
+
+    private fun reconectarRadio(p: ExoPlayer) {
+        h.removeCallbacks(reintentoRadio)
+        p.stop()
+        p.seekToDefaultPosition()
+        p.prepare()
+    }
+
+    private val reintentoRadio = Runnable {
+        val p = exo
+        if (p != null && sonandoRadio() && p.playWhenReady) reconectarRadio(p)
+    }
+    private val radioEstable = Runnable { intentosRadio = 0 }
+
+    /** Tres intentos cada vez más espaciados y se detiene: nada de reconectar sin fin gastando datos. */
+    private fun programarReintentoRadio() {
+        h.removeCallbacks(reintentoRadio)
+        if (intentosRadio >= ESPERAS_RADIO.size) {
+            exo?.pause()
+            toast("La emisora no responde. Toca reproducir para intentarlo otra vez o elige otra.")
+            return
+        }
+        h.postDelayed(reintentoRadio, ESPERAS_RADIO[intentosRadio++])
+    }
+
+    private val controlRadio = object : ControlRadio {
+        override fun sintonizar(e: Emisora, url: String, hls: Boolean, listo: (String?) -> Unit) {
+            val p = exo ?: return listo("El reproductor no está listo. Vuelve a la pantalla principal.")
+            PuertaCola.motivoParaNoCambiar { ColaGuard.completarRecarga(::recargarDeDisco) }?.let { return listo(it) }
+            val turno = ++pedidoRadio
+            // Con radio ya puesta (o sin canciones) no hay lista que resguardar.
+            if (sonandoRadio() || p.mediaItemCount == 0) return listo(emitir(e, url, hls))
+            val antes = uris()
+            val actual = p.currentMediaItemIndex.coerceAtLeast(0)
+            QueueStore.resguardar(this@PlaybackService, antes, actual, p.currentPosition.coerceAtLeast(0)) { ok ->
+                h.post {
+                    listo(
+                        when {
+                            turno != pedidoRadio -> ControlRadio.SUSTITUIDA
+                            !ok -> "No pude guardar tu lista de canciones, así que no puse la radio. Tu música sigue igual."
+                            uris() != antes || exo?.currentMediaItemIndex != actual -> "Tu lista cambió mientras la guardaba. Vuelve a tocar la emisora."
+                            else -> emitir(e, url, hls)
+                        }
+                    )
+                }
+            }
+        }
+
+        override fun volverAMiMusica(): String? {
+            val p = exo ?: return "El reproductor no está listo"
+            if (!sonandoRadio()) return null
+            PuertaCola.motivoParaNoCambiar { ColaGuard.completarRecarga(::recargarDeDisco) }?.let { return it }
+            // Si el archivo está y no se puede leer, no se vacía nada encima de él.
+            if (p.mediaItemCount > 0 && QueueStore.load(this@PlaybackService) == null && QueueStore.hayArchivo(this@PlaybackService)) {
+                return "No pude leer tu lista guardada. No la toqué; cierra y vuelve a abrir Kosmofonic."
+            }
+            recargarDeDisco()
+            return null
+        }
+    }
+
+    private fun emitir(e: Emisora, url: String, hls: Boolean): String? {
+        val p = exo ?: return "El reproductor no está listo"
+        if (ColaGuard.congelada()) return PuertaCola.CERRADA
+        if (SleepTimer.endOfTrack) { SleepTimer.cancel(); toast("En radio no hay final de canción: cancelé ese temporizador.") }
+        NombresRadio.anotar(e)
+        emisora = e
+        intentosRadio = 0; pausadoDesde = 0
+        h.removeCallbacks(reintentoRadio)
+        // Sin ruta en requestMetadata: la dirección no viaja a otros controladores.
+        val item = MediaItem.Builder().setMediaId(RadioReglas.mediaId(e)).setUri(Uri.parse(url))
+            .setMimeType(if (hls) MimeTypes.APPLICATION_M3U8 else null)
+            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setExtras(Bundle().apply { putString(EXTRA_NAME, e.nombre) }).build())
+            .setMediaMetadata(MediaMetadata.Builder().setArtist(e.nombre).setStation(e.nombre).build())
+            .build()
+        p.setMediaItem(item)
+        p.prepare()
+        p.play()
+        RadioAlmacen.cambiar(this, { it.anotarReciente(e) })
+        return null
     }
 
     private fun nameFromUri(uri: String): String =
@@ -379,6 +552,17 @@ class PlaybackService : MediaLibraryService() {
 
     companion object {
         const val EXTRA_NAME = "fileName"
+        private const val PAUSA_LARGA_MS = 30_000L
+        private const val RADIO_ESTABLE_MS = 30_000L
+        private val ESPERAS_RADIO = longArrayOf(2_000, 5_000, 10_000)
+
+        /** El control de radio del servicio vivo, o null. Solo hilo principal; no se ofrece a controladores externos. */
+        var radio: ControlRadio? = null
+            private set
+
+        /** La emisora que está en el reproductor, o null. */
+        var emisora: Emisora? = null
+            private set
 
         /** La cola del servicio vivo, o null. Solo se usa en el hilo principal. */
         var cola: ReproductorCola? = null

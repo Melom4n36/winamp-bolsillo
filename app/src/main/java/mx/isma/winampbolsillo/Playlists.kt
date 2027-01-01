@@ -27,7 +27,8 @@ object TrackInfo {
     private val names = ConcurrentHashMap<String, String>()
 
     // Preguntarle a Android el nombre de un archivo es una consulta lenta: se recuerda la respuesta
-    fun fileName(context: Context, uri: String): String = if (ReferenciaM3u.es(uri)) ReferenciaM3u.etiqueta(uri) else names.getOrPut(uri) {
+    fun fileName(context: Context, uri: String): String = if (RadioReglas.esRadio(uri)) NombresRadio.de(uri)
+    else if (ReferenciaM3u.es(uri)) ReferenciaM3u.etiqueta(uri) else names.getOrPut(uri) {
         runCatching {
             DocumentFile.fromSingleUri(context, Uri.parse(uri))?.name?.substringBeforeLast('.')
         }.getOrNull() ?: Uri.parse(uri).lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Pista"
@@ -35,7 +36,7 @@ object TrackInfo {
 
     /** Pide la info; cuando esté lista llama a [onReady] en el hilo principal. */
     fun load(context: Context, uri: String, onReady: () -> Unit) {
-        if (ReferenciaM3u.es(uri) || cache.containsKey(uri) || !pending.add(uri)) return
+        if (RadioReglas.esRadio(uri) || ReferenciaM3u.es(uri) || cache.containsKey(uri) || !pending.add(uri)) return
         val app = context.applicationContext
         worker.execute {
             val r = MediaMetadataRetriever()

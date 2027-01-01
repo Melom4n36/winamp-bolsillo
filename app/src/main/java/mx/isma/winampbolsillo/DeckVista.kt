@@ -58,6 +58,8 @@ class DeckVista(private val context: Context, private val host: Host) {
         fun playlists()
         fun ecualizador()
         fun mas(ancla: View)
+        fun radio()
+        fun volverAMiMusica()
     }
 
     val cabecera: View
@@ -78,6 +80,7 @@ class DeckVista(private val context: Context, private val host: Host) {
     private lateinit var volumen: SeekBar
     private lateinit var eq: BarButton
     private lateinit var escena: BarButton
+    private lateinit var volver: Button
     private var arrastrando = false
     private var marca: String? = null
     private var arrastrandoVolumen = false
@@ -119,6 +122,8 @@ class DeckVista(private val context: Context, private val host: Host) {
         selector.addView(segmento("Deck", true) {})
         fila.addView(selector)
         fila.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+        fila.addView(boton(R.drawable.ic_k_radio, "Radio") { host.radio() }.apply { contentDescription = "Radio mundial" },
+            LinearLayout.LayoutParams(dp(56), dp(48)))
         fila.addView(boton(R.drawable.ic_k_dots, "") { host.mas(it) }.apply { contentDescription = "Más opciones" },
             LinearLayout.LayoutParams(dp(48), dp(48)))
         return fila
@@ -138,6 +143,16 @@ class DeckVista(private val context: Context, private val host: Host) {
         album = texto(13f, Bar.ETIQUETA)
         estado = texto(12f, K.TURQUESA).apply { setPadding(0, dp(4), 0, 0) }
         listOf(titulo, artista, album, estado).forEach { c.addView(it, ancho()) }
+        volver = Button(context).apply {
+            text = "Volver a mi música"; isAllCaps = false; textSize = 14f; stateListAnimator = null
+            minHeight = dp(48); minimumHeight = dp(48)
+            setTextColor(Bar.FONDO)
+            background = RippleDrawable(ColorStateList.valueOf(Color.argb(80, 14, 24, 40)),
+                GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(K.TURQUESA) }, null)
+            visibility = View.GONE
+            setOnClickListener { host.volverAMiMusica() }
+        }
+        c.addView(volver, ancho())
 
         barra = SeekBar(context).apply {
             max = DeckModelo.PASOS
@@ -221,6 +236,7 @@ class DeckVista(private val context: Context, private val host: Host) {
         poner(album, e.album)
         poner(estado, e.estado)
 
+        volver.visibility = if (e.enVivo) View.VISIBLE else View.GONE
         barra.isEnabled = e.progreso.habilitado
         barra.visibility = if (e.enVivo) View.INVISIBLE else View.VISIBLE
         if (!arrastrando) barra.progress = (e.progreso.fraccion * DeckModelo.PASOS).toInt()
