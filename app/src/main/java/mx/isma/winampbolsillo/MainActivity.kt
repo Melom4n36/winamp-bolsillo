@@ -547,6 +547,7 @@ class MainActivity : ComponentActivity() {
             // reproductor está vacío y no hay cola entrante pendiente (RestauracionCola; mismo comportamiento de antes).
             if (RestauracionCola.pantallaDebeRestaurar(pendingQueue != null, c.mediaItemCount)) restoreQueue(c)
             finishQueueReload()   // si una restauración dejó la cola esperando (cancelaron el selector o se recreó la pantalla), se completa aquí
+            reconexionEnEspera?.let { reconexionEnEspera = null; reconectar(it) }
             // El servicio ya restauró la cola en su posición: no es un "stop", es una pausa.
             // Sin esto, Play reiniciaba la canción desde 0 (fallo #20 del build 42).
             if (c.mediaItemCount > 0 && c.currentPosition > 0) stopped = false
@@ -854,25 +855,42 @@ class MainActivity : ComponentActivity() {
             return@registerForActivityResult
         }
         keepPermission(tree)
+        reconectar(tree)
+    }
+
+    /** Carpeta elegida mientras el reproductor aún no conectaba: se busca en cuanto la cola restaurada esté cargada. */
+    private var reconexionEnEspera: Uri? = null
+
+    private fun reconectar(tree: Uri) {
+        when (PreparacionReconexion.preparar { finishQueueReload() }) {
+            PreparacionReconexion.Estado.FALTA_RECARGAR ->
+                if (controller == null) { reconexionEnEspera = tree; toast("Cargando la cola restaurada…") }
+                else toast("No pude cargar la cola restaurada, así que no busqué. Inténtalo otra vez desde Ajustes.")
+            PreparacionReconexion.Estado.BLOQUEADA -> toast(PlaylistStore.RESTAURANDO)
+            PreparacionReconexion.Estado.LISTA -> buscarMusica(tree)
+        }
+    }
+
+    private fun buscarMusica(tree: Uri) {
         toast("Buscando tus canciones…")
         Thread {
             val res = runCatching { Backup.reconnect(this, tree) }
-            val r = res.getOrNull()
             runOnUiThread {
-                if (r == null) toast("No pude revisar esa carpeta: ${res.exceptionOrNull()?.message}")
-                else toast("Ninguna canción se cambió sola: ${r.pending} por revisar" +
-                    (if (r.missing + r.suspicious > 0) "; ${r.missing + r.suspicious} sin archivo que proponer" else ""))
-                prefs.edit().putBoolean("needReconnect", false).apply()
-                FailedTracks.clear(this)
-                TrackInfo.forgetUnreadable()
-                // Reconectar no cambia ninguna lista: la cola en memoria NO se recarga desde disco (podría tener un cambio aún sin
-                // guardar y se perdería la posición). Solo tras una restauración se carga la cola restaurada.
-                if (!finishQueueReload()) controller?.let {
-                    if (it.mediaItemCount == 0) restoreQueue(it) else if (it.playbackState == Player.STATE_IDLE) it.prepare()
-                }
-                plPanel.refresh()
-                // Lo que no se pudo identificar con seguridad NO se cambió: se revisa canción por canción
-                BackupUi.revisarPendientes(this, cambiosDeCola) { plPanel.refresh() }
+                PreparacionReconexion.terminar(res, fallo = { toast("No pude revisar esa carpeta: ${it.message}") }, exito = { r ->
+                    toast("Ninguna canción se cambió sola: ${r.pending} por revisar" +
+                        (if (r.missing + r.suspicious > 0) "; ${r.missing + r.suspicious} sin archivo que proponer" else ""))
+                    prefs.edit().putBoolean("needReconnect", false).apply()
+                    FailedTracks.clear(this)
+                    TrackInfo.forgetUnreadable()
+                    // Reconectar no cambia ninguna lista: la cola en memoria NO se recarga desde disco (podría tener un cambio aún
+                    // sin guardar y se perdería la posición).
+                    controller?.let {
+                        if (it.mediaItemCount == 0) restoreQueue(it) else if (it.playbackState == Player.STATE_IDLE) it.prepare()
+                    }
+                    plPanel.refresh()
+                    // Lo que no se pudo identificar con seguridad NO se cambió: se revisa canción por canción
+                    BackupUi.revisarPendientes(this, cambiosDeCola) { plPanel.refresh() }
+                })
             }
         }.start()
     }
@@ -1095,26 +1113,38 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton("Guardar") { _, _ ->
                 val name = input.text.toString().trim()
                 if (name.isEmpty()) { toast("Ponle un nombre"); return@setPositiveButton }
-                // Si ya existe (sin distinguir mayúsculas), se avisa ANTES de reemplazar; cancelar conserva la anterior.
-                val existente = PlaylistStore.existing(this, name)
-                if (existente != null) confirmarSobrescribir(existente)
-                else PlaylistStore.problemaDeNombre(this, name)?.let { toast(it) } ?: guardarCola(name)
+                decidirGuardado(PlaylistStore.destinoPara(this, name))
             }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
-    /** [nombre] es el de la playlist que ya existe (su capitalización real); al reemplazar se conserva ese nombre. */
-    private fun confirmarSobrescribir(nombre: String) {
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Ya existe esa playlist")
-            .setMessage("Ya tienes una playlist llamada \"$nombre\". ¿Reemplazar su contenido con la cola actual? Esto no se puede deshacer.")
-            .setPositiveButton("Reemplazar") { _, _ -> guardarCola(nombre) }
-            .setNegativeButton("Cancelar", null)   // conserva la playlist anterior
-            .show()
+    /**
+     * Pide la decisión que corresponda antes de escribir. Reemplazar siempre se confirma; [cambio] se antepone cuando el
+     * destino dejó de ser el que la persona había autorizado.
+     */
+    private fun decidirGuardado(destino: DestinoGuardado, cambio: String? = null) {
+        val antes = cambio?.let { "$it\n\n" }.orEmpty()
+        when (destino) {
+            is DestinoGuardado.NoValido -> toast(destino.motivo)
+            is DestinoGuardado.Nueva ->
+                if (cambio == null) guardarCola(destino)
+                else android.app.AlertDialog.Builder(this)
+                    .setTitle("Esa playlist ya no existe")
+                    .setMessage("${antes}¿Crear una nueva llamada \"${destino.nombre}\" con la cola actual?")
+                    .setPositiveButton("Crear") { _, _ -> guardarCola(destino) }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            is DestinoGuardado.Reemplazo -> android.app.AlertDialog.Builder(this)
+                .setTitle("Ya existe esa playlist")
+                .setMessage("${antes}Ya tienes una playlist llamada \"${destino.nombre}\". ¿Reemplazar su contenido con la cola actual? Esto no se puede deshacer.")
+                .setPositiveButton("Reemplazar") { _, _ -> guardarCola(destino) }
+                .setNegativeButton("Cancelar", null)   // conserva la playlist anterior
+                .show()
+        }
     }
 
-    private fun guardarCola(name: String) {
+    private fun guardarCola(destino: DestinoGuardado) {
         val uris = currentUris()
         val app = applicationContext
         val marca = ColaGuard.marca()
@@ -1122,16 +1152,18 @@ class MainActivity : ComponentActivity() {
             // Primero se guarda con lo que ya se sabe de la cola; lo que falte se anota después.
             val r = runCatching {
                 val datos = Reconocimiento.alinear(uris, QueueStore.load(app)?.pistas)
-                PlaylistStore.save(app, name, uris, pistas = datos, marca = marca).also { ok ->
-                    if (ok) PlaylistStore.archivo(app, name)?.let { Completado.pedir(app, it) }
+                PlaylistStore.guardarCola(app, destino, uris, datos, marca).also {
+                    if (it is ResultadoGuardado.Guardada) Completado.pedir(app, it.archivo)
                 }
             }
             runOnUiThread {
-                toast(when (r.getOrNull()) {
-                    true -> "Lista \"$name\" guardada"
-                    false -> PlaylistStore.RESTAURANDO
-                    null -> "No pude guardar la lista \"$name\". Inténtalo de nuevo."
-                })
+                when (val x = r.getOrNull()) {
+                    is ResultadoGuardado.Guardada -> toast("Lista \"${x.nombre}\" guardada")
+                    is ResultadoGuardado.CambioElDestino ->
+                        if (!isFinishing && !isDestroyed) decidirGuardado(x.ahora, "La playlist cambió mientras tanto y no guardé nada.")
+                    ResultadoGuardado.Restaurando -> toast(PlaylistStore.RESTAURANDO)
+                    null -> toast("No pude guardar la lista. Inténtalo de nuevo.")
+                }
             }
         }.start()
     }
@@ -1731,7 +1763,7 @@ class MainActivity : ComponentActivity() {
     /**
      * Al abrir: si tus listas se quedaron sin permiso de lectura (Android puede quitarlo, por ejemplo al
      * actualizar) o el servicio no pudo abrir varias canciones seguidas, ofrecer reconectar la carpeta.
-     * También libera permisos de archivos sueltos que ya no están en ninguna lista (Android permite 512).
+     * La limpieza de permisos sobrantes está desactivada (ver [LiberacionPermisos]).
      */
     private var accessChecked = false
     private fun checkMusicAccess() {

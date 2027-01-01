@@ -54,6 +54,7 @@
       "mx.isma.winampbolsillo.ExportarM3uTest": 13,
       "mx.isma.winampbolsillo.RecorridoPlaylistsTest": 3,
       "mx.isma.winampbolsillo.IntegridadDatosTest": 19,
+      "mx.isma.winampbolsillo.ReconexionGuardadoTest": 15,
       "mx.isma.winampbolsillo.ReconocimientoTest": 32,
       "mx.isma.winampbolsillo.PlaylistEditorTest": 40,
       "mx.isma.winampbolsillo.ControlAnteriorTest": 6,

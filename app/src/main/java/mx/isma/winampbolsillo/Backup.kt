@@ -249,6 +249,8 @@ object Backup {
         exigirSinPendiente(context)
         val marca = ColaGuard.marca()
         val porNombre = archivosPorNombre(context, tree)
+        // Una carpeta vacía (o un proveedor que no respondió) no es una búsqueda: guardaría «sin candidatas» sobre lo que había.
+        if (porNombre.isEmpty()) throw BackupException("carpeta", "No encontré ningún archivo en esa carpeta. No cambié nada.")
         var missing = 0; var susp = 0
         val pend = ArrayList<Pendiente>()
         val revisadas = HashSet<String>()

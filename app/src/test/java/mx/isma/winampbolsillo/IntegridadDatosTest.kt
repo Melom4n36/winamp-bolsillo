@@ -177,8 +177,8 @@ class IntegridadDatosTest {
 
     @Test fun borrar_y_renombrar_por_archivo_afectan_solo_a_la_fila_elegida() {
         poner("Rock.json", "Rock", "a"); poner("Rock (2).json", "Rock", "b")
-        assertNotNull(repo.renombrarArchivo("Rock (2).json", "rock"))
-        assertNull(repo.renombrarArchivo("Rock (2).json", "Pop"))
+        assertTrue(repo.renombrarArchivo("Rock (2).json", "rock") is ResultadoRenombrar.NoRenombrada)
+        assertTrue(repo.renombrarArchivo("Rock (2).json", "Pop") is ResultadoRenombrar.Renombrada)
         assertEquals(listOf("b"), repo.load("Pop")!!.uris)
         assertEquals(Borrado.BORRADA, repo.borrarArchivo("Rock (2).json"))
         assertEquals(listOf("a"), repo.load("Rock")!!.uris)
@@ -222,7 +222,7 @@ class IntegridadDatosTest {
     // ---------- KOS-18 ----------
     private fun soltar(vararg persistidas: String): List<String> {
         val sueltas = ArrayList<String>()
-        LiberacionPermisos.soltar(dir, base, { persistidas.toList() }) { sueltas.add(it) }
+        LiberacionPermisos.soltar(dir, base, { persistidas.toList() }) { sueltas.add(it); true }
         return sueltas
     }
 

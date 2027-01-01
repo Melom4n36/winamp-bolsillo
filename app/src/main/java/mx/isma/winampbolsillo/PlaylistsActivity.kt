@@ -313,8 +313,10 @@ class PlaylistsActivity : ComponentActivity() {
         val input = EditText(this).apply { setText(f.nombre); setSingleLine(); setSelection(f.nombre.length) }
         AlertDialog.Builder(this).setTitle("Renombrar playlist").setView(input)
             .setPositiveButton("Guardar") { _, _ ->
-                val err = f.archivo?.let { PlaylistStore.rename(this, it, input.text.toString()) } ?: "No encontré esa playlist"
-                if (err != null) Toast.makeText(this, err, Toast.LENGTH_LONG).show() else recargar()
+                when (val r = PlaylistStore.rename(this, f.archivo, input.text.toString())) {
+                    is ResultadoRenombrar.Renombrada -> recargar()
+                    is ResultadoRenombrar.NoRenombrada -> Toast.makeText(this, r.motivo, Toast.LENGTH_LONG).show()
+                }
             }
             .setNegativeButton("Cancelar", null).show()
     }

@@ -42,15 +42,15 @@ object Permisos {
         return Reporte(granted.size, trees.size, granted.size - trees.size, canciones, sin, afectadas)
     }
 
-    /** Suelta los permisos de archivos sueltos que ya no aparecen en ninguna lista. Ver [LiberacionPermisos]. */
-    fun liberarSobrantes(context: Context): Int = LiberacionPermisos.soltar(
+    /** Suelta los permisos de archivos sueltos que ya no aparecen en ninguna lista. Hoy desactivado: ver [LiberacionPermisos]. */
+    fun liberarSobrantes(context: Context): Int = if (!LiberacionPermisos.AUTOMATICA) 0 else LiberacionPermisos.soltar(
         java.io.File(context.filesDir, "playlists").apply { mkdirs() }, context.filesDir,
         persistidas = {
             context.contentResolver.persistedUriPermissions.map { it.uri }
                 .filter { it.pathSegments.firstOrNull() != "tree" }.map { it.toString() }
         },
         soltarUna = { u ->
-            runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(u), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(u), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
         },
     )
 

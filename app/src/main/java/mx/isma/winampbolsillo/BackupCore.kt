@@ -989,6 +989,21 @@ object PendientesStore {
         }
     }
 
+    /**
+     * Para quien necesita saber que NO falta ninguno: null si el archivo no se puede leer, si alguna entrada no se
+     * entiende o si quedó apartado por dañado sin reemplazo. Lista vacía = de verdad no hay pendientes.
+     */
+    @Synchronized fun cargarCompletos(base: File): List<Pendiente>? {
+        val archivo = f(base)
+        if (!archivo.exists()) {
+            val restos = archivo.parentFile?.listFiles()?.any { it.name == archivo.name + ".bak" || it.name.startsWith(archivo.name + ".danada-") } == true
+            return if (restos) null else emptyList()
+        }
+        val leido = AtomicFiles.read(archivo) { t -> MiniJson.obj(t)["pendientes"] as? List<*> ?: throw BackupException("pendientes", "formato") } ?: return null
+        if (leido.origen != "principal") return null            // la copia puede ser anterior y callar algo reciente
+        return cargar(base).takeIf { it.size == leido.valor.size }
+    }
+
     @Synchronized fun guardar(base: File, l: List<Pendiente>) {
         if (l.isEmpty()) { f(base).delete(); File(f(base).path + ".bak").delete(); return }
         val arr = l.map { p ->

@@ -74,10 +74,15 @@ object PlaylistStore {
 
     fun names(context: Context): List<String> = repo(context).names()
 
-    /** false = no se guardó porque hay una restauración en curso (la compuerta está cerrada). Quien llama debe decírselo a la persona. */
-    fun save(context: Context, name: String, uris: List<String>, index: Int = 0, positionMs: Long = 0, pistas: List<TrackMeta>? = null,
-             marca: Long? = ColaGuard.marca()): Boolean =
-        ColaGuard.escribirVigente(marca) { repo(context).save(name, uris, index, positionMs, pistas) }
+    /** Qué habría que autorizar para guardar la cola con ese nombre. */
+    fun destinoPara(context: Context, name: String): DestinoGuardado = repo(context).destinoPara(name)
+
+    /** Guarda la cola como playlist si el destino sigue siendo el autorizado y no hubo una restauración desde [marca]. */
+    fun guardarCola(context: Context, destino: DestinoGuardado, uris: List<String>, pistas: List<TrackMeta>?, marca: Long?): ResultadoGuardado {
+        var r: ResultadoGuardado = ResultadoGuardado.Restaurando
+        ColaGuard.escribirVigente(marca) { r = repo(context).guardarAutorizado(destino, uris, pistas) }
+        return r
+    }
 
     /** Para quien guarda una copia que leyó antes (el editor). null = restauración en curso; false = cambió por fuera. */
     fun saveSiNoCambio(context: Context, name: String, base: List<String>, entradas: List<TrackMeta>, memoria: MemoriaReconocimiento): Boolean? {
@@ -93,20 +98,14 @@ object PlaylistStore {
         return if (!ok) RESTAURANDO else err
     }
 
-    /** El motivo por el que [name] no sirve para una lista nueva, o null si sirve. */
-    fun problemaDeNombre(context: Context, name: String): String? = repo(context).validarNombre(name).error
-
-    /** Cambia el nombre de la lista guardada en [archivo]. Devuelve el texto del problema, o null si se cambió. */
-    fun rename(context: Context, archivo: String, newName: String): String? {
-        var err: String? = null
-        val ok = ColaGuard.intentarEscribir { err = repo(context).renombrarArchivo(archivo, newName) }
-        return if (!ok) RESTAURANDO else err
+    /** Cambia el nombre de la lista guardada en [archivo]. */
+    fun rename(context: Context, archivo: String?, newName: String): ResultadoRenombrar {
+        var r: ResultadoRenombrar = ResultadoRenombrar.NoRenombrada(RESTAURANDO)
+        ColaGuard.intentarEscribir { r = repo(context).renombrarArchivo(archivo, newName) }
+        return r
     }
 
     fun exists(context: Context, name: String): Boolean = repo(context).existe(name)
-    /** El nombre de la playlist existente que coincide sin distinguir mayúsculas, o null. Para avisar antes de sobrescribir. */
-    fun existing(context: Context, name: String): String? = repo(context).existente(name)
-
     class Loaded(val uris: List<String>, val index: Int, val positionMs: Long, val pistas: List<TrackMeta>? = null)
 
     /** El nombre de ARCHIVO de la lista que se ve como [name], o null. */

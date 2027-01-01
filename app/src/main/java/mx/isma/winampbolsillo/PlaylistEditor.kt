@@ -107,6 +107,27 @@ object CandadoListas {
 /** Qué pasó de verdad al borrar una playlist. */
 enum class Borrado { BORRADA, NO_EXISTE, FALLO }
 
+/** Lo que pasó al renombrar. Con un tipo propio, «salió bien» ya no se puede confundir con «no hay mensaje» (KOS-26). */
+sealed class ResultadoRenombrar {
+    class Renombrada(val nombre: String) : ResultadoRenombrar()
+    class NoRenombrada(val motivo: String) : ResultadoRenombrar()
+}
+
+/** Lo que la persona autoriza al guardar la cola como playlist (KOS-09). */
+sealed class DestinoGuardado {
+    class Nueva(val nombre: String) : DestinoGuardado()
+    /** Un archivo concreto, con el nombre y las canciones que tenía cuando la persona decidió. */
+    class Reemplazo(val archivo: String, val nombre: String, val firma: String) : DestinoGuardado()
+    class NoValido(val motivo: String) : DestinoGuardado()
+}
+
+sealed class ResultadoGuardado {
+    class Guardada(val archivo: String, val nombre: String) : ResultadoGuardado()
+    /** El destino ya no es el autorizado: no se escribió nada y hace falta decidir otra vez. */
+    class CambioElDestino(val ahora: DestinoGuardado) : ResultadoGuardado()
+    object Restaurando : ResultadoGuardado()
+}
+
 /** [base]: carpeta de la app donde viven los pendientes; con ella, borrar o estrenar un archivo limpia los de ese nombre. */
 class PlaylistRepo(private val dir: File, private val base: File? = null, private val eliminar: (File) -> Unit = { it.delete() }) {
     init { dir.mkdirs() }
@@ -225,6 +246,10 @@ class PlaylistRepo(private val dir: File, private val base: File? = null, privat
         val existente = archivoDe(name)
         // Estrenar una lista exige las mismas reglas de nombre por cualquier camino (KOS-02, KOS-09).
         val f = existente ?: validarNombre(name).let { v -> archivoLibre(v.nombre ?: throw BackupException("nombre", v.error.orEmpty())) }
+        escribirEn(f, existente == null, name, uris, index, positionMs, dadas)
+    }
+
+    private fun escribirEn(f: File, estrena: Boolean, name: String, uris: List<String>, index: Int, positionMs: Long, dadas: List<TrackMeta>?) {
         val previo = doc(f)
         // Posición por posición: lo que trae quien guarda manda, y lo ya guardado solo llena sus huecos.
         val antes = Reconocimiento.alinear(uris, previo?.pistas)
@@ -233,8 +258,49 @@ class PlaylistRepo(private val dir: File, private val base: File? = null, privat
         // Al sobrescribir se conserva el nombre YA guardado (no se renombra por un cambio de mayúsculas al teclear): menos sorpresa.
         val nombre = previo?.nombre ?: name.trim()
         val d = PlaylistDoc(nombre, uris, if (uris.isEmpty()) 0 else index.coerceIn(0, uris.size - 1), positionMs.coerceAtLeast(0), pistas, previo?.extra.orEmpty())
-        if (existente == null) soltarPendientes(f.name)
+        if (estrena) soltarPendientes(f.name)
         AtomicFiles.write(f, PlaylistCodec.write(d), conCopia = true)
+    }
+
+    /** Qué habría que autorizar para guardar con el nombre [raw], según lo que hay ahora. */
+    fun destinoPara(raw: String): DestinoGuardado = CandadoListas.con {
+        val existente = existente(raw)
+        if (existente == null) validarNombre(raw).let { v -> v.nombre?.let { DestinoGuardado.Nueva(it) } ?: DestinoGuardado.NoValido(v.error.orEmpty()) }
+        else {
+            val f = archivoDe(existente)
+            val d = f?.let { doc(it) }
+            if (f == null || d == null) DestinoGuardado.NoValido("No pude leer la playlist «$existente»")
+            else DestinoGuardado.Reemplazo(f.name, existente, ColaFirma.de(d.uris))
+        }
+    }
+
+    /**
+     * Guarda SOLO si el destino sigue siendo el autorizado, mirado con el candado tomado: una «nueva» no pisa una lista
+     * aparecida entretanto y un reemplazo no toca otro archivo ni uno que cambió.
+     */
+    fun guardarAutorizado(destino: DestinoGuardado, uris: List<String>, pistas: List<TrackMeta>? = null): ResultadoGuardado = CandadoListas.con {
+        when (destino) {
+            is DestinoGuardado.NoValido -> ResultadoGuardado.CambioElDestino(destino)
+            is DestinoGuardado.Nueva -> {
+                val ahora = destinoPara(destino.nombre)
+                if (ahora !is DestinoGuardado.Nueva) ResultadoGuardado.CambioElDestino(ahora)
+                else {
+                    val f = archivoLibre(ahora.nombre)
+                    escribirEn(f, true, ahora.nombre, uris, 0, 0, pistas)
+                    ResultadoGuardado.Guardada(f.name, ahora.nombre)
+                }
+            }
+            is DestinoGuardado.Reemplazo -> {
+                val f = candidatas().firstOrNull { it.name == destino.archivo }
+                val d = f?.let { doc(it) }
+                if (f == null || d == null || nombreDeArchivo(f.name) != destino.nombre || ColaFirma.de(d.uris) != destino.firma)
+                    ResultadoGuardado.CambioElDestino(destinoPara(destino.nombre))
+                else {
+                    escribirEn(f, false, destino.nombre, uris, 0, 0, pistas)
+                    ResultadoGuardado.Guardada(f.name, destino.nombre)
+                }
+            }
+        }
     }
 
     /**
@@ -258,9 +324,13 @@ class PlaylistRepo(private val dir: File, private val base: File? = null, privat
     fun renombrar(actual: String, raw: String): String? = CandadoListas.con { renombrarSinCandado(actual, raw) }
 
     /** Como [renombrar], pero sobre un archivo concreto (la identidad de la fila que eligió la persona). */
-    fun renombrarArchivo(archivo: String, raw: String): String? = CandadoListas.con {
-        val actual = nombreDeArchivo(archivo)
-        if (actual == null) "No encontré esa playlist" else renombrarEn(File(dir, archivo), actual, raw)
+    fun renombrarArchivo(archivo: String?, raw: String): ResultadoRenombrar = CandadoListas.con {
+        val actual = archivo?.let { nombreDeArchivo(it) }
+        if (archivo == null || actual == null) ResultadoRenombrar.NoRenombrada("No encontré esa playlist")
+        else when (val error = renombrarEn(File(dir, archivo), actual, raw)) {
+            null -> ResultadoRenombrar.Renombrada(raw.trim())
+            else -> ResultadoRenombrar.NoRenombrada(error)
+        }
     }
 
     private fun renombrarSinCandado(actual: String, raw: String): String? {
