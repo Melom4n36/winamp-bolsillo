@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
-import java.util.zip.ZipInputStream
+import java.io.IOException
 import kotlin.random.Random
 
 /**
@@ -147,60 +147,30 @@ class PresetLibrary(private val context: Context) {
     }
 
     // ---------- Importar desde el celular ----------
-    class ImportResult(val presets: Int, val textures: Int)
+    class ImportResult(val presets: Int, val textures: Int, val informe: InformeImportacion)
 
-    /** Importa un .zip con presets .milk y/o texturas (jpg, png, tga, bmp, dds). */
+    private fun importador() = ImportadorRecursos(importDir, File(context.filesDir, "textures"))
+    private fun resultado(i: ImportadorRecursos) = i.informe().let { ImportResult(it.presets, it.texturas, it) }
+
+    /** Importa un .zip con presets .milk y/o texturas (jpg, png, tga, bmp, dds). No reemplaza ningún archivo. */
     fun importZip(uri: Uri): ImportResult {
-        var p = 0
-        var t = 0
-        importDir.mkdirs()
-        val texDir = File(context.filesDir, "textures").apply { mkdirs() }
-        context.contentResolver.openInputStream(uri)?.use { raw ->
-            ZipInputStream(raw.buffered()).use { zip ->
-                while (true) {
-                    val e = zip.nextEntry ?: break
-                    if (e.isDirectory) continue
-                    val base = e.name.replace('\\', '/').substringAfterLast('/')
-                    if (base.isEmpty() || base.startsWith(".")) continue
-                    if (base.endsWith(".milk", true)) {
-                        File(importDir, base).outputStream().use { zip.copyTo(it) }; p++
-                    } else if (TEX_EXT.containsMatchIn(base)) {
-                        File(texDir, base).outputStream().use { zip.copyTo(it) }; t++
-                    }
-                }
-            }
-        }
-        return ImportResult(p, t)
+        val i = importador()
+        (context.contentResolver.openInputStream(uri) ?: throw IOException("No pude abrir el archivo")).use { i.zip(it) }
+        return resultado(i)
     }
 
     /** Importa una carpeta del celular (con subcarpetas). */
     fun importFolder(tree: Uri): ImportResult {
-        var p = 0
-        var t = 0
-        importDir.mkdirs()
-        val texDir = File(context.filesDir, "textures").apply { mkdirs() }
-        fun walk(d: DocumentFile, depth: Int) {
-            if (depth > 6) return
-            for (f in d.listFiles()) {
-                if (f.isDirectory) { walk(f, depth + 1); continue }
-                val name = f.name ?: continue
-                val target: File = if (name.endsWith(".milk", true)) {
-                    p++; File(importDir, name)
-                } else if (TEX_EXT.containsMatchIn(name)) {
-                    t++; File(texDir, name)
-                } else continue
-                runCatching {
-                    context.contentResolver.openInputStream(f.uri)?.use { i -> target.outputStream().use { i.copyTo(it) } }
-                }
-            }
-        }
-        DocumentFile.fromTreeUri(context, tree)?.let { walk(it, 0) }
-        return ImportResult(p, t)
+        val i = importador()
+        fun nodo(d: DocumentFile): ImportadorRecursos.Nodo = ImportadorRecursos.Nodo(
+            d.name ?: "sin nombre", d.isDirectory, { d.listFiles().map { nodo(it) } },
+            { context.contentResolver.openInputStream(d.uri) })
+        i.carpeta(nodo(DocumentFile.fromTreeUri(context, tree) ?: throw IOException("No pude abrir la carpeta")))
+        return resultado(i)
     }
 
     companion object {
         const val MINE = "Selección"
-        private val TEX_EXT = Regex("\\.(jpg|jpeg|png|tga|bmp|dds)$", RegexOption.IGNORE_CASE)
         private val NON_ALNUM = Regex("[^a-z0-9]")
         fun norm(n: String) = n.lowercase().replace(NON_ALNUM, "")
 

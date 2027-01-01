@@ -10,6 +10,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import java.io.File
 import java.util.UUID
 
+/** [clave] distingue el estado guardado y las copias preparadas de cada formato. */
+class FormatoExportacion(val extension: String, val clave: String, val preguntaCarpeta: Boolean) {
+    companion object {
+        val M3U = FormatoExportacion("m3u8", "export", true)
+        val CSV = FormatoExportacion("csv", "exportCsv", false)
+    }
+}
+
 /**
  * Exportar una playlist. Cada exportación es una OPERACIÓN con identificador propio y copia preparada propia
  * («exportar-<id>.m3u8»): la vista previa, el nombre, el contenido y el resultado del selector salen siempre de la misma.
@@ -20,8 +28,9 @@ import java.util.UUID
 class ExportacionUi(
     private val activity: ComponentActivity,
     /** Prepara el contenido completo, sin tocar la lista ni la cola. Se llama en segundo plano. */
-    private val preparar: (archivo: String, nombre: String, raiz: Uri?) -> ExportacionLista?,
+    private val preparar: (archivo: String, nombre: String, raiz: Uri?) -> ListaExportable?,
     private val enSegundoPlano: (() -> Unit) -> Unit = { Thread { it() }.start() },
+    private val formato: FormatoExportacion = FormatoExportacion.M3U,
 ) {
     private enum class Fase { MODO, CARPETA, PREPARANDO, VISTA, DESTINO }
 
@@ -44,7 +53,7 @@ class ExportacionUi(
         else { actual = null; escribir(op, u) }
     }
 
-    private fun copia(id: String) = File(activity.cacheDir, "exportar-$id.m3u8")
+    private fun copia(id: String) = File(activity.cacheDir, "exportar-$id.${formato.extension}")
     private fun nuevoId() = UUID.randomUUID().toString()
     private fun vivo() = !activity.isFinishing && !activity.isDestroyed
 
@@ -66,7 +75,7 @@ class ExportacionUi(
         if (previa != null) descartar(previa)
         val op = Operacion(nuevoId(), archivo, nombre, Fase.MODO)
         actual = op
-        preguntarModo(op)
+        if (formato.preguntaCarpeta) preguntarModo(op) else prepararAhora(op, null)
     }
 
     private fun preguntarModo(op: Operacion) {
@@ -112,7 +121,7 @@ class ExportacionUi(
     private fun vistaPrevia(op: Operacion) {
         AlertDialog.Builder(activity).setTitle("Antes de guardar «${op.nombre}»").setMessage(op.resumen)
             .setPositiveButton("Guardar archivo") { _, _ ->
-                if (actual?.id == op.id) { op.fase = Fase.DESTINO; lanzar(op) { destino.launch(ExportacionM3u.nombreArchivo(op.nombre)) } }
+                if (actual?.id == op.id) { op.fase = Fase.DESTINO; lanzar(op) { destino.launch(ExportacionM3u.nombreArchivo(op.nombre, formato.extension)) } }
             }
             .setNegativeButton("Cancelar") { _, _ -> descartar(op) }
             .setOnCancelListener { descartar(op) }
@@ -137,21 +146,21 @@ class ExportacionUi(
 
     fun guardar(estado: Bundle) {
         val op = actual ?: return
-        estado.putString("exportId", op.id)
-        estado.putString("exportArchivo", op.archivo)
-        estado.putString("exportNombre", op.nombre)
-        estado.putString("exportFase", op.fase.name)
-        op.raiz?.let { estado.putString("exportRaiz", it) }
-        op.resumen?.let { estado.putString("exportResumen", it) }
+        estado.putString(formato.clave + "Id", op.id)
+        estado.putString(formato.clave + "Archivo", op.archivo)
+        estado.putString(formato.clave + "Nombre", op.nombre)
+        estado.putString(formato.clave + "Fase", op.fase.name)
+        op.raiz?.let { estado.putString(formato.clave + "Raiz", it) }
+        op.resumen?.let { estado.putString(formato.clave + "Resumen", it) }
     }
 
     /** Se llama al final de onCreate. Con un selector abierto no se hace nada: su resultado llega a esta instancia. */
     fun restaurar(estado: Bundle?) {
-        val id = estado?.getString("exportId") ?: return
-        val fase = Fase.values().firstOrNull { it.name == estado.getString("exportFase") } ?: return
-        val archivo = estado.getString("exportArchivo") ?: return
-        val nombre = estado.getString("exportNombre") ?: return
-        val op = Operacion(id, archivo, nombre, fase, estado.getString("exportRaiz"), estado.getString("exportResumen"))
+        val id = estado?.getString(formato.clave + "Id") ?: return
+        val fase = Fase.values().firstOrNull { it.name == estado.getString(formato.clave + "Fase") } ?: return
+        val archivo = estado.getString(formato.clave + "Archivo") ?: return
+        val nombre = estado.getString(formato.clave + "Nombre") ?: return
+        val op = Operacion(id, archivo, nombre, fase, estado.getString(formato.clave + "Raiz"), estado.getString(formato.clave + "Resumen"))
         actual = op
         when {
             fase == Fase.MODO -> preguntarModo(op)

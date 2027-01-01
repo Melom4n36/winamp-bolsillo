@@ -221,9 +221,10 @@ class MainActivity : ComponentActivity() {
                 val r = r
                 if (!abierta) { toast(PlaylistStore.RESTAURANDO); return@runOnUiThread }
                 if (r == null) { toast("No pude leer ese archivo"); return@runOnUiThread }
-                var msg = "${r.presets} preset(s) y ${r.textures} textura(s) importados"
-                if (r.textures > 0) msg += ". Cierra y abre la app para usar las texturas nuevas"
-                toast(msg)
+                val reinicio = if (r.textures > 0) "Cierra y abre la app para usar las texturas nuevas." else ""
+                if (r.informe.limpia) toast("${r.presets} preset(s) y ${r.textures} textura(s) importados. $reinicio")
+                else if (!isFinishing && !isDestroyed) android.app.AlertDialog.Builder(this).setTitle("Importación")
+                    .setMessage(r.informe.resumen() + (if (reinicio.isEmpty()) "" else "\n$reinicio")).setPositiveButton("Cerrar", null).show()
                 if (r.presets > 0) setCollection(PresetLibrary.Mode.MI_WINAMP)
             }
         }.start()
@@ -822,7 +823,7 @@ class MainActivity : ComponentActivity() {
         Thread {
             val r = runCatching { Backup.export(this, uri) }
             runOnUiThread {
-                r.onSuccess { toast("Respaldo listo: ${it.prefs} ajustes y ${it.files} archivos") }
+                r.onSuccess { if (!isFinishing && !isDestroyed) BackupUi.dialogoExportado(this, it) else toast("Respaldo guardado") }
                  .onFailure { toast("No pude crear el respaldo: ${it.message}") }
             }
         }.start()

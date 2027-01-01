@@ -178,4 +178,30 @@ class ExportacionCableadoTest {
         assertTrue(p.dialogo.mensaje.contains("Se perdió la copia"))
         assertEquals(listOf("exportar-otra.m3u8"), copias())
     }
+
+    @Test fun el_csv_no_pregunta_carpeta_y_no_se_cruza_con_el_m3u() {
+        fun montar(estado: Bundle?): Pair<Pantalla, ExportacionUi> {
+            val p = pantalla(estado)
+            val csv = ExportacionUi(p.actividad, { _, _, _ ->
+                CsvLista.preparar(PlaylistDoc("C", listOf("content://p/document/c.mp3"), 0, 0L, null, emptyMap()), nombreDe = { "c.mp3" })
+            }, { cola.add(it) }, FormatoExportacion.CSV)
+            csv.restaurar(estado)
+            return p to csv
+        }
+        var (p, csv) = montar(null)
+        hastaVista(p, "A")                                   // queda una exportación M3U en vista previa
+        csv.iniciar("C", "Lista C"); trabajar()
+        assertEquals("Antes de guardar «Lista C»", p.dialogo.titulo)
+        assertEquals(setOf("csv", "m3u8"), copias().map { it.substringAfterLast('.') }.toSet())
+        val estado = Bundle(); p.ui.guardar(estado); csv.guardar(estado)
+        p.actividad.isDestroyed = true
+        montar(estado).let { p = it.first; csv = it.second }
+        assertEquals("Antes de guardar «Lista C»", p.dialogo.titulo)
+        p.dialogo.pulsar("Guardar archivo")
+        p.responder(DESTINO + 2, Uri.parse("content://out/c")); trabajar()
+        assertEquals("Lista C.csv", p.lanzados(DESTINO + 2).single())
+        assertTrue(escrito("content://out/c")!!.contains("1,c.mp3,"))
+        assertEquals(listOf("m3u8"), copias().map { it.substringAfterLast('.') })
+    }
+
 }

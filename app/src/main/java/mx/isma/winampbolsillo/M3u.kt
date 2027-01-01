@@ -1,13 +1,9 @@
 package mx.isma.winampbolsillo
 
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.net.URLDecoder
 import java.net.URLEncoder
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
 
 /*
  * Importación de listas M3U/M3U8, lógica PURA (sin Android). No abre ninguna ruta ni dirección de las que trae la lista:
@@ -79,28 +75,8 @@ object LectorM3u {
     /** Suma de las referencias ya codificadas. Así la lista guardada queda muy por debajo del tope por JSON del respaldo. */
     const val MAX_REFERENCIAS = 4 * 1024 * 1024
 
-    private fun leerAcotado(e: InputStream): ByteArray {
-        val o = ByteArrayOutputStream(); val b = ByteArray(16 * 1024)
-        while (true) {
-            val n = e.read(b)
-            if (n < 0) return o.toByteArray()
-            o.write(b, 0, n)
-            if (o.size() > MAX_BYTES) throw M3uException("El archivo pasa de ${MAX_BYTES / (1024 * 1024)} MB; no lo importo.")
-        }
-    }
-
-    private fun texto(bytes: ByteArray): String {
-        fun empieza(a: Int, b: Int) = bytes.size >= 2 && bytes[0] == a.toByte() && bytes[1] == b.toByte()
-        if (empieza(0xFF, 0xFE) || empieza(0xFE, 0xFF)) throw M3uException("El archivo está en UTF-16. Guárdalo como UTF-8 (.m3u8) y vuelve a importarlo.")
-        val d = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-        return try { d.decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF") }
-        catch (x: CharacterCodingException) {
-            throw M3uException("El archivo no está en UTF-8 (puede ser ANSI/Windows-1252). No convierto caracteres a ciegas: guárdalo como UTF-8 (.m3u8) y vuelve a importarlo.")
-        }
-    }
-
     fun leer(entrada: InputStream): M3u {
-        val lineas = texto(leerAcotado(entrada)).split("\r\n", "\n", "\r")
+        val lineas = TextoImportado.utf8(entrada, MAX_BYTES, "UTF-8 (.m3u8)").split("\r\n", "\n", "\r")
         var nombre: String? = null
         var titulo: String? = null; var duracion: Long? = null
         var malos = 0
@@ -160,25 +136,22 @@ sealed class ResultadoImportacion {
 }
 
 object ImportacionM3u {
-    fun nombreSugerido(m: M3u, archivo: String?, existe: (String) -> Boolean): String {
-        val base = (m.nombre ?: archivo?.substringBeforeLast('.'))?.filter { !it.isISOControl() }?.trim()
+    fun nombreSugerido(m: M3u, archivo: String?, existe: (String) -> Boolean): String = sugerir(m.nombre, archivo, existe)
+
+    fun sugerir(interno: String?, archivo: String?, existe: (String) -> Boolean): String {
+        val base = (interno ?: archivo?.substringBeforeLast('.'))?.filter { !it.isISOControl() }?.trim()
             ?.take(PlaylistRepo.MAX_NOMBRE - 6)?.ifEmpty { null } ?: "Lista importada"
         var n = 1; var s = base
         while (existe(s)) s = "$base (${++n})"
         return s
     }
 
-    /** [porNombre]: archivos de la carpeta elegida, por nombre en minúsculas. Nada se sustituye: solo se propone. */
-    fun planificar(m: M3u, porNombre: Map<String, List<Candidate>>, archivo: String = ""): PlanImportacion {
-        val uris = m.entradas.map { ReferenciaM3u.uri(it.original) }
-        val pistas = m.entradas.mapIndexed { i, e ->
-            TrackMeta(uris[i], if (e.red) null else ReferenciaM3u.nombreDeArchivo(e.original), duracionMs = e.duracionMs, titulo = e.titulo)
-        }
-        val doc = PlaylistDoc(null, uris, 0, 0, pistas, emptyMap())
-        val plan = Reconectar.planificar(archivo, doc, porNombre, legible = { false }, contradice = { _, _ -> false },
-            huella = { null }, nombreDe = { null })
-        return PlanImportacion(doc, plan.pendientes)
+    fun entradas(m: M3u): List<EntradaImportada> = m.entradas.map {
+        EntradaImportada(it.original, ReferenciaM3u.nombreDeArchivo(it.original), titulo = it.titulo, duracionMs = it.duracionMs, red = it.red)
     }
+
+    fun planificar(m: M3u, porNombre: Map<String, List<Candidate>>, archivo: String = ""): PlanImportacion =
+        ImportacionLista.planificar(entradas(m), porNombre, archivo)
 
     /**
      * Crea la lista NUEVA y sus pendientes como una sola operación: bajo la compuerta de restauración y el candado de

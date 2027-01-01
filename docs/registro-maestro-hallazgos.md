@@ -337,3 +337,32 @@ Sobre `83d1f57`. Hallazgos KOS señalados por ChatGPT. No reclasifica los 71 de 
 - **Límites:** (1) si el registro de restauración es ilegible, listas y cola quedan de solo lectura sin salida dentro de la app; (2) ajustes cambiados durante ese bloqueo se pierden al lograr deshacer; (3) lo pendiente de la cola vive en memoria: se pierde si muere el proceso; (4) cambios hechos durante una restauración no se guardan; (5) una lista dañada y no repuesta detiene la liberación de permisos; (6) «Nombre (2)» puede volver a «Nombre» si se borra la primera.
 - **Verificado:** 540 pruebas JVM (19 nuevas) y 9 de cableado, con sustitutos de Android/Media3; tipos contra `android.jar` con sustitutos para AndroidX (incluye `Permisos`).
 - **No verificado:** compilación Android (`MainActivity` y `PlaybackService` solo revisados por lectura), lint, Gradle y teléfono.
+
+## 9. Consolidación final · Bloque 2/6: correcciones focales, respaldos, importaciones y reconocimiento (1 ene 2027)
+
+Sobre `c44dd68`. Dos commits: A (correcciones del bloque 1) y B (respaldos, importaciones, CSV). No reclasifica los 71 de §3.
+
+### A. Correcciones del bloque 1
+
+| ID | Resultado sobre `c44dd68` | Corrección |
+|---|---|---|
+| KOS-25 | Confirmado: tras restaurar, reconectar necesitaba una marca que la compuerta cerrada no daba | Primero se recarga la cola restaurada; sin recarga no se escribe. Con el reproductor aún sin conectar, la reconexión espera |
+| KOS-11 | Confirmado: un fallo limpiaba `needReconnect` y diagnósticos y anunciaba éxito | Solo se limpia tras un éxito real; una carpeta sin archivos es un fallo |
+| KOS-26 | Confirmado (error introducido en el bloque 1): un renombrado correcto mostraba «No encontré esa playlist» | Resultado con tipo: renombrada o motivo |
+| KOS-09 | Confirmado: la comprobación previa no protegía el guardado en otro hilo | Crear no sobrescribe; reemplazar exige el archivo y su firma autorizados, revalidados al escribir |
+| KOS-18 (permisos) | Con pendientes ilegibles o una liberación fallida no se puede demostrar seguridad | No se cuenta lo no liberado y **la limpieza automática queda desactivada** (`LiberacionPermisos.AUTOMATICA = false`) |
+
+### B. Respaldos, importaciones y reconocimiento
+
+| ID | Resultado | Cambio |
+|---|---|---|
+| KOS-04 | Confirmado por lectura: se escribía directo al destino, sin validar y con «verificado» fijo | Se arma en privado, pasa `BackupValidator`, se copia y se relee. Topes, omisiones informadas y lectura entrante acotada |
+| KOS-05 | Confirmado por lectura: sobrescribía en silencio y sin topes | Nunca reemplaza; temporal por archivo; topes; informe de duplicados, omisiones y errores |
+| KOS-13 | Confirmado: las revisiones pendientes no iban en el respaldo | Viajan como `playlists/_pendientes.json`; se combinan al restaurar, sin candidatas vigentes, con vuelta atrás |
+| CSV | Nuevo | Exportar e importar sobre el mismo reconocedor que M3U; lista independiente; la cola no cambia |
+| KOS-07 | Confirmado por lectura: cancelado hasta forzar detención | «Toca para reanudar», fuera del hilo principal |
+
+- **Datos existentes:** sin migración. Los respaldos v1–v3 se siguen restaurando; una versión anterior de la app no muestra ni usa `_pendientes.json`.
+- **Límites:** (1) sin limpieza automática los permisos se acumulan (Android tiene un máximo por app); (2) la reconexión en espera se pierde si la pantalla se recrea; (3) un CSV solo con título y artista no recibe candidatas (no se busca por parecido); (4) las candidatas restauradas exigen buscar de nuevo; (5) pendientes restaurados cuya entrada ya no existe se conservan, pero no se pueden aplicar; (6) si el proveedor no deja releer, el respaldo queda «sin comprobar»; (7) la restauración no rechaza una lista dañada dentro del zip (anterior a este bloque).
+- **Verificado:** 585 pruebas JVM y 10 de cableado, con sustitutos de Android/Media3; tipos contra `android.jar` con sustitutos para AndroidX.
+- **No verificado:** compilación Android, lint, Gradle y teléfono. Sin prueba automática: `ColaGuard` en el servicio, `Completado`, SAF y diálogos.

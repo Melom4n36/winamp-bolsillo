@@ -175,6 +175,19 @@ class MemoriaReconocimiento {
 }
 
 /** El archivo de la cola en curso. Lo escribe solo su dueño (QueueStore, en nombre de PlaybackService). */
+/** Cancelar y reanudar el completado de datos (KOS-07). Lo pedido antes de cancelar ya no vale después. */
+class ControlBarrido {
+    private val cancelaciones = java.util.concurrent.atomic.AtomicInteger()
+    /** La persona canceló: no se vuelve a recorrer todo solo hasta que lo reanude o reabra la app. */
+    @Volatile var cancelado = false
+        private set
+    fun turno(): Int = cancelaciones.get()
+    fun vigente(turno: Int) = turno == cancelaciones.get()
+    fun cancelar() { cancelado = true; cancelaciones.incrementAndGet() }
+    /** true si de verdad estaba cancelado: solo entonces hay que volver a recorrer. */
+    @Synchronized fun reanudar(): Boolean = cancelado.also { cancelado = false }
+}
+
 object ContenidoCola {
     /**
      * Guarda las direcciones de la cola conservando lo que se sabía de cada una. Si la persona acaba de confirmar una

@@ -51,30 +51,36 @@ class PlaylistsActivity : ComponentActivity() {
         if (r.resultCode == RESULT_OK && r.data != null) { setResult(RESULT_OK, r.data); finish() }
     }
 
-    // ---------- Importar M3U: nada se escribe hasta «Crear playlist» ----------
+    // ---------- Importar M3U o CSV: nada se escribe hasta «Crear playlist» ----------
+
+    private class ListaLeida(val nombre: String?, val vista: String, val entradas: List<EntradaImportada>)
 
     private var m3uUri: Uri? = null
     private var m3uArchivo: String? = null
 
     private val elegirM3u = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
-        if (u != null) { m3uUri = u; leerM3u { m -> vistaPrevia(m) } }
+        if (u != null) { m3uUri = u; leerLista { m -> vistaPrevia(m) } }
     }
 
     private val elegirCarpeta = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree != null) leerM3u { m -> buscar(m, tree) }
+        if (tree != null) leerLista { m -> buscar(m, tree) }
     }
 
     /** Lee la lista en segundo plano (otra vez tras elegir carpeta, por si la pantalla se recreó). */
-    private fun leerM3u(listo: (M3u) -> Unit) {
+    private fun leerLista(listo: (ListaLeida) -> Unit) {
         val u = m3uUri ?: return
         Thread {
             val r = runCatching {
                 val nombre = contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
                 m3uArchivo = nombre
-                if (nombre != null && !nombre.lowercase().let { it.endsWith(".m3u") || it.endsWith(".m3u8") })
-                    throw M3uException("Elige un archivo .m3u o .m3u8.")
-                contentResolver.openInputStream(u)?.use { LectorM3u.leer(it) } ?: throw M3uException("No pude abrir el archivo.")
+                val bajo = nombre?.lowercase()
+                if (bajo != null && !bajo.endsWith(".m3u") && !bajo.endsWith(".m3u8") && !bajo.endsWith(".csv"))
+                    throw M3uException("Elige un archivo .m3u, .m3u8 o .csv.")
+                contentResolver.openInputStream(u)?.use {
+                    if (bajo?.endsWith(".csv") == true) LectorCsv.leer(it).let { c -> ListaLeida(null, c.explicacion() + "\n", c.entradas) }
+                    else leidaM3u(LectorM3u.leer(it))
+                } ?: throw M3uException("No pude abrir el archivo.")
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -85,29 +91,36 @@ class PlaylistsActivity : ComponentActivity() {
         }.start()
     }
 
-    private fun aviso(titulo: String, texto: String) {
-        AlertDialog.Builder(this).setTitle(titulo).setMessage(texto).setPositiveButton("Cerrar", null).show()
-    }
-
-    private fun vistaPrevia(m: M3u) {
-        val sb = StringBuilder("Nombre propuesto: ${ImportacionM3u.nombreSugerido(m, m3uArchivo) { PlaylistStore.exists(this, it) }}\n")
-        sb.append("Entradas: ${m.entradas.size}\n")
+    private fun leidaM3u(m: M3u): ListaLeida {
+        val sb = StringBuilder("Entradas: ${m.entradas.size}\n")
         if (m.repetidas > 0) sb.append("Repetidas (se conservan): ${m.repetidas}\n")
         if (m.deWindows > 0) sb.append("Con rutas de Windows: ${m.deWindows}\n")
         if (m.deRed > 0) sb.append("De red, no compatibles (no se abren): ${m.deRed}\n")
         if (m.metadatosMalos > 0) sb.append("Líneas #EXTINF mal formadas (se ignoran sus datos): ${m.metadatosMalos}\n")
+        return ListaLeida(m.nombre, sb.toString(), ImportacionM3u.entradas(m))
+    }
+
+    private fun sugerido(m: ListaLeida) = ImportacionM3u.sugerir(m.nombre, m3uArchivo) { PlaylistStore.exists(this, it) }
+
+    private fun aviso(titulo: String, texto: String) {
+        AlertDialog.Builder(this).setTitle(titulo).setMessage(texto).setPositiveButton("Cerrar", null).show()
+    }
+
+    private fun vistaPrevia(m: ListaLeida) {
+        val sb = StringBuilder("Nombre propuesto: ${sugerido(m)}\n").append(m.vista)
         sb.append("\nLas rutas de una lista hecha en una computadora normalmente no se pueden abrir en el celular. ")
         sb.append("Elige la carpeta donde está la música para buscar los archivos por nombre; cada uno lo confirmas tú.")
         AlertDialog.Builder(this).setTitle("Importar lista").setMessage(sb.toString())
             .setPositiveButton("Elegir carpeta") { _, _ -> elegirCarpeta.launch(null) }
-            .setNeutralButton("Sin buscar") { _, _ -> confirmarImportacion(m, ImportacionM3u.planificar(m, emptyMap()), null) }
+            .setNeutralButton("Sin buscar") { _, _ -> confirmarImportacion(m, ImportacionLista.planificar(m.entradas, emptyMap()), null) }
             .setNegativeButton("Cancelar", null).show()
     }
 
-    private fun buscar(m: M3u, tree: Uri) {
+    private fun buscar(m: ListaLeida, tree: Uri) {
         Toast.makeText(this, "Buscando en la carpeta…", Toast.LENGTH_SHORT).show()
         Thread {
-            val r = runCatching { ImportacionM3u.planificar(m, Backup.archivosPorNombre(this, tree)) }
+            val r = runCatching { ImportacionLista.planificar(m.entradas, Backup.archivosPorNombre(this, tree),
+                huella = { Backup.huellaDe(this, it) }) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val plan = r.getOrNull()
@@ -116,9 +129,9 @@ class PlaylistsActivity : ComponentActivity() {
         }.start()
     }
 
-    private fun confirmarImportacion(m: M3u, plan: PlanImportacion, tree: Uri?, nombre: String? = null, error: String? = null) {
+    private fun confirmarImportacion(m: ListaLeida, plan: PlanImportacion, tree: Uri?, nombre: String? = null, error: String? = null) {
         val input = EditText(this).apply {
-            setText(nombre ?: ImportacionM3u.nombreSugerido(m, m3uArchivo) { PlaylistStore.exists(this@PlaylistsActivity, it) }); setSingleLine()
+            setText(nombre ?: sugerido(m)); setSingleLine()
         }
         val texto = (if (error != null) "$error\n\n" else "") +
             "${plan.doc.uris.size} entradas, en su orden.\nCon un archivo posible: ${plan.conUna}\nCon varios posibles: ${plan.conVarias}\n" +
@@ -128,7 +141,7 @@ class PlaylistsActivity : ComponentActivity() {
             .setNegativeButton("Cancelar", null).show()
     }
 
-    private fun crearImportada(m: M3u, plan: PlanImportacion, tree: Uri?, nombre: String) {
+    private fun crearImportada(m: ListaLeida, plan: PlanImportacion, tree: Uri?, nombre: String) {
         Thread {
             // El acceso a la carpeta se guarda solo al crear: cancelar antes no deja nada.
             val sinPermiso = tree != null && runCatching {
@@ -213,12 +226,14 @@ class PlaylistsActivity : ComponentActivity() {
     // ---------- Exportar: se prepara completo ANTES de elegir destino; no toca la lista ni la cola ----------
 
     private val exportacion = ExportacionUi(this, { archivo, nombre, raiz -> Backup.prepararExportacion(this, archivo, nombre, raiz) })
+    private val exportacionCsv = ExportacionUi(this, { archivo, _, _ -> Backup.prepararCsv(this, archivo) }, formato = FormatoExportacion.CSV)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         m3uUri?.let { outState.putString("m3u", it.toString()) }
         listaBuscada?.let { outState.putString("buscada", it) }
         exportacion.guardar(outState)
+        exportacionCsv.guardar(outState)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -238,7 +253,7 @@ class PlaylistsActivity : ComponentActivity() {
         root.addView(K.stripes(this), LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(8); bottomMargin = dp(10) })
         root.addView(K.hint(this, "Crea y edita playlists sin tocar lo que está sonando. La cola solo cambia cuando eliges reproducir."))
         root.addView(K.button(this, "+ Nueva playlist") { askNew() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(6) })
-        root.addView(K.button(this, "Importar lista (.m3u)") { elegirM3u.launch(arrayOf("*/*")) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        root.addView(K.button(this, "Importar lista (.m3u o .csv)") { elegirM3u.launch(arrayOf("*/*")) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         botonRevisar = K.button(this, "Canciones por revisar", primary = false) { retomar(null) }.apply { visibility = View.GONE }
         root.addView(botonRevisar, LinearLayout.LayoutParams(-1, -2))
         status = K.hint(this, "").apply { setPadding(0, dp(12), 0, dp(12)) }
@@ -250,17 +265,26 @@ class PlaylistsActivity : ComponentActivity() {
         }
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         exportacion.restaurar(savedInstanceState)
+        exportacionCsv.restaurar(savedInstanceState)
     }
 
     private val lineaAvance by lazy {
-        K.hint(this, "").apply { visibility = View.GONE; setOnClickListener { Completado.cancelar() } }
+        K.hint(this, "").apply {
+            visibility = View.GONE; minHeight = dp(44)
+            setOnClickListener {
+                if (Completado.barridoCancelado) { Completado.reanudar(this@PlaylistsActivity); visibility = View.GONE }
+                else Completado.cancelar()
+            }
+        }
     }
     private val verAvance: (Completado.Avance?) -> Unit = { a ->
-        lineaAvance.visibility = if (a == null) View.GONE else View.VISIBLE
-        if (a != null) lineaAvance.text = "Anotando datos para reconocer tus canciones: ${a.hechas} de ${a.total}. Toca para cancelar."
+        val cancelado = Completado.barridoCancelado
+        lineaAvance.visibility = if (a == null && !cancelado) View.GONE else View.VISIBLE
+        if (a == null && cancelado) lineaAvance.text = "Se canceló la anotación de datos. Toca para reanudar."
+        else if (a != null) lineaAvance.text = "Anotando datos para reconocer tus canciones: ${a.hechas} de ${a.total}. Toca para cancelar."
     }
 
-    override fun onResume() { super.onResume(); Completado.observador = verAvance; recargar() }
+    override fun onResume() { super.onResume(); Completado.observador = verAvance; verAvance(null); recargar() }
     override fun onPause() {
         if (Completado.observador === verAvance) Completado.observador = null
         lineaAvance.visibility = View.GONE
@@ -344,7 +368,8 @@ class PlaylistsActivity : ComponentActivity() {
         if (f.porRevisar > 0) m.menu.add(0, 6, 5, "Revisar canciones (${f.porRevisar})")
         if (f.sinRegistro) m.menu.add(0, 7, 6, "Rehacer revisión (sin buscar)…")
         if (f.canciones > 0 && f.archivo != null) m.menu.add(0, 8, 7, "Buscar archivos en una carpeta…")
-        if (f.canciones > 0 && f.archivo != null) m.menu.add(0, 9, 8, "Exportar playlist…")
+        if (f.canciones > 0 && f.archivo != null) m.menu.add(0, 9, 8, "Exportar playlist (.m3u8)…")
+        if (f.canciones > 0 && f.archivo != null) m.menu.add(0, 10, 9, "Exportar como CSV…")
         m.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> devolver(f.nombre, LibraryActivity.PLAY)
@@ -356,6 +381,7 @@ class PlaylistsActivity : ComponentActivity() {
                 7 -> f.archivo?.let { rehacerRevision(it) }
                 8 -> { listaBuscada = f.archivo; carpetaParaLista.launch(null) }
                 9 -> f.archivo?.let { exportacion.iniciar(it, f.nombre) }
+                10 -> f.archivo?.let { exportacionCsv.iniciar(it, f.nombre) }
             }
             true
         }

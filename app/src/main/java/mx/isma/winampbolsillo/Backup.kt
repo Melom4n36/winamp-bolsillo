@@ -11,10 +11,6 @@ import androidx.core.net.toUri
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
-import java.security.MessageDigest
-import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
 
 /**
  * Respaldo de Kosmofonic en un solo .zip: ajustes (favoritos, ecualizador, skin, calidad…),
@@ -119,47 +115,41 @@ object Backup {
 
     // ---------------------------------------------------------------- Exportar
 
+    /**
+     * Arma el respaldo en privado, lo comprueba con el validador de la restauración y solo entonces lo copia a [dest].
+     * [Result.verificado] solo es true si además se pudo releer el destino y coincide.
+     */
     fun export(context: Context, dest: Uri): Result {
         exigirSinPendiente(context)
-        val omitidos = ArrayList<String>()
-        val ajustes = SettingsCodec.file(leer(context), 2)
-        val ajustesBytes = ajustes.toByteArray()
-        val datos = HashMap<String, EntryInfo>()
-        datos["ajustes.json"] = EntryInfo(ajustesBytes.size.toLong(), AtomicFiles.sha256(ajustesBytes))   // manifiesto v3: ajustes.json también lleva suma
-        var files = 0
-        val limite = System.currentTimeMillis() + TOPE_HUELLAS_MS
-        val cache = HashMap<String, TrackMeta>()
-        context.contentResolver.openOutputStream(dest)?.use { raw ->
-            ZipOutputStream(raw.buffered()).use { zip ->
-                zip.putNextEntry(ZipEntry("ajustes.json")); zip.write(ajustesBytes); zip.closeEntry()
-                for (d in BackupLimits.DIRS) {
-                    val dir = File(context.filesDir, d)
-                    for (f in dir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()) {
-                        val ruta = "$d/${f.name}"
-                        if (BackupValidator.limpiarNombre(ruta) == null) { omitidos.add(f.name); continue }       // temporales, copias .bak…
-                        if (f.length() > BackupLimits.MAX_ENTRADA) { omitidos.add("${f.name} (demasiado grande)"); continue }
-                        if (d == "playlists" && !f.name.endsWith(".json")) continue
-                        val md = MessageDigest.getInstance("SHA-256")
-                        var n = 0L
-                        zip.putNextEntry(ZipEntry(ruta))
-                        if (d == "playlists") {
-                            val (b, _) = listaEnriquecida(context, f, cache, limite)
-                            zip.write(b); md.update(b); n = b.size.toLong()
-                        } else {
-                            f.inputStream().use { ins -> val b = ByteArray(64 * 1024); while (true) { val r = ins.read(b); if (r < 0) break; zip.write(b, 0, r); md.update(b, 0, r); n += r } }
-                        }
-                        zip.closeEntry()
-                        datos[ruta] = EntryInfo(n, AtomicFiles.hex(md.digest()))
-                        files++
-                    }
-                }
-                val ver = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
-                zip.putNextEntry(ZipEntry("manifest.json"))
-                zip.write(BackupValidator.manifiesto(datos, ver, mapOf("archivos" to files)).toByteArray())
-                zip.closeEntry()
+        if (!restaurando.compareAndSet(false, true)) throw BackupException("ocupado", "Hay otra restauración o respaldo en curso")
+        val trabajo = File(context.cacheDir, "respaldo_saliente")
+        try {
+            trabajo.deleteRecursively()
+            if (!trabajo.mkdirs()) throw BackupException("espacio", "No pude preparar el respaldo")
+            val ajustes = SettingsCodec.file(leer(context), 2)
+            val foto = File(trabajo, "foto")
+            var omisiones: List<Omision>? = null
+            ColaGuard.intentarEscribir {
+                omisiones = CandadoListas.con { synchronized(PendientesStore) { ArmadoRespaldo.instantanea(context.filesDir, foto) } }
             }
-        } ?: error("No pude escribir el respaldo")
-        return Result(files, SettingsCodec.parse(ajustes).valores.size, verificado = true, omitidos = omitidos)
+            val previas = omisiones ?: throw BackupException("ocupado", PlaylistStore.RESTAURANDO)
+            val carpetas = BackupLimits.DIRS.map { it to File(if (it == "playlists") foto else context.filesDir, it) }
+            val necesario = carpetas.sumOf { (_, d) -> d.listFiles()?.sumOf { it.length() } ?: 0L } + 16L * 1024 * 1024
+            if (espacioDisponible(context, context.cacheDir) < necesario)
+                throw BackupException("espacio", "No hay espacio para preparar el respaldo (hacen falta ${necesario / 1048576} MB libres)")
+            val limite = System.currentTimeMillis() + TOPE_HUELLAS_MS
+            val cache = HashMap<String, TrackMeta>()
+            val ver = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+            val zip = File(trabajo, "respaldo.zip")
+            val armado = ArmadoRespaldo.armar(zip, ajustes.toByteArray(), carpetas, previas, ver, trabajo) { f ->
+                listaEnriquecida(context, f, cache, limite).first
+            }
+            ArmadoRespaldo.comprobar(zip)
+            val entrega = ArmadoRespaldo.entregar(zip,
+                { context.contentResolver.openOutputStream(dest, "wt") }, { context.contentResolver.openInputStream(dest) })
+            return Result(armado.archivos, SettingsCodec.parse(ajustes).valores.size, verificado = entrega == Entrega.CONFIRMADA,
+                omitidos = armado.omisiones.map { "${InformeRestauracion.limpiar(it.nombre)} — ${it.motivo}" })
+        } finally { trabajo.deleteRecursively(); restaurando.set(false) }
     }
 
     // ---------------------------------------------------------------- Restaurar
@@ -203,7 +193,8 @@ object Backup {
         try {
             exigirSinPendiente(context)
             if (espacioDisponible(context, context.cacheDir) < 32L * 1024 * 1024) throw BackupException("espacio", "Casi no queda espacio libre en el celular")
-            context.contentResolver.openInputStream(src)?.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } } ?: throw BackupException("lectura", "No pude leer el respaldo")
+            val tope = minOf(BackupLimits.MAX_ZIP, espacioDisponible(context, context.cacheDir) - 16L * 1024 * 1024)
+            context.contentResolver.openInputStream(src)?.use { i -> tmp.outputStream().use { o -> copiarAcotado(i, o, tope) } } ?: throw BackupException("lectura", "No pude leer el respaldo")
             val v = BackupValidator.abrir(tmp).use { BackupValidator.validar(it) }
             val m = motor(context)
             val id = m.preparar(tmp, v)                  // usa el texto de ajustes ya validado, no vuelve a leer el zip
@@ -212,7 +203,7 @@ object Backup {
             val r = ColaGuard.congelar { m.aplicar(id, v) }
             // Que los skins incluidos se vuelvan a copiar en esta instalación (igual que antes). Si esto falla, lo restaurado ya está aplicado.
             runCatching { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { remove("bundledSkinsVersion") } }
-            return Result(r.archivos, r.ajustes, v.verificado, v.advertencias, v.ignoradas + v.ajustes.omitidas.map { "ajuste $it" } + v.ajustes.rechazadas.map { "ajuste rechazado: $it" }, r.previo,
+            return Result(r.archivos, r.ajustes, v.verificado, v.advertencias + r.avisos, v.ignoradas + v.ajustes.omitidas.map { "ajuste $it" } + v.ajustes.rechazadas.map { "ajuste rechazado: $it" }, r.previo,
                 informe = InformeRestauracion.de(v, r.archivos, r.ajustes))
         } catch (x: Throwable) {
             // El estado de los datos se decide con lo que dice el REGISTRO tras el fallo, no con lo que supone el mensaje del error.
@@ -291,7 +282,19 @@ object Backup {
             conocidos = { u -> TrackInfo.peek(u)?.takeIf { it.durationMs > 0 }?.let { TrackMeta(u, duracionMs = it.durationMs, titulo = it.title, artista = it.artist) } })
     }
 
-    /** Guarda una importación M3U. No toca la cola ni reproduce. Llamar fuera del hilo de la pantalla. */
+    /** Prepara el CSV de una lista guardada. Solo consulta nombres; no abre canciones. */
+    fun prepararCsv(context: Context, archivo: String): ExportacionCsv? {
+        val doc = ExportacionM3u.instantanea(PlaylistRepo(File(context.filesDir, "playlists")), archivo) ?: return null
+        val nombres = HashMap<String, String?>()
+        return CsvLista.preparar(doc,
+            nombreDe = { u -> nombres.getOrPut(u) { nombreYTamano(context, u.toUri()).first } },
+            conocidos = { u -> TrackInfo.peek(u)?.takeIf { it.durationMs > 0 }?.let { TrackMeta(u, duracionMs = it.durationMs, titulo = it.title, artista = it.artist) } })
+    }
+
+    /** Huella parcial de una candidata, para compararla con la que trae una lista importada. */
+    fun huellaDe(context: Context, c: Candidate): String? = huella(context, c.uri.toUri(), c.bytes)
+
+    /** Guarda una importación M3U o CSV. No toca la cola ni reproduce. Llamar fuera del hilo de la pantalla. */
     fun importarM3u(context: Context, nombre: String, plan: PlanImportacion): ResultadoImportacion =
         if (restauracionBloquea(context)) ResultadoImportacion.Fallo(ImportacionM3u.RESTAURANDO)
         else ImportacionM3u.guardar(File(context.filesDir, "playlists"), context.filesDir, nombre, plan)

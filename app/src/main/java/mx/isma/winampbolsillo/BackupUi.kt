@@ -7,6 +7,24 @@ import android.widget.Toast
 /** Diálogos pequeños del respaldo. Solo muestran texto y llaman a Backup; la lógica está en BackupCore.kt y RevisionPendientes.kt. */
 object BackupUi {
 
+    /** Qué se puede afirmar de un respaldo recién hecho: completo, con omisiones y/o sin comprobar en el destino. */
+    fun resumenExportacion(r: Backup.Result): String {
+        val sb = StringBuilder("${r.prefs} ajustes y ${r.files} archivos.\n")
+        sb.append(if (r.verificado) "Comprobado: lo guardado coincide con lo que se preparó.\n"
+            else "Se escribió sin errores, pero no pude releer el destino para comprobarlo.\n")
+        if (r.omitidos.isNotEmpty()) {
+            sb.append("\nAtención, ${r.omitidos.size} elemento(s) con problemas:\n")
+            for (o in r.omitidos.take(InformeRestauracion.MAX_DETALLE)) sb.append("• ").append(o).append('\n')
+            if (r.omitidos.size > InformeRestauracion.MAX_DETALLE) sb.append("… y ${r.omitidos.size - InformeRestauracion.MAX_DETALLE} más.\n")
+        }
+        return sb.toString()
+    }
+
+    fun dialogoExportado(activity: Activity, r: Backup.Result) {
+        val titulo = if (r.omitidos.isNotEmpty()) "Respaldo con omisiones" else if (r.verificado) "Respaldo listo" else "Respaldo sin comprobar"
+        AlertDialog.Builder(activity).setTitle(titulo).setMessage(resumenExportacion(r)).setPositiveButton("Cerrar", null).show()
+    }
+
     /** Resumen de una restauración: qué se verificó, cuántos ajustes y archivos se restauraron y cuántos no (por categoría), y dónde quedó lo anterior. */
     fun resumen(r: Backup.Result): String {
         val inf = r.informe
@@ -82,7 +100,7 @@ object BackupUi {
                 p.candidatas.size > 1 -> " · varias posibles"
                 else -> ""
             }
-            "${nombres[p.lista]} · posición ${p.indice + 1} · ${p.nombre ?: "sin nombre"}$marca"
+            "${nombres[p.lista]} · posición ${p.indice + 1} · ${p.nombre ?: p.referencia?.titulo ?: "sin nombre"}$marca"
         }.toTypedArray()
         AlertDialog.Builder(activity)
             .setTitle("Canciones por revisar (${todas.size})")
@@ -135,7 +153,7 @@ object BackupUi {
         val ref = p.referencia ?: TrackMeta(p.uriOriginal, p.nombre)
         val sb = StringBuilder("No cambié nada por mi cuenta.\n\nCanción original:\n")
         sb.append(Presentacion.texto(Presentacion.referencia(p, AccesoPendientes.nombreVisible(repo(activity), p.lista)))).append("\n")
-        if (p.candidatas.isEmpty()) sb.append("\nNo encontré ningún archivo que proponer en la última revisión.\n")
+        if (p.candidatas.isEmpty()) sb.append("\nNo hay ningún archivo que proponer.\n").append(p.motivo).append('\n')
         p.candidatas.forEachIndexed { i, c -> sb.append("\n").append(Presentacion.detalle(i + 1, p.referencia, ref, c)).append("\n") }
         if (p.anteriores.isNotEmpty()) {
             sb.append("\nPropuestas anteriores (ya no vigentes, no se pueden elegir):\n")

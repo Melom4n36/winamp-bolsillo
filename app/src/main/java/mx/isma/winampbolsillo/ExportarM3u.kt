@@ -7,9 +7,15 @@ import java.net.URLDecoder
  * Exportación M3U8, lógica PURA. No abre canciones ni direcciones: escribe texto a partir de una copia de la lista ya leída.
  */
 
+/** Un archivo ya preparado para guardar donde la persona elija. */
+interface ListaExportable {
+    val bytes: ByteArray
+    fun resumen(): String
+}
+
 /** El archivo listo para guardar y cuántas referencias de cada tipo lleva. */
 class ExportacionLista(
-    val bytes: ByteArray, val total: Int,
+    override val bytes: ByteArray, val total: Int,
     val relativas: Int,        // relativas a la carpeta elegida
     val originales: Int,       // sin localizar: tal como venían en la lista importada
     val deRed: Int,
@@ -20,8 +26,8 @@ class ExportacionLista(
     val noReimportable: String?,
     /** Canciones distintas que se habrían escrito igual: van con su referencia interna. */
     val homonimas: Int = 0,
-) {
-    fun resumen(): String {
+) : ListaExportable {
+    override fun resumen(): String {
         val s = StringBuilder("$total entradas, en su orden.\n")
         if (relativas > 0) s.append("\nCon ruta relativa: $relativas. Solo funcionan si guardas la lista DENTRO de la carpeta que elegiste (en su primer nivel).")
         if (soloNombre > 0) s.append("\nSolo con el nombre del archivo: $soloNombre. Otro reproductor las hallará únicamente si la lista está junto a esas canciones.")
@@ -44,7 +50,8 @@ object ExportacionM3u {
         return uri.removePrefix("content://").substringBefore('/') + "|" + runCatching { URLDecoder.decode(id.replace("+", "%2B"), "UTF-8") }.getOrDefault(id)
     }
 
-    fun nombreArchivo(lista: String): String = PlaylistNames.safe(lista.filter { !it.isISOControl() }).ifEmpty { "playlist" } + ".m3u8"
+    fun nombreArchivo(lista: String, extension: String = "m3u8"): String =
+        PlaylistNames.safe(lista.filter { !it.isISOControl() }).ifEmpty { "playlist" } + ".$extension"
 
     private fun limpio(s: String) = s.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim()
     /** Una línea que empiece con # sería un comentario. */

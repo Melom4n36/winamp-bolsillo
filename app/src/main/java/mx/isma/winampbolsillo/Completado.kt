@@ -10,7 +10,6 @@ import android.provider.OpenableColumns
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * La parte de Android de [CompletarReconocimiento]: pregunta los datos de cada canción en un hilo propio, de baja
@@ -24,11 +23,10 @@ object Completado {
     }
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val enCola = ConcurrentHashMap.newKeySet<String>()
-    private val cancelaciones = AtomicInteger()
+    private val control = ControlBarrido()
 
-    /** La persona canceló: no se vuelve a recorrer todo solo hasta reabrir la app. Lo que añada después sí se anota. */
-    @Volatile var barridoCancelado = false
-        private set
+    /** Cancelado por la persona hasta que lo reanude. Lo que añada después sí se anota. */
+    val barridoCancelado: Boolean get() = control.cancelado
 
     /** La pantalla visible, si quiere ver el avance (null = terminó). Se asigna y se llama en el hilo principal. */
     var observador: ((Avance?) -> Unit)? = null
@@ -39,15 +37,15 @@ object Completado {
     fun pedir(context: Context, archivo: String) {
         if (!enCola.add(archivo)) return
         val app = context.applicationContext
-        val turno = cancelaciones.get()
+        val turno = control.turno()
         hilo.execute {
             enCola.remove(archivo)
-            if (turno != cancelaciones.get()) return@execute
+            if (!control.vigente(turno)) return@execute
             var avisado = false
             runCatching {
                 if (!Backup.restauracionBloquea(app)) {
                     CompletarReconocimiento(File(app.filesDir, "playlists"), { consultar(app, it) }).archivo(
-                        archivo, cancelado = { turno != cancelaciones.get() },
+                        archivo, cancelado = { !control.vigente(turno) },
                         progreso = { hechas, total ->
                             // Con pocas canciones termina antes de poder leer el aviso: solo se muestra en listas largas.
                             if (total > 20 && hechas % 10 == 0) { avisado = true; avisar(Avance(hechas, total)) }
@@ -67,10 +65,16 @@ object Completado {
     }
 
     fun cancelar() {
-        barridoCancelado = true
-        cancelaciones.incrementAndGet()
+        control.cancelar()
         enCola.clear()
         avisar(null)
+    }
+
+    /** Vuelve a recorrer lo que falta, fuera del hilo principal. No hace nada si no estaba cancelado. */
+    fun reanudar(context: Context) {
+        if (!control.reanudar()) return
+        val app = context.applicationContext
+        Thread { runCatching { barrer(app) } }.start()
     }
 
     /** Lo que se puede saber HOY de [uri], o null si no se puede consultar (se reintenta otro día). */

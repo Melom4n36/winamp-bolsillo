@@ -484,6 +484,7 @@ object BackupLimits {
     val DIRS = listOf("playlists", "skins", "miwinamp", "textures")
     const val FORMATO = "kosmofonic-respaldo"
     const val MANIFIESTO_ACTUAL = 3
+    const val MAX_ZIP = MAX_TOTAL + 32L * 1024 * 1024   // lo que se acepta copiar antes de validar
 }
 
 class EntryInfo(val bytes: Long, val sha256: String)
@@ -658,7 +659,10 @@ class RestoreEngine(
     private val punto: (String) -> Unit = {},      // gancho de pasos (pruebas de interrupción)
     private val ahora: () -> Long = { System.currentTimeMillis() },
 ) {
-    companion object { const val RETENCION_MS = 7L * 24 * 3600 * 1000 }
+    companion object {
+        const val RETENCION_MS = 7L * 24 * 3600 * 1000
+        private const val PREVIOS = "pendientes-previos.json"
+    }
 
     private val raiz get() = File(base, "restauracion")
     private val diarioF get() = File(raiz, "diario.json")
@@ -666,7 +670,7 @@ class RestoreEngine(
     private fun merge(id: String) = File(File(raiz, "merge"), id)
     private fun previo(id: String) = File(File(raiz, "previo"), id)
 
-    class Resumen(val id: String, val archivos: Int, val ajustes: Int, val previo: File)
+    class Resumen(val id: String, val archivos: Int, val ajustes: Int, val previo: File, val avisos: List<String> = emptyList())
     /** [fallida] = había algo por deshacer y NO se pudo: nunca debe mostrarse como éxito ni permitir otra restauración. */
     class Recuperacion(val huboInterrupcion: Boolean, val revertida: Boolean, val detalle: String, val fallida: Boolean = false)
 
@@ -728,6 +732,15 @@ class RestoreEngine(
         // Foto completa (incluidas las claves locales): es lo que se usa para volver atrás.
         AtomicFiles.write(File(pv, "ajustes-previos-completo.json"), MiniJson.write(rawEncode(previos)))
         punto("foto_ajustes")
+        // Las revisiones pendientes no son una lista: se sacan del montaje y se combinan aparte.
+        val pendientesF = File(st, PendientesRespaldo.RUTA)
+        var pendientesTxt: String? = null
+        val avisos = ArrayList<String>()
+        if (pendientesF.isFile) {
+            if (pendientesF.length() <= BackupLimits.MAX_JSON) pendientesTxt = pendientesF.readText()
+            else avisos.add("Las revisiones pendientes del respaldo son demasiado grandes: no se restauraron.")
+            pendientesF.delete()
+        }
         val dirs = BackupLimits.DIRS.filter { File(st, it).isDirectory }
         val existia = dirs.filter { File(base, it).isDirectory }
         val d = leerDiario() ?: linkedMapOf<String, Any?>("id" to id)
@@ -755,8 +768,10 @@ class RestoreEngine(
         // Como en v1, solo se sobrescribe: no se borran ajustes que el respaldo no menciona ni las claves locales.
         if (!prefs.reemplazar(nuevos, emptySet())) throw BackupException("ajustes", "No pude guardar los ajustes")
         punto("ajustes_aplicados")
+        if (pendientesTxt != null) combinarPendientes(pendientesTxt, v, d, pv, avisos)
         // 4) verificar lo colocado contra lo validado
         for ((ruta, info) in v.entradas) {
+            if (ruta == PendientesRespaldo.RUTA) continue
             val f = File(base, ruta)
             if (!f.isFile || f.length() != info.bytes) throw BackupException("verificacion", "Después de restaurar, «$ruta» no coincide")
             if (v.verificado) {
@@ -769,7 +784,22 @@ class RestoreEngine(
         d["estado"] = "terminado"; d["terminado"] = ahora(); guardarDiario(d)
         punto("terminado")
         runCatching { st.deleteRecursively() }; runCatching { merge(id).deleteRecursively() }
-        return Resumen(id, v.entradas.size, nuevos.size, pv)
+        return Resumen(id, v.entradas.size, nuevos.size, pv, avisos)
+    }
+
+    private fun combinarPendientes(texto: String, v: ValidatedBackup, d: MutableMap<String, Any?>, pv: File, avisos: MutableList<String>) {
+        val delRespaldo = runCatching { PendientesStore.deTexto(texto) }.getOrNull()
+        if (delRespaldo == null) { avisos.add("Las revisiones pendientes del respaldo no se pudieron leer: no se restauraron."); return }
+        val vivo = PendientesStore.archivo(base)
+        if (vivo.exists()) vivo.copyTo(File(pv, PREVIOS), overwrite = true)
+        d["pendientes"] = true; guardarDiario(d)
+        punto("pendientes_copiados")
+        val listas = HashMap<String, List<String>>()
+        for (f in File(base, "playlists").listFiles()?.filter { it.isFile && it.name.endsWith(".json") }.orEmpty())
+            runCatching { PlaylistCodec.parse(f.readText()).uris }.getOrNull()?.let { listas[f.name] = it }
+        val restauradas = v.entradas.keys.filter { it.startsWith("playlists/") }.map { it.removePrefix("playlists/") }.toSet()
+        PendientesStore.guardar(base, PendientesRespaldo.combinar(PendientesStore.cargar(base), delRespaldo, restauradas, listas))
+        punto("pendientes_aplicados")
     }
 
     private fun rawEncode(m: Map<String, Pref>): Map<String, Any?> = m.toSortedMap().mapValues { (_, v) ->
@@ -809,6 +839,11 @@ class RestoreEngine(
             else if (dir !in existia) vivo.deleteRecursively()    // no existía antes: lo que haya es lo restaurado
             // si existía y no está apartada: el renombrado nunca ocurrió, lo vivo es lo original
             punto("revertida:$dir")
+        }
+        if (d["pendientes"] == true) {
+            val vivo = PendientesStore.archivo(base); val copia = File(pv, PREVIOS)
+            File(vivo.path + ".bak").delete()
+            if (copia.exists()) copia.copyTo(vivo, overwrite = true) else vivo.delete()
         }
         val fotoCompleta = File(pv, "ajustes-previos-completo.json")
         if (fotoCompleta.exists()) {
@@ -971,8 +1006,14 @@ object PendientesStore {
     private fun mapa(c: Candidate) = linkedMapOf<String, Any?>("uri" to c.uri, "nombre" to c.nombre, "bytes" to c.bytes, "duracionMs" to c.duracionMs, "huella" to c.huella)
 
     /** Los campos añadidos son todos opcionales: un archivo anterior se lee igual, y uno nuevo lo puede leer la versión anterior. */
-    @Synchronized fun cargar(base: File): List<Pendiente> {
-        val l = AtomicFiles.read(f(base)) { t -> MiniJson.obj(t)["pendientes"] as? List<*> ?: throw BackupException("pendientes", "formato") }?.valor ?: return emptyList()
+    @Synchronized fun cargar(base: File): List<Pendiente> =
+        AtomicFiles.read(f(base)) { t -> crudos(t) }?.valor?.let { interpretar(it) } ?: emptyList()
+
+    fun archivo(base: File): File = f(base)
+    private fun crudos(t: String): List<*> = MiniJson.obj(t)["pendientes"] as? List<*> ?: throw BackupException("pendientes", "formato")
+    fun deTexto(t: String): List<Pendiente> = interpretar(crudos(t))
+
+    private fun interpretar(l: List<*>): List<Pendiente> {
         return l.mapNotNull { x ->
             @Suppress("UNCHECKED_CAST") val o = x as? Map<String, Any?> ?: return@mapNotNull null
             val v = runCatching { Veredicto.valueOf(o["veredicto"] as String) }.getOrNull() ?: return@mapNotNull null
@@ -1006,6 +1047,10 @@ object PendientesStore {
 
     @Synchronized fun guardar(base: File, l: List<Pendiente>) {
         if (l.isEmpty()) { f(base).delete(); File(f(base).path + ".bak").delete(); return }
+        AtomicFiles.write(f(base), aTexto(l), conCopia = true)
+    }
+
+    fun aTexto(l: List<Pendiente>): String {
         val arr = l.map { p ->
             linkedMapOf<String, Any?>("lista" to p.lista, "indice" to p.indice, "uriOriginal" to p.uriOriginal, "nombre" to p.nombre,
                 "veredicto" to p.veredicto.name, "motivo" to p.motivo, "nivel" to p.nivel.name,
@@ -1014,7 +1059,7 @@ object PendientesStore {
                     "titulo" to r.titulo, "artista" to r.artista, "huella" to r.huella) },
                 "anteriores" to p.anteriores.map { mapa(it) }, "solicitada" to p.solicitada, "firma" to p.firma, "copias" to p.copias)
         }
-        AtomicFiles.write(f(base), MiniJson.write(mapOf("version" to 1, "pendientes" to arr), indent = true), conCopia = true)
+        return MiniJson.write(mapOf("version" to 1, "pendientes" to arr), indent = true)
     }
 
     /**
