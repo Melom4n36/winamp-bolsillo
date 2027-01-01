@@ -43,7 +43,7 @@ Encargo: consolidar Kosmofonic como reproductor de uso diario. Se cerraron los s
 
 | Escenario | Causa | Solución | Prueba |
 |---|---|---|---|
-| Registro de restauración ilegible, sin salida | La pantalla no ofrecía ninguna | Archivar el registro (copia antes, con confirmación) y repetir la restauración | `RescateTest` |
+| Registro de restauración ilegible, sin salida | La pantalla no ofrecía ninguna | Archivar el registro con copia comprobada, con confirmación (ver §18) | `RescateTest` |
 | Pendientes o favoritas apartados, sin acceso | Quedaban en almacenamiento privado | Listado y exportación a zip | `RescateTest` |
 | Favoritas de radio parcialmente ilegibles, bloqueadas | Sin opción de recuperación | Elegir copia, principal o vacío viendo cuánto se perdería; se apartan los originales | `RescateTest` |
 | Principal de radio ilegible y se escribía encima usando la copia | No se apartaba el original | Se aparta antes; si no se puede, no se escribe | `RescateTest` |
@@ -95,7 +95,7 @@ Formatos comprobados con conexiones reales: **ninguno** en este encargo. La clas
 | Nivel | Resultado |
 |---|---|
 | Lectura de código | Permisos, compatibilidad de ajustes, Play tras final o error |
-| JVM (Linux) | 710 pruebas en 64 clases, sin fallos, mínimos cumplidos |
+| JVM (Linux) | 717 pruebas en 64 clases, sin fallos, mínimos cumplidos (tras §18) |
 | Sustitutos | 14 de cableado; tipos de `main` y `test` sin errores contra `android.jar` 36 con androidx/Media3 simulados |
 | Gradle, lint, compilación Android | No ejecutado: `dl.google.com` está bloqueado en este entorno |
 | Emulador | No ejecutado: sin SDK, sin imágenes de sistema (mismo bloqueo) y sin virtualización (`/dev/kvm`) |
@@ -103,7 +103,7 @@ Formatos comprobados con conexiones reales: **ninguno** en este encargo. La clas
 | Conexiones reales | Ninguna a emisoras |
 | POCO físico | Nada |
 
-No encontré el antecedente de «Mi Guardarropa» en las conversaciones de este proyecto. Lo que sí hay es un flujo antiguo de emulador en GitHub Actions para Kosmofonic.
+El emulador de «Mi Guardarropa» se ejecutó en tu Lenovo (consta en la documentación de ese repositorio), no en este entorno. De Kosmofonic solo hay un flujo antiguo de emulador en GitHub Actions.
 
 ## 12. Archivos modificados
 
@@ -143,3 +143,31 @@ Pruebas instrumentadas; añadir a favoritas desde Mi música; optimizar avisos d
 4. **Nunca contra tu POCO:** las pruebas conectadas de Gradle pueden desinstalar la app al terminar y borrar sus datos. El script debe exigir que el destino sea un emulador.
 
 HyperOS, Bluetooth y la captura de otras apps seguirán necesitando tu teléfono.
+
+## 18. Corrección del rescate (1 ene 2027, desde `269961f`)
+
+Dos fallos del rescate, hallados en revisión de código:
+
+- La pantalla anunciaba «Registro archivado» sin mirar el resultado de `Backup.recuperar()`.
+- El archivado movía `previo`, `staging` y `merge` uno por uno; un fallo intermedio los dejaba repartidos.
+
+Orden actual (`Rescate.archivarYConfirmar`), con la compuerta cerrada y sin respaldo ni restauración a la vez:
+
+1. Copiar registro, `previo`, `staging` y `merge` a `restauracion/archivado-<fecha>.parcial`.
+2. Comparar cada archivo (tamaño y SHA-256) y solo entonces quitar «.parcial».
+3. Retirar las carpetas originales. El registro se queda.
+4. Comprobar con el motor de restauración, que retira el registro ilegible cuando ya no hay restos.
+5. Anunciar que terminó solo si la comprobación no falló y el registro desapareció. Si no, la compuerta sigue cerrada.
+
+Reintentar crea otra carpeta de archivo; las anteriores no se tocan. No se afirma que se haya deshecho una restauración. Si el proceso muere después del paso 3, al abrir la app el motor retira el registro por su cuenta; la copia ya está completa.
+
+Aparte, reproducido con una prueba: marcar como favorita una canción cuando «★ Favoritas» no tenía datos perdía el nombre y tamaño de la nueva. Corregido.
+
+Pruebas: `RescateTest` (de 9 a 15: cierre simulado en 11 fases, error de escritura en las 6 previas a publicar, copia incompleta, borrado fallido por carpeta, comprobación fallida o que lanza, registro que no desaparece, repetición) y una en `FavoritasTest`.
+
+Límites:
+
+- Se fuerza a disco cada archivo, pero no las carpetas: un corte de energía justo entre publicar y retirar no está cubierto ni probado.
+- El archivado necesita espacio para duplicar esos datos; si no alcanza, no quita nada.
+- Un cierre a media copia deja una carpeta «.parcial» que ocupa espacio (sale en el zip de rescate).
+- La pantalla y sus diálogos no se dibujaron en Android.

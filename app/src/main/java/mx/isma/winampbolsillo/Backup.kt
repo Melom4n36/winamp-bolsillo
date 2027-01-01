@@ -226,6 +226,16 @@ object Backup {
             RestoreEngine.Recuperacion(true, false, "No se pudo comprobar si había una restauración interrumpida (${x.message}).", fallida = true)
         }).also { ColaGuard.trasRecuperar(it.fallida) }   // si falla no se escribe nada; si se logra tras estar cerrada, falta recargar la cola
 
+    /** Archivar un registro ilegible, sin que a la vez corra un respaldo o una restauración. */
+    fun rescatarDiario(context: Context): String {
+        if (!restaurando.compareAndSet(false, true)) return "Hay otra restauración o respaldo en curso. Reintenta al terminar."
+        try {
+            val r = Rescate.archivarYConfirmar(context.filesDir, { recuperar(context) })
+            if (r.terminado) App.recuperacion = null
+            return r.mensaje
+        } finally { restaurando.set(false) }
+    }
+
     // ---------------------------------------------------------------- Reconectar música
 
     /** [missing]: sin archivos con ese nombre o contradichas. [pending]: propuestas que esperan confirmación. Ninguna entrada se cambió. */

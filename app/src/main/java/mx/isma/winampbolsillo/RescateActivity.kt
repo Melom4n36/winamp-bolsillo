@@ -4,7 +4,6 @@ import android.app.AlertDialog
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
@@ -72,12 +71,8 @@ class RescateActivity : ComponentActivity() {
                 "Por eso no restaura, respalda ni guarda cambios.")
             boton("Archivar el registro y seguir") {
                 confirmar("Guarda antes una copia. Esto NO deshace nada: tus listas y ajustes se quedan como están ahora. " +
-                    "El registro y los datos anteriores se mueven a una carpeta de archivo, sin borrarse. Revisa tus listas después.") {
-                    Rescate.archivarDiario(filesDir) ?: run {
-                        Backup.recuperar(this)
-                        "Registro archivado. Cierra y vuelve a abrir Kosmofonic."
-                    }
-                }
+                    "El registro y los datos anteriores se copian a una carpeta de archivo y, solo tras comprobar la copia, " +
+                    "se retiran los originales. Revisa tus listas después.") { Backup.rescatarDiario(this) }
             }
         }
 
@@ -101,8 +96,10 @@ class RescateActivity : ComponentActivity() {
         Thread {
             val r = runCatching(accion).getOrElse { "No se pudo: ${it.message}" }
             runOnUiThread {
-                Toast.makeText(applicationContext, r, Toast.LENGTH_LONG).show()
-                if (!isDestroyed) pintar()
+                if (isDestroyed) return@runOnUiThread
+                pintar()
+                // Un aviso breve recortaría los mensajes de fallo: se muestran completos.
+                AlertDialog.Builder(this).setMessage(r).setPositiveButton("Entendido", null).show()
             }
         }.start()
     }

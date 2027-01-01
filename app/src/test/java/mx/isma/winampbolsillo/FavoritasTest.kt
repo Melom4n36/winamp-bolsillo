@@ -35,4 +35,13 @@ class FavoritasTest {
         assertEquals(listOf(null, "B.wsz"), l.map { it.archivo })
         assertEquals("set", SettingsCodec.TIPOS[CatalogoSkins.CLAVE_FAVORITOS])
     }
+
+    @Test fun una_lista_sin_datos_no_pierde_los_de_la_favorita_nueva() {
+        repo.alternarFavorita("a", null)
+        repo.alternarFavorita("b", TrackMeta("b", "b.mp3", 10))
+        val d = repo.load(PlaylistRepo.FAVORITAS)!!
+        assertEquals(listOf("a", "b"), d.uris)
+        assertEquals("b.mp3", d.pistas?.getOrNull(1)?.nombre)
+        assertNull(d.pistas!![0].nombre)
+    }
 }

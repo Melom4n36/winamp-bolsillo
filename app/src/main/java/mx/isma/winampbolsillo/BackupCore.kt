@@ -1523,6 +1523,13 @@ object ColaGuard {
         } finally { lock.readLock().unlock() }
     }
 
+    /** Cierra, espera a los escritores y ejecuta [bloque]. A diferencia de [congelar], SIGUE cerrada sin recarga pendiente. */
+    fun <T> exclusivo(bloque: () -> T): T {
+        bloquear()
+        lock.writeLock().lock()
+        try { return bloque() } finally { lock.writeLock().unlock() }
+    }
+
     fun <T> congelar(bloque: () -> T): T {
         cerrada = true; esperandoRecarga = false          // primero se cierra la puerta: los escritores nuevos ya no entran
         generacion++

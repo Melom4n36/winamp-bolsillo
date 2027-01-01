@@ -85,20 +85,96 @@ object Rescate {
     fun diarioIlegible(base: File): Boolean =
         diario(base).isFile && runCatching { MiniJson.obj(diario(base).readText()) }.isFailure
 
+    class Archivado(val terminado: Boolean, val mensaje: String)
+
     /**
-     * Mueve el registro dañado y los datos anteriores a `restauracion/archivado-<fecha>/`. No deshace nada: los datos
-     * actuales se quedan como están. Solo se usa si el registro es ilegible y la persona lo confirma.
+     * Archiva el registro ilegible y da por terminado SOLO si la comprobación posterior lo confirma. No deshace ninguna
+     * restauración. El registro no se quita aquí: lo retira el motor ([recuperar]) cuando ya no quedan restos.
+     * Si algo falla, la compuerta queda cerrada y se puede repetir.
      */
-    fun archivarDiario(base: File, ahora: Long = System.currentTimeMillis()): String? {
-        if (!diarioIlegible(base)) return "El registro se puede leer: no hay que archivarlo."
-        val raiz = File(base, "restauracion"); val archivo = File(raiz, "archivado-$ahora")
-        if (!archivo.mkdirs()) return "No pude crear la carpeta de archivo."
-        // El registro se copia primero y se quita al final: si algo falla a medias, no se pierde.
-        runCatching { diario(base).copyTo(File(archivo, "diario.json")) }.getOrNull() ?: return "No pude copiar el registro."
-        for (n in listOf("previo", "staging", "merge")) {
-            val d = File(raiz, n)
-            if (d.exists() && !d.renameTo(File(archivo, n))) return "No pude archivar «$n». No quité el registro."
+    fun archivarYConfirmar(
+        base: File,
+        recuperar: () -> RestoreEngine.Recuperacion,
+        ahora: Long = System.currentTimeMillis(),
+        punto: (String) -> Unit = {},
+        copiar: (File, File) -> Unit = ::copiarFirme,
+        borrar: (File) -> Boolean = { it.deleteRecursively() },
+    ): Archivado {
+        if (!diarioIlegible(base)) return Archivado(false, "El registro se puede leer: no hay que archivarlo.")
+        ColaGuard.exclusivo { archivarDiario(base, ahora, punto, copiar, borrar) }?.let { return Archivado(false, it) }
+        punto("por_confirmar")
+        val problema = try {
+            val r = recuperar()
+            if (r.fallida) r.detalle else if (diario(base).exists()) "El registro dañado sigue ahí." else null
+        } catch (x: Exception) { x.message ?: "error desconocido" }
+        if (problema != null) {
+            ColaGuard.bloquear()
+            return Archivado(false, "La copia de archivo está guardada, pero no pude confirmar que todo quedara en orden: $problema " +
+                "La app sigue protegida. Puedes reintentar.")
         }
-        return if (diario(base).delete()) null else "No pude quitar el registro dañado."
+        return Archivado(true, "Archivé el registro dañado y los datos anteriores. No se deshizo ninguna restauración: " +
+            "revisa tus listas y ajustes. Cierra y vuelve a abrir Kosmofonic.")
+    }
+
+    /**
+     * Copia el registro y los datos anteriores a `restauracion/archivado-<fecha>.parcial`, compara cada archivo y solo con
+     * la copia completa (ya sin «.parcial») retira los originales. El registro se queda. Devuelve null o el problema.
+     * Una copia «.parcial» que dejó un cierre a medias no se toca: sus originales nunca se retiraron.
+     */
+    private fun archivarDiario(
+        base: File, ahora: Long, punto: (String) -> Unit, copiar: (File, File) -> Unit, borrar: (File) -> Boolean,
+    ): String? {
+        val raiz = File(base, "restauracion")
+        var nombre = "archivado-$ahora"; var n = 0
+        while (File(raiz, nombre).exists() || File(raiz, "$nombre.parcial").exists()) nombre = "archivado-$ahora-${++n}"
+        val parcial = File(raiz, "$nombre.parcial")
+        val origenes = listOf("diario.json", "previo", "staging", "merge").map { File(raiz, it) }.filter { it.exists() }
+        try {
+            if (!parcial.mkdirs()) return "No pude crear la carpeta de archivo. No quité nada."
+            punto("creada")
+            for (o in origenes) { copiarArbol(o, File(parcial, o.name), copiar); punto("copiado:${o.name}") }
+            for (o in origenes) if (!iguales(o, File(parcial, o.name))) throw java.io.IOException("la copia de «${o.name}» no coincide")
+            punto("verificada")
+            if (!parcial.renameTo(File(raiz, nombre))) throw java.io.IOException("no pude cerrar la copia")
+        } catch (x: Exception) {
+            parcial.deleteRecursively()          // es la copia de este intento; los originales siguen completos
+            return "No pude hacer la copia completa (${x.message}). No quité nada; puedes reintentar."
+        }
+        punto("publicada")
+        for (o in origenes) {
+            if (o.name == "diario.json") continue
+            if (!runCatching { borrar(o) }.getOrDefault(false) || o.exists())
+                return "La copia completa está guardada, pero no pude retirar «${o.name}». La protección sigue puesta; puedes reintentar."
+            punto("retirado:${o.name}")
+        }
+        return null
+    }
+
+    private fun copiarFirme(origen: File, destino: File) {
+        java.io.FileOutputStream(destino).use { o -> origen.inputStream().use { it.copyTo(o) }; o.flush(); o.fd.sync() }
+    }
+
+    private fun copiarArbol(origen: File, destino: File, copiar: (File, File) -> Unit) {
+        if (!origen.isDirectory) { copiar(origen, destino); return }
+        if (!destino.isDirectory && !destino.mkdirs()) throw java.io.IOException("no pude crear «${destino.name}»")
+        val hijos = origen.listFiles() ?: throw java.io.IOException("no pude leer «${origen.name}»")
+        for (h in hijos) copiarArbol(h, File(destino, h.name), copiar)
+    }
+
+    private fun iguales(a: File, b: File): Boolean {
+        if (a.isDirectory) {
+            val ha = a.list()?.sorted() ?: return false
+            return b.isDirectory && ha == b.list()?.sorted() && ha.all { iguales(File(a, it), File(b, it)) }
+        }
+        return b.isFile && a.length() == b.length() && huella(a).contentEquals(huella(b))
+    }
+
+    private fun huella(f: File): ByteArray {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { i ->
+            val buf = ByteArray(64 * 1024)
+            while (true) { val n = i.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+        }
+        return md.digest()
     }
 }

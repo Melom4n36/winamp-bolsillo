@@ -554,3 +554,14 @@ Los registros de restauración anteriores siguen valiendo. Pruebas nuevas: `Reve
 Cerrados en código los límites de recuperación (registro ilegible, pendientes y favoritas apartados, principal de radio sin apartar, identificadores repetidos, pedidos perdidos al destruirse la pantalla). Añadidas favoritas de canciones y skins, mapa de radio y regiones por tandas. Radio HTTP bloqueada: exigiría una excepción global. Detalle, evidencia y riesgos en `docs/dictamen-consolidacion-kosmofonic.md`.
 
 **Ejecutado:** 710 pruebas JVM en 64 clases, 14 de cableado y tipos con sustitutos. **No ejecutado:** Windows, Gradle, lint, Robolectric, APK, emulador ni teléfono.
+
+## 20. Corrección del rescate (1 ene 2027, desde `269961f`)
+
+| Hallazgo | Corrección | Prueba |
+|---|---|---|
+| El rescate anunciaba éxito sin mirar el resultado de la recuperación | Solo termina si la comprobación lo confirma y el registro desaparece; si no, compuerta cerrada | `RescateTest` |
+| Archivado por movimientos sueltos, no reanudable | Copia completa comparada antes de retirar originales; el registro se quita al final; se puede repetir | `RescateTest` |
+| Primera favorita con datos en una lista sin ellos: se perdían | Las anteriores quedan en blanco y la nueva conserva los suyos | `FavoritasTest` (fallaba antes) |
+
+**Ejecutado:** 717 pruebas JVM en 64 clases, 14 de cableado y tipos con sustitutos. **No ejecutado:** Windows, Gradle, lint, Robolectric, APK, emulador ni teléfono. Límites en el §18 del dictamen.
+

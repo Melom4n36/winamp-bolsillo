@@ -381,7 +381,9 @@ class PlaylistRepo(private val dir: File, private val base: File? = null, privat
         val estaba = uri in d.uris
         val quedan = d.uris.indices.filter { d.uris[it] != uri }
         val uris = if (estaba) quedan.map { d.uris[it] } else d.uris + uri
-        val pistas = alineadas?.let { p -> if (estaba) quedan.map { p[it] } else p + (meta ?: TrackMeta(uri)) }
+        // Lista sin datos: si la nueva sí los trae, las anteriores quedan en blanco y no se pierden los suyos.
+        val conocidas = alineadas ?: if (!estaba && meta != null) Reconocimiento.alinear(d.uris, d.pistas) else null
+        val pistas = conocidas?.let { p -> if (estaba) quedan.map { p[it] } else p + (meta ?: TrackMeta(uri)) }
         AtomicFiles.write(f, PlaylistCodec.write(PlaylistDoc(d.nombre ?: FAVORITAS, uris, 0, 0, pistas, d.extra)), conCopia = true)
         if (estaba) ResultadoFavorita.QUITADA else ResultadoFavorita.ANADIDA
     }
