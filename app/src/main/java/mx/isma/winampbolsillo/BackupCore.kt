@@ -236,7 +236,7 @@ object SettingsCodec {
         "autoSaver" to "b", "beatBoost" to "f", "collection" to "s", "firstMusicAsked" to "b", "hardCuts" to "b",
         "keepScreen" to "b", "needReconnect" to "b", "presetSeconds" to "f", "quality" to "s", "remaining" to "b",
         "showViz" to "b", "shuffle" to "b", "skin" to "s", "stopOnSwipe" to "b", "favorites" to "set",
-        "eqProtect" to "b",
+        "eqProtect" to "b", "modo" to "s", "deckEscena" to "s",
     )
 
     private val CLAVE = Regex("[A-Za-z0-9_.\\-]{1,100}")

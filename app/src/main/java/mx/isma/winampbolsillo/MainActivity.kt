@@ -99,6 +99,18 @@ class MainActivity : ComponentActivity() {
     private var lastCapture = false
     private var autoReason: String? = null
 
+    // ---------- Modo Deck: otra presentación de la MISMA sesión, cola y ecualizador ----------
+    private var modo = ModoPantalla.CLASICO
+    private var escena = EscenaDeck.PORTADA
+    private var actividadVisible = false
+    private lateinit var deck: DeckVista
+    private lateinit var deckCola: DeckCola
+    private lateinit var deckPortada: DeckPortada
+    private lateinit var deckLado: LinearLayout
+    private val deckSolicitud = SolicitudPorCancion()
+    private var ficha: FichaCancion? = null
+    private var eqDialogo: android.app.AlertDialog? = null
+
     private val prefs by lazy { getSharedPreferences("winamp", MODE_PRIVATE) }
 
     // ---------- Selección de música ----------
@@ -300,6 +312,9 @@ class MainActivity : ComponentActivity() {
         viz.boost.amount = prefs.getFloat("beatBoost", 0f)
         viz.quality = chosenQuality()
         vizFrame.addView(viz, FrameLayout.LayoutParams(MATCH, MATCH))
+        // La portada de Deck tapa a MilkDrop en el mismo hueco: así el visualizador no se mueve ni se reinicia.
+        deckPortada = DeckPortada(this).apply { visibility = View.GONE }
+        vizFrame.addView(deckPortada, FrameLayout.LayoutParams(MATCH, MATCH))
 
         banner = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 14f; setShadowLayer(4f, 0f, 0f, Color.BLACK)
@@ -329,6 +344,11 @@ class MainActivity : ComponentActivity() {
         panel = buildPanel()
         sideCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         sideScroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); isFillViewport = true; addView(sideCol) }
+        modo = ModoPantalla.de(prefs.getString(ModoPantalla.CLAVE, null))
+        escena = EscenaDeck.de(prefs.getString(EscenaDeck.CLAVE, null))
+        deck = DeckVista(this, deckHost)
+        deckCola = DeckCola(this, deckColaHost)
+        deckLado = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(vizFrame, LinearLayout.LayoutParams(MATCH, 0, 1f))
         setContentView(root)
         panelsShown = !isLandscape() // en horizontal se empieza viendo MilkDrop completo
@@ -402,7 +422,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         Diagnostics.onActivityStart(this)
         AudioTap.enabled = true
-        viz.active = plPanel.visibility != View.VISIBLE && prefs.getBoolean("showViz", true)
+        actividadVisible = true
+        actualizarEscenario()
         ui.post(ticker)
     }
 
@@ -424,7 +445,7 @@ class MainActivity : ComponentActivity() {
             .setMessage("Elige tus canciones para empezar. \"Mi música\" muestra todo lo que tienes en el celular, " +
                 "ordenado por artista, álbum y carpeta.")
             .setPositiveButton("Mi música") { _, _ -> openLibrary.launch(Intent(this, LibraryActivity::class.java)) }
-            .setNeutralButton("Otras formas") { _, _ -> showAddMenu(mainWin, append = false) }
+            .setNeutralButton("Otras formas") { _, _ -> showAddMenu(ancla(), append = false) }
             .setNegativeButton("Después", null)
             .show()
     }
@@ -451,7 +472,9 @@ class MainActivity : ComponentActivity() {
         val showViz = prefs.getBoolean("showViz", true)
         viz.visibility = if (showViz) View.VISIBLE else View.GONE
         vizFrameRef.setBackgroundColor(if (showViz) Color.BLACK else K.CREMA)
-        viz.active = showViz && plPanel.visibility != View.VISIBLE
+        val guardado = ModoPantalla.de(prefs.getString(ModoPantalla.CLAVE, null))
+        if (guardado != modo) cambiarModo(guardado)     // por ejemplo, tras restaurar un respaldo
+        actualizarEscenario()
         refreshToggles()
         updatePlayState()
     }
@@ -506,6 +529,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         // MilkDrop deja de dibujarse, pero la captura en vivo sigue alimentando AudioTap.
+        actividadVisible = false
         viz.active = false
         AudioTap.enabled = CaptureService.active
         ui.removeCallbacks(ticker)
@@ -515,6 +539,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        eqDialogo?.dismiss()
+        deckCola.cerrar()
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
@@ -567,9 +593,11 @@ class MainActivity : ComponentActivity() {
         override fun onIsPlayingChanged(isPlaying: Boolean) = updatePlayState()
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             updateTitle(); plPanel.refresh(); saveQueue(force = true)
+            deckCola.refrescar(); actualizarDeck()
         }
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
             plPanel.refresh(); saveQueue(force = true)
+            deckCola.refrescar(); actualizarDeck()
         }
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) { plPanel.refresh() }
     }
@@ -604,7 +632,9 @@ class MainActivity : ComponentActivity() {
                 setCaptureUi(lastCapture)
                 if (!lastCapture) { mainWin.title = "KOSMOFONIC"; updateTitle() }
                 updatePlayState()
+                actualizarEscenario()
             }
+            actualizarDeck()
             if (tick % 40 == 0) applyQuality(announce = true) // cada ~10 s: batería y temperatura
             if (tick % 4 == 0) { refreshSleep(); refreshOverlay() }
             ui.postDelayed(this, 250)
@@ -952,7 +982,7 @@ class MainActivity : ComponentActivity() {
     // ---------- Ecualizador ----------
     private val eqListener = object : EqWindowView.Listener {
         override fun onEqChanged() { EqSettings.save(this@MainActivity); describirEq() }
-        override fun onClose() = mainListener.onEq()
+        override fun onClose() { val d = eqDialogo; if (d != null) d.dismiss() else mainListener.onEq() }
         override fun onPresets(anchor: View) {
             // Diálogo de una sola elección: marca el preset que está puesto (ninguno si el ajuste es manual).
             val nombres = EqSettings.PRESETS.map { it.first }.toTypedArray()
@@ -980,7 +1010,7 @@ class MainActivity : ComponentActivity() {
         val show = plPanel.visibility != View.VISIBLE
         plPanel.visibility = if (show) View.VISIBLE else View.GONE
         mainWin.plOn = show
-        viz.active = !show && prefs.getBoolean("showViz", true) // con la lista encima, MilkDrop deja de dibujarse
+        actualizarEscenario() // con la lista encima, MilkDrop deja de dibujarse
         if (!show) plPanel.clearSearch()
         cerrarListaAtras.isEnabled = show   // atrás cierra la lista solo mientras está visible
         mainWin.invalidate()
@@ -1446,6 +1476,8 @@ class MainActivity : ComponentActivity() {
         presetText.text = name
         presetCat.text = library.categoryOf(i).uppercase()
         ovPreset.text = name
+        // Con la portada de Deck encima del visualizador, el nombre del preset no tiene qué anunciar.
+        if (modo == ModoPantalla.DECK && deckPortada.visibility == View.VISIBLE) return
         banner.text = "${library.categoryOf(i)} · $name"
         banner.animate().cancel()
         banner.alpha = 1f
@@ -1494,8 +1526,10 @@ class MainActivity : ComponentActivity() {
     private fun isLandscape() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     private fun arrange() {
-        for (v in listOf<View>(topPanel, panel, sideScroll)) (v.parent as? ViewGroup)?.removeView(v)
-        if (isLandscape()) {
+        for (v in listOf<View>(topPanel, panel, sideScroll, deck.cabecera, deck.controles, deckLado)) (v.parent as? ViewGroup)?.removeView(v)
+        root.setBackgroundColor(if (modo == ModoPantalla.DECK) Bar.FONDO else Color.BLACK)
+        if (modo == ModoPantalla.DECK) arrangeDeck()
+        else if (isLandscape()) {
             root.orientation = LinearLayout.HORIZONTAL
             sideCol.addView(topPanel, LinearLayout.LayoutParams(MATCH, WRAP))
             sideCol.addView(panel, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -1512,7 +1546,26 @@ class MainActivity : ComponentActivity() {
         applyInsets()
     }
 
+    /** Vertical: cabecera, escenario y controles. Horizontal: escenario a la izquierda y el resto a la derecha. */
+    private fun arrangeDeck() {
+        // Los pesos reparten el alto: con letra grande los controles se desplazan, no empujan fuera al escenario.
+        if (isLandscape()) {
+            root.orientation = LinearLayout.HORIZONTAL
+            deckLado.addView(deck.cabecera, LinearLayout.LayoutParams(MATCH, WRAP))
+            deckLado.addView(deck.controles, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            val w = (resources.displayMetrics.widthPixels * 0.5f).toInt().coerceAtMost(dp(440))
+            root.addView(deckLado, LinearLayout.LayoutParams(w, MATCH))
+            vizFrameRef.layoutParams = LinearLayout.LayoutParams(0, MATCH, 1f)
+        } else {
+            root.orientation = LinearLayout.VERTICAL
+            root.addView(deck.cabecera, 0, LinearLayout.LayoutParams(MATCH, WRAP))
+            root.addView(deck.controles, LinearLayout.LayoutParams(MATCH, 0, 0.52f))
+            vizFrameRef.layoutParams = LinearLayout.LayoutParams(MATCH, 0, 0.48f)
+        }
+    }
+
     private fun applyPanelVisibility() {
+        if (modo == ModoPantalla.DECK) { if (::overlay.isInitialized) applyInsets(); return }
         val v = if (panelsShown) View.VISIBLE else View.GONE
         if (isLandscape()) {
             sideScroll.visibility = v
@@ -1527,6 +1580,15 @@ class MainActivity : ComponentActivity() {
 
     private fun applyInsets() {
         val b = bars
+        if (modo == ModoPantalla.DECK) {
+            val horizontal = isLandscape()
+            deckLado.setPadding(0, if (horizontal) b.top else 0, if (horizontal) b.right else 0, if (horizontal) b.bottom else 0)
+            deck.cabecera.setPadding(dp(10) + if (horizontal) 0 else b.left, dp(6) + if (horizontal) 0 else b.top,
+                dp(10) + if (horizontal) 0 else b.right, dp(2))
+            deck.controles.setPadding(if (horizontal) 0 else b.left, 0, if (horizontal) 0 else b.right, if (horizontal) 0 else b.bottom)
+            banner.setPadding(dp(12), dp(8), dp(12), dp(8))
+            return
+        }
         if (isLandscape()) {
             sideCol.setPadding(b.left, b.top, 0, b.bottom)
             topPanel.setPadding(dp(4), dp(4), dp(4), dp(2))
@@ -1549,7 +1611,7 @@ class MainActivity : ComponentActivity() {
         panelsShown = !isLandscape()
         hideOverlayNow()
         arrange()
-        if (isLandscape()) pokeOverlay() // que se note la barra la primera vez
+        if (isLandscape() && modo == ModoPantalla.CLASICO) pokeOverlay() // que se note la barra la primera vez
     }
 
     /** Mensaje breve sobre el visual (el mismo letrero que muestra el nombre del preset). */
@@ -1601,6 +1663,10 @@ class MainActivity : ComponentActivity() {
         }
         prow.addView(favBtn, LinearLayout.LayoutParams(dp(44), dp(48)))
         prow.addView(lockBtn, LinearLayout.LayoutParams(dp(44), dp(48)))
+        prow.addView(BarButton(this, R.drawable.ic_k_deck, "Deck", compact = true).apply {
+            contentDescription = "Cambiar a modo Deck"
+            setOnClickListener { cambiarModo(ModoPantalla.DECK) }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         p.addView(prow)
 
         // Fila de herramientas
@@ -1759,12 +1825,177 @@ class MainActivity : ComponentActivity() {
 
     /** Toque al centro de MilkDrop. Vertical: esconde/muestra las barras. Horizontal: ver arriba. */
     private fun onCenterTap() {
+        if (modo == ModoPantalla.DECK) return      // en Deck los controles están siempre a la vista
         if (!isLandscape()) { togglePanel(); return }
         when {
             panelsShown -> { panelsShown = false; applyPanelVisibility() } // de la columna a pantalla completa
             overlay.visibility == View.VISIBLE -> hideOverlayNow()
             else -> pokeOverlay()
         }
+    }
+
+    // ---------- Modo Deck ----------
+    private fun ancla(): View = if (modo == ModoPantalla.DECK) deck.cabecera else mainWin
+
+    /** Cambiar de modo solo reacomoda la pantalla: no toca la reproducción, la cola, el EQ ni la skin. */
+    private fun cambiarModo(nuevo: ModoPantalla) {
+        if (nuevo == modo) return
+        if (plPanel.visibility == View.VISIBLE) togglePlaylist()
+        eqDialogo?.dismiss()
+        deckCola.cerrar()
+        hideOverlayNow()
+        modo = nuevo
+        prefs.edit { putString(ModoPantalla.CLAVE, nuevo.name) }
+        if (nuevo == ModoPantalla.CLASICO) panelsShown = !isLandscape()
+        arrange()
+        actualizarEscenario()
+        actualizarDeck()
+    }
+
+    private fun actualizarEscenario() {
+        val mostrarVisual = prefs.getBoolean("showViz", true)
+        val efectiva = DeckModelo.escenaEfectiva(escena, CaptureService.active, mostrarVisual)
+        deckPortada.visibility = if (modo == ModoPantalla.DECK && efectiva == EscenaDeck.PORTADA) View.VISIBLE else View.GONE
+        viz.active = DeckModelo.vizDebeDibujar(actividadVisible, mostrarVisual, plPanel.visibility == View.VISIBLE,
+            modo, escena, CaptureService.active)
+    }
+
+    /** Datos de la canción actual. Lo que llegue tarde de una anterior se descarta ([deckSolicitud]). */
+    private fun actualizarDeck() {
+        if (modo != ModoPantalla.DECK) return
+        val c = controller
+        val uri = c?.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }
+        if (deckSolicitud.cambiaA(uri)) { ficha = null; deckPortada.imagen = null }
+        if (uri != null) deckSolicitud.pedir()?.let { turno ->
+            DeckMetadatos.cargar(this, uri, { deckSolicitud.vigente(turno) }) { f ->
+                ficha = f
+                deckPortada.imagen = f.portada
+                actualizarDeck()
+            }
+        }
+        val capturando = CaptureService.active
+        val duracion = c?.duration ?: 0L
+        val buscable = c != null && c.isCurrentMediaItemSeekable && c.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        val mostrarVisual = prefs.getBoolean("showViz", true)
+        deck.actualizar(EstadoVistaDeck(
+            titulo = when {
+                capturando -> CaptureService.status.title
+                uri == null -> "Kosmofonic"
+                else -> ficha?.titulo ?: TrackInfo.fileName(this, uri)
+            },
+            artista = if (capturando) null else ficha?.artista,
+            album = if (capturando) null else ficha?.album,
+            estado = if (capturando) "Visualizando otra app" else DeckModelo.estado(
+                hayCancion = uri != null, sonando = c?.isPlaying == true,
+                cargando = c?.playbackState == Player.STATE_BUFFERING, quiereSonar = c?.playWhenReady == true,
+                hayError = c?.playerError != null, enVivo = false),
+            progreso = DeckModelo.progreso(c?.currentPosition ?: 0L, if (capturando) 0L else duracion, buscable, false),
+            hayCancion = uri != null,
+            // El botón sigue la intención (también mientras carga); la línea de estado dice lo que de verdad pasa.
+            sonando = c != null && c.playWhenReady && c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED,
+            enVivo = false,
+            azar = c?.shuffleModeEnabled == true,
+            repetir = c != null && c.repeatMode != Player.REPEAT_MODE_OFF,
+            volumen = c?.volume ?: 1f,
+            eq = DeckModelo.etiquetaEq(
+                EqSettings.PRESETS.getOrNull(PresetActual.indice(EqSettings.gainsDb, EqSettings.preampDb))?.first, EqSettings.enabled),
+            escena = DeckModelo.escenaEfectiva(escena, capturando, mostrarVisual),
+            hayVisual = mostrarVisual && !capturando,
+        ))
+    }
+
+    private fun marcaActual(): String? = controller?.let { c -> c.currentMediaItem?.let { "${c.currentMediaItemIndex}|${it.mediaId}" } }
+
+    private val deckHost = object : DeckVista.Host {
+        override fun anterior() = anteriorCombinado()
+        override fun playPausa() {
+            val c = controller ?: return
+            if (c.playWhenReady && c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED) c.pause()
+            else if (c.mediaItemCount == 0) showAddMenu(ancla(), append = false)
+            else {
+                if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                if (c.playbackState == Player.STATE_ENDED) c.seekTo(0)
+                stopped = false
+                c.play()
+            }
+        }
+        override fun siguiente() { controller?.seekToNextMediaItem() }
+        override fun azar() = mainListener.onShuffle()
+        override fun repetir() = mainListener.onRepeat()
+        override fun marcaDeCancion() = marcaActual()
+        override fun buscar(fraccion: Float, marca: String?) {
+            val c = controller ?: return
+            // Si la canción cambió mientras se arrastraba, no se salta dentro de la nueva.
+            if (marca == null || marca != marcaActual() || c.duration <= 0 || !c.isCurrentMediaItemSeekable) return
+            c.seekTo((c.duration * fraccion.coerceIn(0f, 1f).toDouble()).toLong())
+        }
+        override fun volumen(v: Float) { mainListener.onVolume(v) }
+        override fun modoClasico() = cambiarModo(ModoPantalla.CLASICO)
+        override fun escena() {
+            escena = if (escena == EscenaDeck.PORTADA) EscenaDeck.VISUAL else EscenaDeck.PORTADA
+            prefs.edit { putString(EscenaDeck.CLAVE, escena.name) }
+            actualizarEscenario(); actualizarDeck()
+        }
+        override fun cola() = deckCola.abrir()
+        override fun biblioteca() { openLibrary.launch(Intent(this@MainActivity, LibraryActivity::class.java)) }
+        override fun playlists() { openPlaylists.launch(Intent(this@MainActivity, PlaylistsActivity::class.java)) }
+        override fun ecualizador() = abrirEqDeck()
+        override fun mas(ancla: View) = menuDeck(ancla)
+    }
+
+    private val deckColaHost = object : DeckCola.Host {
+        override fun uris() = currentUris()
+        override fun indiceActual() = controller?.currentMediaItemIndex ?: -1
+        override fun reproducir(i: Int) { plHost.play(i) }
+        override fun menuDe(i: Int, ancla: View) = plHost.onLongPress(i, ancla)
+        override fun anadir(ancla: View) = showAddMenu(ancla, append = true)
+        override fun guardarComoPlaylist() = askSaveList()
+        override fun vaciar() = confirmarVaciado()
+        override fun cambio() = colaCambio()
+    }
+
+    /** El mismo ecualizador del modo clásico, prestado a un diálogo: no hay un segundo juego de controles ni de valores. */
+    private fun abrirEqDeck() {
+        if (eqDialogo != null) return
+        val posicion = topPanel.indexOfChild(eqWin)
+        if (posicion < 0) return
+        val visibilidad = eqWin.visibility
+        topPanel.removeView(eqWin)
+        eqWin.visibility = View.VISIBLE
+        val caja = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Bar.FONDO) }
+        caja.addView(eqWin, LinearLayout.LayoutParams(MATCH, WRAP))
+        val d = android.app.AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply { addView(caja) })
+            .setPositiveButton("Cerrar", null)
+            .create()
+        d.setOnDismissListener {
+            caja.removeView(eqWin)
+            eqWin.visibility = visibilidad
+            topPanel.addView(eqWin, posicion, LinearLayout.LayoutParams(MATCH, WRAP))
+            eqDialogo = null
+            actualizarDeck()
+        }
+        eqDialogo = d
+        d.show()
+        d.window?.setLayout(MATCH, WRAP)
+    }
+
+    private fun menuDeck(anchor: View) {
+        val m = PopupMenu(this, anchor)
+        val opciones = listOf(
+            "Añadir canciones al final" to { showAddMenu(anchor, append = true) },
+            "Revisar canciones pendientes de la cola" to { revisarCola() },
+            "Temporizador para dormir" to { showSleepMenu(anchor) },
+            (if (CaptureService.active) "Dejar de visualizar otra app" else "Visualizar otra app") to { toggleCapture() },
+            "Colección de presets" to { showCollectionMenu(anchor) },
+            "Marcar o quitar el preset de favoritos" to { toggleFavorite() },
+            "Calidad del visualizador: ${viz.quality.label}" to { qBtn.performClick(); Unit },
+            "Skin del modo clásico" to { showSkinMenu(anchor) },
+            "Ajustes" to { openSettings.launch(Intent(this, SettingsActivity::class.java)) },
+        )
+        opciones.forEachIndexed { i, o -> m.menu.add(0, i, i, o.first) }
+        m.setOnMenuItemClickListener { item -> opciones.getOrNull(item.itemId)?.second?.invoke(); true }
+        m.show()
     }
 
     // ---------- Utilidades ----------
