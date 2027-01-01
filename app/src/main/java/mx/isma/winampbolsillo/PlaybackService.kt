@@ -483,6 +483,8 @@ class PlaybackService : MediaLibraryService() {
 
         override fun volverAMiMusica(): String? {
             val p = exo ?: return "El reproductor no está listo"
+            // Volver también cancela una emisora que todavía se estuviera preparando.
+            ++pedidoRadio
             if (!sonandoRadio()) return null
             PuertaCola.motivoParaNoCambiar { ColaGuard.completarRecarga(::recargarDeDisco) }?.let { return it }
             // Si el archivo está y no se puede leer, no se vacía nada encima de él.

@@ -367,7 +367,8 @@ class MainActivity : ComponentActivity() {
         setupGestures()
         refreshToggles()
         connectPlayer()
-        handleViewIntent(intent)
+        appendNext = savedInstanceState?.getBoolean(ESTADO_SUMAR) ?: false
+        if (AperturaExterna.esPedidoNuevo(savedInstanceState != null, intent?.flags ?: 0)) handleViewIntent(intent)
         if (!WelcomeActivity.isDone(prefs)) startActivity(Intent(this, WelcomeActivity::class.java))
         else Thread({
             // Primero se leen los cierres que registró Android (MilkDrop, congelamientos), luego se ofrece el reporte
@@ -400,6 +401,12 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton("Compartir") { _, _ -> CrashLog.share(this, f.readText()) }
             .setNegativeButton("Ahora no", null)
             .show()
+    }
+
+    // El selector de archivos puede volver a una pantalla recreada: sin esto, «añadir» terminaba reemplazando la lista.
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(ESTADO_SUMAR, appendNext)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -801,19 +808,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** «Play» desde cualquier control: prepara el reproductor si hace falta (ver [Arranque]). */
+    private fun sonar(c: MediaController) {
+        val estado = c.playbackState
+        if (Arranque.preparar(estado)) c.prepare()
+        if (Arranque.volverAlInicio(estado)) c.seekTo(0)
+        stopped = false
+        c.play()
+    }
+
     private val mainListener = object : MainWindowView.Listener {
         override fun onPrev() { if (enRadio()) toast(SIN_SALTOS) else anteriorCombinado() }
         override fun onPlay() {
             val c = controller ?: return
             if (c.mediaItemCount == 0) { showAddMenu(mainWin, append = false); return }
-            if (c.playbackState == Player.STATE_IDLE && enRadio()) c.prepare()
             if (stopped) c.seekTo(0)
-            stopped = false
-            c.play()
+            sonar(c)
         }
         override fun onPause() {
             // En directo, pausar también mientras conecta.
-            controller?.let { if (it.isPlaying || (enRadio() && it.playWhenReady)) it.pause() else if (!stopped) it.play() }
+            controller?.let { if (it.isPlaying || (enRadio() && it.playWhenReady)) it.pause() else if (!stopped) sonar(it) }
         }
         override fun onStop() { controller?.let { it.pause(); it.seekTo(0) }; stopped = true }
         override fun onNext() { if (enRadio()) toast(SIN_SALTOS) else controller?.seekToNextMediaItem() }
@@ -1065,7 +1079,7 @@ class MainActivity : ComponentActivity() {
         override fun currentIndex() = controller?.currentMediaItemIndex ?: -1
         override fun play(i: Int) {
             val c = controller ?: return
-            c.seekTo(i, 0); stopped = false; c.play()
+            c.seekTo(i, 0); sonar(c)
         }
         override fun onClose() = togglePlaylist()
 
@@ -1838,13 +1852,13 @@ class MainActivity : ComponentActivity() {
         }
         fun icon(res: Int, desc: String, accent: Int = K.TURQUESA, act: () -> Unit) =
             BarButton(this, res, "", accent).apply { contentDescription = desc; setOnClickListener { act(); pokeOverlay() } }
-        o.addView(icon(R.drawable.ic_k_player_skip_back, "Reiniciar o canción anterior") { anteriorCombinado() }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        o.addView(icon(R.drawable.ic_k_player_skip_back, "Reiniciar o canción anterior") { mainListener.onPrev() }, LinearLayout.LayoutParams(dp(46), dp(46)))
         ovPlay = icon(R.drawable.ic_k_player_play_f, "Reproducir o pausar") {
             val c = controller ?: return@icon
-            if (c.isPlaying) c.pause() else { stopped = false; c.play() }
+            if (c.isPlaying) c.pause() else sonar(c)
         }
         o.addView(ovPlay, LinearLayout.LayoutParams(dp(46), dp(46)))
-        o.addView(icon(R.drawable.ic_k_player_skip_forward, "Canción siguiente") { controller?.seekToNextMediaItem() }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        o.addView(icon(R.drawable.ic_k_player_skip_forward, "Canción siguiente") { mainListener.onNext() }, LinearLayout.LayoutParams(dp(46), dp(46)))
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(10), 0) }
         ovTitle = TextView(this).apply { setTextColor(K.CREMA); textSize = 14f; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
         ovPreset = TextView(this).apply { setTextColor(K.TURQUESA); textSize = 11f; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
@@ -1976,12 +1990,7 @@ class MainActivity : ComponentActivity() {
             val c = controller ?: return
             if (c.playWhenReady && c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED) c.pause()
             else if (c.mediaItemCount == 0) showAddMenu(ancla(), append = false)
-            else {
-                if (c.playbackState == Player.STATE_IDLE) c.prepare()
-                if (c.playbackState == Player.STATE_ENDED) c.seekTo(0)
-                stopped = false
-                c.play()
-            }
+            else sonar(c)
         }
         override fun siguiente() { controller?.seekToNextMediaItem() }
         override fun azar() = mainListener.onShuffle()
@@ -2136,6 +2145,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val AVISO_RADIO = "Estás en la radio: toca «Volver a mi música» para cambiar tu lista."
+        private const val ESTADO_SUMAR = "sumarAlFinal"
         private const val SIN_SALTOS = "En directo no hay anterior ni siguiente."
         /** Tope al importar una skin (los .wsz, incluso con capa HD, son pequeños); evita cargar un archivo enorme. */
         private const val MAX_SKIN_BYTES = 16 * 1024 * 1024

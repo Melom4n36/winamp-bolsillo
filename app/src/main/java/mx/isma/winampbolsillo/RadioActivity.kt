@@ -408,6 +408,13 @@ class RadioActivity : ComponentActivity() {
 
     private fun volver() {
         sintonias.cancelar(); conectando = null
+        if (!RadioReglas.esRadio(control?.currentMediaItem?.mediaId)) {
+            // Todavía no había entrado la emisora: tu música sigue como estaba (no se pausa ni se mueve).
+            PlaybackService.radio?.volverAMiMusica()
+            toast("Cancelé la conexión con la emisora. Tu música sigue como estaba.")
+            actualizarTira()
+            return
+        }
         val problema = PlaybackService.radio?.volverAMiMusica()
         if (problema != null) toast(problema) else toast("Saliste de la radio. Tu música quedó en pausa donde la dejaste.")
         actualizarTira()

@@ -802,6 +802,17 @@ class BackupCoreTest {
 
     // ================================================================= Conteo e informe de la restauración (seguimiento EXP 56)
 
+    @Test fun cadaAjusteQueEscribeLaAppTieneSuTipo() {
+        val esperados = mapOf("eqOn" to "b", "eqPre" to "f", "balance" to "f", "rgMode" to "s", "audioShuffle" to "b",
+            "audioRepeatAll" to "b", "audioVolumen" to "f", "radioAviso" to "b", "welcomeVersion" to "i") +
+            (0 until 10).associate { "eq$it" to "f" }
+        for ((k, t) in esperados) assertEquals(k, t, SettingsCodec.TIPOS[k])
+        // Un tipo equivocado (respaldo alterado) se rechaza en vez de guardarse y cerrar la app al leerlo.
+        val p = SettingsCodec.parse("""{"app":"Kosmofonic","version":2,"prefs":{"welcomeVersion":{"t":"s","v":"x"},"eqOn":{"t":"b","v":true}}}""")
+        assertEquals(setOf("eqOn"), p.valores.keys)
+        assertEquals(1, p.rechazadas.size)
+    }
+
     /** ajustes.json como lo escribía la exportación v1 (sin filtrar nada): {app, version:1, prefs:{clave:{t,v}}}. */
     private fun ajustesV1Crudo(prefs: Map<String, Map<String, Any?>>) =
         MiniJson.write(mapOf("app" to "Kosmofonic", "version" to 1, "prefs" to prefs), indent = true)
@@ -811,7 +822,10 @@ class BackupCoreTest {
     /** Las claves conocidas + [otras] genéricas + las [locales] indicadas = total de claves del respaldo. */
     private fun clavesV1(locales: List<String>, total: Int): Map<String, Map<String, Any?>> {
         val m = LinkedHashMap<String, Map<String, Any?>>()
-        for ((k, t) in SettingsCodec.TIPOS) m[k] = when (t) { "b" -> b(true); "f" -> mapOf("t" to "f", "v" to 8.0); "s" -> s("x"); else -> mapOf("t" to "set", "v" to listOf("a")) }
+        // Las claves que ganaron tipo después entran aquí como genéricas: los totales de estos casos no cambian.
+        val despues = setOf("eqOn", "eqPre", "balance", "rgMode", "audioShuffle", "audioRepeatAll", "audioVolumen", "radioAviso", "welcomeVersion") +
+            (0 until 10).map { "eq$it" }
+        for ((k, t) in SettingsCodec.TIPOS.filterKeys { it !in despues }) m[k] = when (t) { "b" -> b(true); "f" -> mapOf("t" to "f", "v" to 8.0); "s" -> s("x"); else -> mapOf("t" to "set", "v" to listOf("a")) }
         for (k in locales) m[k] = s("SECRETO-$k")
         var i = 0
         while (m.size < total) { m["extra$i"] = mapOf("t" to "i", "v" to i); i++ }
