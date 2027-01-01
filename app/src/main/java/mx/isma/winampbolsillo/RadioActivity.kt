@@ -67,6 +67,10 @@ class RadioActivity : ComponentActivity() {
     private var idioma = ""
 
     private var paises: List<PaisRadio> = emptyList()
+    private var regionesDe: String? = null                       // código del país de [regionesVistas]
+    private val regionesVistas = java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER)
+    private var regionesDesde = 0
+    private var masRegiones = false
     private var filas: List<Fila> = emptyList()
     private var halladas: List<Emisora> = emptyList()
     private var sinCifrar = 0
@@ -307,24 +311,86 @@ class RadioActivity : ComponentActivity() {
             p == null -> {
                 val grupos = RadioLugares.agrupar(paises)
                 val c = continente
-                if (c == null) poner("Elige una parte del mundo", grupos.map { (k, l) ->
+                if (c == null) poner("Elige una parte del mundo", listOf(Fila.Opcion("🗺 Ver en el mapa", "Toca un país sobre el mapa del mundo") { abrirMapa() }) + grupos.map { (k, l) ->
                     Fila.Opcion(k.nombre, "${l.size} países · ${l.sumOf { it.emisoras }} emisoras en el directorio") { continente = k; mostrar() }
                 }) else poner(c.nombre, listOf(Fila.Opcion("‹ Todo el mundo", "") { subir() }) +
                     grupos.firstOrNull { it.first == c }?.second.orEmpty().map { x ->
                         Fila.Opcion(x.nombre, "${x.emisoras} en el directorio") { pais = x; mostrar() }
                     })
             }
-            region == null && !todasDelPais -> pedir(p.nombre, { directorio.regiones(p.codigo, it) }) { regiones ->
-                poner("${p.nombre}: elige una región", listOf(
-                    Fila.Opcion("‹ Países", "") { subir() },
-                    Fila.Opcion("Todo ${p.nombre}", "Las emisoras del país, las más escuchadas primero") { todasDelPais = true; mostrar() },
-                ) + (if (regiones.isEmpty()) listOf(Fila.Aviso("El directorio no indica regiones para este país.")) else
-                    listOf(Fila.Titulo("Regiones de sus emisoras más escuchadas")) + regiones.map { g ->
-                        Fila.Opcion(g.nombre, "") { region = g.nombre; mostrar() }
-                    }))
-            }
+            region == null && !todasDelPais -> if (regionesDe == p.codigo) ponerRegiones(p) else cargarRegiones(p, 0)
             else -> buscar(region?.let { "$it · ${p.nombre}" } ?: p.nombre, true)
         }
+    }
+
+    private fun cargarRegiones(p: PaisRadio, desde: Int) {
+        pedir(p.nombre, { directorio.muestraRegiones(p.codigo, desde, it) }) { m ->
+            if (desde == 0) regionesVistas.clear()
+            regionesDe = p.codigo
+            m.grupos.forEach { regionesVistas.add(it.nombre) }
+            regionesDesde = desde + DirectorioRadio.MUESTRA_REGIONES
+            masRegiones = m.llena && regionesDesde < MAX_MUESTRA_REGIONES
+            ponerRegiones(p)
+        }
+    }
+
+    private fun ponerRegiones(p: PaisRadio) {
+        val l = ArrayList<Fila>()
+        l.add(Fila.Opcion("‹ Países", "") { subir() })
+        l.add(Fila.Opcion("Todo ${p.nombre}", "Las emisoras del país, las más escuchadas primero") { todasDelPais = true; mostrar() })
+        if (regionesVistas.isEmpty()) l.add(Fila.Aviso("Las emisoras consultadas no indican región."))
+        else {
+            l.add(Fila.Titulo("Regiones de sus emisoras más escuchadas"))
+            regionesVistas.forEach { n -> l.add(Fila.Opcion(n, "") { region = n; mostrar() }) }
+        }
+        if (masRegiones) l.add(Fila.Opcion("Buscar más regiones", "Revisa otras ${DirectorioRadio.MUESTRA_REGIONES} emisoras") { cargarRegiones(p, regionesDesde) })
+        poner("${p.nombre}: elige una región", l)
+    }
+
+    /** El mapa a pantalla completa. Elegir un país lleva al mismo sitio que elegirlo en la lista. */
+    private fun abrirMapa() {
+        val mapa = runCatching {
+            MapaMundi.leer(resources.openRawResource(R.raw.mapa_paises).bufferedReader().use { it.readText() })
+        }.getOrNull() ?: return toast("No pude cargar el mapa. La lista de países sigue disponible.")
+        val porCodigo = paises.associateBy { it.codigo }
+        val d = android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
+        val caja = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(K.CREMA) }
+        val nombre = TextView(this).apply {
+            textSize = 15f; setTextColor(K.TINTA); setPadding(dp(16), dp(10), dp(16), dp(6))
+            text = "Toca un país. En color, los que tienen emisoras en el directorio."
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        var elegido: PaisRadio? = null
+        val explorar = chico("Explorar") {
+            elegido?.let { x ->
+                d.dismiss()
+                continente = RadioLugares.continente(x.codigo); pais = x; region = null; todasDelPais = false
+                mostrar()
+            }
+        }.apply { isEnabled = false }
+        lateinit var vista: MapaVista
+        vista = MapaVista(this, mapa, porCodigo.keys) { codigo ->
+            val x = porCodigo[codigo]
+            elegido = x
+            vista.elegido = codigo
+            explorar.isEnabled = x != null
+            nombre.text = if (x != null) "${x.nombre} · ${x.emisoras} emisoras en el directorio"
+                else "${java.util.Locale("", codigo).getDisplayCountry(java.util.Locale("es"))}: sin emisoras en el directorio"
+        }
+        caja.addView(nombre)
+        caja.addView(vista, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val botones = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
+        botones.addView(chico("−") { vista.acercar(1 / 1.6f) }.apply { contentDescription = "Alejar" })
+        botones.addView(chico("+") { vista.acercar(1.6f) }.apply { contentDescription = "Acercar" })
+        botones.addView(explorar, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        botones.addView(chico("Cerrar") { d.dismiss() })
+        caja.addView(botones)
+        d.setContentView(caja)
+        ViewCompat.setOnApplyWindowInsetsListener(caja) { v, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(b.left, b.top, b.right, b.bottom); insets
+        }
+        d.show()
     }
 
     private fun buscarTexto() {
@@ -571,6 +637,7 @@ class RadioActivity : ComponentActivity() {
     companion object {
         private const val CLAVE_AVISO = "radioAviso"
         private const val MAX_EN_PANTALLA = 500
+        private const val MAX_MUESTRA_REGIONES = 2000
         private var compartido: DirectorioRadio? = null
         /** Uno por proceso: los servidores se descubren una vez. */
         private fun directorioDe(agente: String) = compartido ?: DirectorioRadio(agente).also { compartido = it }

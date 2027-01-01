@@ -44,6 +44,9 @@ data class BusquedaRadio(
 
 class PaisRadio(val codigo: String, val nombre: String, val emisoras: Int)
 class GrupoRadio(val nombre: String, val emisoras: Int)
+class MuestraRegiones(val grupos: List<GrupoRadio>, val recibidas: Int) {
+    val llena: Boolean get() = recibidas >= DirectorioRadio.MUESTRA_REGIONES
+}
 
 /** [recibidas] es cuántas filas mandó el servidor: si llenó la página, puede haber más. */
 class PaginaRadio(val emisoras: List<Emisora>, val recibidas: Int, val sinCifrar: Int)
@@ -122,15 +125,22 @@ class DirectorioRadio(
         c to (texto(o, "name") ?: c)
     }.map { PaisRadio(it.first, it.second, it.third) }.distinctBy { it.codigo }
 
-    /** Regiones de un país. El directorio las escribe la comunidad: puede haber variantes del mismo nombre. */
-    fun regiones(codigoPais: String, turno: Turno? = null): List<GrupoRadio> {
+    /**
+     * Regiones que aparecen entre las emisoras de un país. El directorio no ofrece la lista completa por código: se
+     * leen tandas de [MUESTRA_REGIONES], de más a menos escuchadas, y [MuestraRegiones.recibidas] dice si puede haber más.
+     * Las escribe la comunidad: puede haber variantes del mismo nombre.
+     */
+    fun muestraRegiones(codigoPais: String, desde: Int = 0, turno: Turno? = null): MuestraRegiones {
         val codigo = codigoPais.uppercase()
-        val filas = filas(pedir("/json/stations/search?countrycode=${URLEncoder.encode(codigo, "UTF-8")}&hidebroken=true&is_https=true&order=clickcount&reverse=true&limit=$MUESTRA_REGIONES", turno))
-        return filas.mapNotNull { RadioReglas.deDirectorio(it) }
+        val filas = filas(pedir("/json/stations/search?countrycode=${URLEncoder.encode(codigo, "UTF-8")}&hidebroken=true&is_https=true&order=clickcount&reverse=true&offset=${desde.coerceAtLeast(0)}&limit=$MUESTRA_REGIONES", turno))
+        val grupos = filas.mapNotNull { RadioReglas.deDirectorio(it) }
             .filter { it.region.isNotBlank() && !RadioReglas.eraSinCifrar(it.url) }
             .groupingBy { it.region }.eachCount()
             .map { GrupoRadio(it.key, it.value) }.sortedBy { it.nombre.lowercase() }
+        return MuestraRegiones(grupos, filas.size)
     }
+
+    fun regiones(codigoPais: String, turno: Turno? = null): List<GrupoRadio> = muestraRegiones(codigoPais, 0, turno).grupos
 
     fun generos(turno: Turno? = null): List<GrupoRadio> = grupos("/json/tags?order=stationcount&reverse=true&limit=120&hidebroken=true", turno) { o ->
         texto(o, "name")?.let { it to it }
@@ -176,7 +186,7 @@ class DirectorioRadio(
         private const val INTENTOS = 3
         private const val MAX_RESPUESTA = 4 * 1024 * 1024
         private const val MAX_LISTA = 64 * 1024
-        private const val MUESTRA_REGIONES = 200
+        const val MUESTRA_REGIONES = 200
         private const val ESPERA_MS = 8_000
 
         fun noAbre(urlOriginal: String): String =
