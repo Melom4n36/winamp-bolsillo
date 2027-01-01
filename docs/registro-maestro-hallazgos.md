@@ -488,3 +488,16 @@ Un archivo local de emisoras podía contener entradas descartadas al interpretar
 ## 15. Catálogo de radio: conteos como texto
 
 El lector de países y filtros admitía solo un conteo numérico; la documentación de Radio Browser también ejemplifica valores como texto. Se acepta cualquiera de los dos formatos. Se ajustó la prueba del directorio con respuestas simuladas. No se ejecutó la prueba ni se consultaron emisoras reales.
+
+## 16. Validación de §14 y §15 (1 ene 2027, sobre `73de6e6`)
+
+**Ejecutado:** 677 pruebas JVM en 59 clases (incluidas las 2 nuevas), sin fallos y con los mínimos cumplidos; 14 de cableado; tipos de `main` y `test` sin errores. Con sustitutos de Android/Media3. Sin cambios de código: no se demostró ningún fallo.
+
+**Sonda temporal (no queda en el repositorio).** Favoritas parciales, con o sin copia, y principal ilegible sin copia o con copia parcial: el respaldo las omite y lo anota, la edición responde con error, y principal y copia quedan intactos. Principal ilegible con copia buena: el respaldo guarda la copia y lo dice; al editar, el principal se reemplaza por copia + cambio y la copia se conserva. `stationcount` número y texto: se leen igual en países, géneros e idiomas.
+
+**Límites observados.** (1) Con el archivo parcial no hay forma de recuperarlo desde la app: favoritas y recientes quedan bloqueadas, la pestaña se ve vacía (con aviso al abrir) y los recientes dejan de anotarse sin aviso. (2) Al editar con el principal ilegible, sus bytes no se apartan como `.danada-*`. (3) Por lectura: dos entradas con el mismo `id` se reducen a una sin contarse como descartada; la app no las escribe así.
+
+**No ejecutado:** consulta al directorio real (el acceso a la API fue rechazado antes por sus reglas para robots y no se buscó otra vía), Gradle, lint, compilación Android y teléfono.
+
+**Cola → radio → cola.** Cubierto con `QueueStore` real (4 pruebas): guardar y releer orden, repetidas, índice y posición; ninguna emisora la sobrescribe; no se resguarda durante una restauración; un fallo de escritura se informa. Sin ejecutar: `PlaybackService` (entrar, salir, abortar), controles de notificación y Bluetooth, cierre del proceso y los bloqueos de `MainActivity`. Casos 9 a 11 de `instrucciones-manuales.md` §G.
+
