@@ -41,6 +41,19 @@ class MapaMundiTest {
         assertEquals("RU", en(-175.0, 67.0))
     }
 
+    /** Capitales costeras que el contorno simplificado deja en el agua: antes ganaba la caja de un vecino. */
+    @Test fun un_toque_junto_a_la_costa_elige_el_contorno_mas_cercano() {
+        fun cerca(lon: Double, lat: Double, margen: Float) = mapa.paisEn(((lon + 180) * 10).toFloat(), ((90 - lat) * 10).toFloat(), margen)
+        for (margen in listOf(8f, 33f)) {
+            assertEquals("DK", cerca(12.57, 55.68, margen))     // Copenhague: daba Suecia
+            assertEquals("FI", cerca(24.94, 60.17, margen))     // Helsinki: daba Noruega
+            assertEquals("AO", cerca(13.23, -8.84, margen))     // Luanda: daba RD del Congo
+            assertEquals("TT", cerca(-61.52, 10.65, margen))    // Puerto España: daba Venezuela
+            assertEquals("UY", cerca(-56.16, -34.90, margen))
+        }
+        assertNull(cerca(-140.0, 0.0, 33f))
+    }
+
     @Test fun las_lineas_mal_formadas_se_ignoran() {
         assertEquals(listOf("AA"), MapaMundi.leer("AA|0,0 10,0 10,10\nB|0,0 1,1 2,2\nCC|0,x 1,1 2,2\n").paises.map { it.codigo })
     }
@@ -50,5 +63,10 @@ class MapaMundiTest {
         val d = DirectorioRadio("a", traer = { u, _ -> rutas.add(u); "[]" }, descubrir = { emptyList() })
         assertFalse(d.muestraRegiones("mx", 200).llena)
         assertTrue(rutas.single().contains("offset=200&limit=200"))
+    }
+
+    @Test fun una_region_elegida_se_pide_exacta() {
+        assertTrue(BusquedaRadio(codigoPais = "mx", region = "México").consulta().contains("stateExact=true"))
+        assertFalse(BusquedaRadio(codigoPais = "mx").consulta().contains("stateExact"))
     }
 }

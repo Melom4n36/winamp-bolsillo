@@ -148,7 +148,7 @@ En orden de importancia. Si algo falla, anota el paso y sigue.
 9. Pausa y saltos desde notificación y Bluetooth, con pantalla apagada. Temporizador de 15 min.
 10. Toca una emisora y enseguida «Mi música»: tu música sigue y la emisora no entra después.
 11. Radio: busca por lugar, género e idioma, «Ver más», «Buscar más regiones», favorita y tres emisoras. Anota las que fallen.
-12. Radio → Por lugar → Ver en el mapa: arrastra, pellizca, usa + y −, toca México y Explorar. Gira con el mapa abierto.
+12. Radio → Por lugar → Ver en el mapa: arrastra, pellizca, usa + y −, toca México y Explorar; toca también junto a una costa (Copenhague o Helsinki) y comprueba que no salga el país vecino. En Lugar, elige «México» como región y mira que no se cuele «Estado de México». Gira con el mapa abierto.
 
 **P3: pantallas**
 13. Favoritas: estrella en Deck y «Añadir a favoritas» manteniendo presionada una canción de la cola; aparecen en «★ Favoritas» y siguen tras cerrar. En el selector de skins marca dos y usa el filtro Favoritas.

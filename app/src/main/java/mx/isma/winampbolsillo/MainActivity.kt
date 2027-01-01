@@ -2181,7 +2181,7 @@ class MainActivity : ComponentActivity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     companion object {
-        private const val AVISO_RADIO = "Estás en la radio: toca «Volver a mi música» para cambiar tu lista."
+        private const val AVISO_RADIO = "Estás en la radio. Para cambiar tu lista vuelve a tu música (en Clásico: Radio → «Mi música»)."
         // Lo pedido mientras el reproductor conecta (KOS-10). Del proceso: sobrevive si esta pantalla se cierra antes.
         private val ordenes = OrdenesPendientes()
         private const val ESTADO_SUMAR = "sumarAlFinal"

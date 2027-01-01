@@ -52,7 +52,8 @@ class RadioActivity : ComponentActivity() {
         class Aviso(val texto: String) : Fila()
     }
 
-    private val hilos = Executors.newFixedThreadPool(2)
+    // Sin tope: una búsqueda vieja que aún espera al servidor no debe retrasar la emisora que se acaba de tocar.
+    private val hilos = Executors.newCachedThreadPool()
     private val turnos = Turnos()              // búsquedas: solo vale la última
     private val sintonias = Turnos()           // emisoras tocadas: solo vale la última
     private lateinit var directorio: DirectorioRadio

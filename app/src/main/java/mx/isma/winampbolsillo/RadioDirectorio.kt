@@ -28,7 +28,10 @@ data class BusquedaRadio(
     fun consulta(limite: Int = LIMITE): String {
         val p = ArrayList<Pair<String, String>>()
         fun si(k: String, v: String) { if (v.isNotBlank()) p.add(k to v.trim().take(80)) }
-        si("name", nombre); si("countrycode", codigoPais.uppercase()); si("state", region); si("tag", genero.lowercase()); si("language", idioma.lowercase())
+        si("name", nombre); si("countrycode", codigoPais.uppercase()); si("state", region)
+        // Sin esto el directorio pagina también «Estado de México» al pedir «México», y las páginas llegan medio vacías.
+        if (region.isNotBlank()) p.add("stateExact" to "true")
+        si("tag", genero.lowercase()); si("language", idioma.lowercase())
         when (orden) {
             Orden.POPULARES -> { p.add("order" to "clickcount"); p.add("reverse" to "true") }
             Orden.VARIADAS -> p.add("order" to "random")

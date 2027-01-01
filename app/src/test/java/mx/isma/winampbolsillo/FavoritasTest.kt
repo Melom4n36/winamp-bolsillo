@@ -36,6 +36,15 @@ class FavoritasTest {
         assertEquals("set", SettingsCodec.TIPOS[CatalogoSkins.CLAVE_FAVORITOS])
     }
 
+    @Test fun renombrar_la_lista_conserva_sus_canciones_y_la_estrella_estrena_otra() {
+        repo.alternarFavorita("a", null)
+        assertNull(repo.renombrar(PlaylistRepo.FAVORITAS, "Mías"))
+        assertTrue(repo.favoritas().isEmpty())
+        repo.alternarFavorita("b", null)
+        assertEquals(listOf("a"), repo.load("Mías")!!.uris)
+        assertEquals(listOf("b"), uris())
+    }
+
     @Test fun una_lista_sin_datos_no_pierde_los_de_la_favorita_nueva() {
         repo.alternarFavorita("a", null)
         repo.alternarFavorita("b", TrackMeta("b", "b.mp3", 10))

@@ -336,6 +336,8 @@ class PlaylistsActivity : ComponentActivity() {
     private fun askRename(f: Fila) {
         val input = EditText(this).apply { setText(f.nombre); setSingleLine(); setSelection(f.nombre.length) }
         AlertDialog.Builder(this).setTitle("Renombrar playlist").setView(input)
+            .setMessage(if (!f.nombre.equals(PlaylistRepo.FAVORITAS, ignoreCase = true)) null else
+                "Esta es la lista de la estrella. Si la renombras conserva sus canciones, pero dejan de aparecer marcadas y la próxima estrella creará una «${PlaylistRepo.FAVORITAS}» nueva.")
             .setPositiveButton("Guardar") { _, _ ->
                 when (val r = PlaylistStore.rename(this, f.archivo, input.text.toString())) {
                     is ResultadoRenombrar.Renombrada -> recargar()
