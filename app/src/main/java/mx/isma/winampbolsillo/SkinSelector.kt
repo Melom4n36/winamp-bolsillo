@@ -80,7 +80,7 @@ object SkinSelector {
         val vacio = TextView(a).apply { text = "Ningún skin coincide."; visibility = View.GONE; setPadding(0, dp(12), 0, dp(12)) }
         raiz.addView(vacio)
         val lista = ListView(a).apply { this.adapter = adapter; isFastScrollEnabled = true }
-        raiz.addView(lista, LinearLayout.LayoutParams(-1, 
+        raiz.addView(lista, LinearLayout.LayoutParams(-1,
             // En horizontal hay poco alto: la lista se encoge para que el buscador y los botones no queden fuera.
             (a.resources.displayMetrics.heightPixels - dp(300)).coerceIn(dp(112), maxOf(dp(112), a.resources.displayMetrics.heightPixels / 2))))
 
