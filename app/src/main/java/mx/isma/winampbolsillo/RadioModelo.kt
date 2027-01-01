@@ -242,7 +242,11 @@ data class LibroRadio(val favoritas: List<Emisora> = emptyList(), val recientes:
             val copia = java.io.File(f.path + ".bak")
             if (!f.exists() && !copia.exists()) return LibroRadio()
             for (x in listOf(f, copia)) {
-                if (x.isFile && x.length() <= MAX_BYTES) runCatching { return leer(x.readText()).libro }
+                if (!x.isFile || x.length() > MAX_BYTES) continue
+                val leido = runCatching { leer(x.readText()) }.getOrNull() ?: continue
+                // Una lectura parcial no autoriza reescribir ni sustituir por una copia más antigua.
+                if (leido.descartadas > 0) return null
+                return leido.libro
             }
             return null
         }

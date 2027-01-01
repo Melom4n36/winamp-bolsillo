@@ -143,4 +143,19 @@ class RadioModeloTest {
         val todos = ('A'..'Z').flatMap { a -> ('A'..'Z').map { "$a$it" } }.filter { RadioLugares.continente(it) != RadioLugares.Continente.OTROS }
         assertTrue(todos.size > 200)
     }
+    @Test fun un_libro_parcial_no_se_reescribe_ni_se_sustituye_por_la_copia() {
+        val base = carpeta()
+        try {
+            val parcial = """{"version":1,"favoritas":[{"id":"ok","nombre":"Bien","url":"https://a.invalid/1"},{"id":"x"}],"recientes":[]}"""
+            val f = File(base, LibroRadio.RUTA).apply { parentFile!!.mkdirs(); writeText(parcial) }
+            val bak = File(f.path + ".bak").apply { writeText(LibroRadio(listOf(e("antigua"))).aTexto()) }
+            val antes = bak.readText()
+            assertNull(LibroRadio.deDisco(base))
+            val cambio = LibroRadio.cambiarEnDisco(base) { it.anotarReciente(e("nueva")) }
+            assertNotNull(cambio.problema)
+            assertEquals(parcial, f.readText())
+            assertEquals(antes, bak.readText())
+        } finally { base.deleteRecursively(); ColaGuard.reiniciar() }
+    }
+
 }

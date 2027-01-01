@@ -132,4 +132,18 @@ class RadioRespaldoTest {
         val mal = SettingsCodec.parse(SettingsCodec.file(mapOf("modo" to Pref.B(true)), 2))
         assertNull(mal.valores["modo"]); assertTrue(mal.rechazadas.isNotEmpty())
     }
+    @Test fun las_favoritas_locales_parciales_no_se_sobrescriben_al_restaurar() {
+        val a = instalacion("origen-parcial"); poner(a, LibroRadio(listOf(e("respaldo"))).aTexto())
+        val h = armar(a)
+        val b = instalacion("destino-parcial")
+        val parcial = """{"version":1,"favoritas":[{"id":"bien","nombre":"Bien","url":"https://s.invalid/bien"},{"id":"mala"}],"recientes":[]}"""
+        val f = poner(b, parcial)
+        val copia = File(f.path + ".bak").apply { writeText(LibroRadio(listOf(e("copia"))).aTexto()) }
+        val antes = copia.readText()
+        val resultado = restaurar(b, h.zip)
+        assertEquals(parcial, f.readText())
+        assertEquals(antes, copia.readText())
+        assertTrue(resultado.avisos.any { "emisoras" in it.lowercase() })
+    }
+
 }

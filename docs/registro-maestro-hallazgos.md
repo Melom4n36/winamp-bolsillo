@@ -479,3 +479,8 @@ Funciones nuevas; no reclasifica los hallazgos. Rama `experimental/barras-exp63`
 
 **Límites.** (1) No hay vista de mapa ni globo: la exploración es por continente, país y región; las regiones salen de las 200 emisoras más escuchadas de cada país. (2) Emisoras solo http quedan fuera. (3) Sin favoritos de canciones (no existían). (4) La radio no se reanuda sola tras cerrar la app: vuelve tu lista. (5) Mientras suena una emisora no se puede editar la lista. (6) `media3-exoplayer-hls` es una dependencia nueva que Gradle debe descargar. (7) Lint puede señalar algo nuevo y detener la compilación.
 
+
+
+## 14. Protección de favoritas de radio parcialmente legibles
+
+Un archivo local de emisoras podía contener entradas descartadas al interpretar y aun así considerarse legible; una edición o restauración posterior podía reescribirlo sin esos datos. Se rechaza la lectura parcial para operaciones sobre el archivo local, sin cambiar principal ni copia. Se añaden pruebas para edición y restauración. La consulta de la API se contrastó con su documentación oficial. **Pruebas, compilación Android y teléfono no ejecutados en este entorno**; deben ejecutarse antes de aceptar la candidata.
