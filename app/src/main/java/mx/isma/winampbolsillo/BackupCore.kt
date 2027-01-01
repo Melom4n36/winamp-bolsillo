@@ -3,6 +3,9 @@ package mx.isma.winampbolsillo
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
@@ -176,7 +179,27 @@ object MiniJson {
 
 // ---------------------------------------------------------------------------------------------- Archivos atómicos
 
+/** Movimiento de un archivo sobre otro. Se inyecta en las pruebas para simular sistemas que lo rechazan. */
+fun interface Movedor {
+    fun mover(origen: File, destino: File, atomico: Boolean)
+}
+
 object AtomicFiles {
+    val MOVEDOR = Movedor { origen, destino, atomico ->
+        if (atomico) Files.move(origen.toPath(), destino.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        else Files.move(origen.toPath(), destino.toPath(), REPLACE_EXISTING)
+    }
+
+    /**
+     * Pone [origen] en el lugar de [destino] aunque ya exista (`File.renameTo` no lo garantiza: en Windows falla).
+     * Si el movimiento atómico no se puede, el segundo intento puede borrar [destino] antes de colocar el nuevo:
+     * úsalo solo cuando el contenido de [origen] también esté guardado en otra parte.
+     */
+    fun reemplazar(origen: File, destino: File, movedor: Movedor = MOVEDOR) {
+        try { movedor.mover(origen, destino, true) }
+        catch (e: java.io.IOException) { movedor.mover(origen, destino, false) }
+    }
+
     fun sha256(bytes: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
     fun hex(b: ByteArray): String = b.joinToString("") { "%02x".format(it) }
 
@@ -737,6 +760,7 @@ class RestoreEngine(
     private val espacioLibre: () -> Long,          // plataforma o prueba: inyectar bytes efectivamente disponibles
     private val punto: (String) -> Unit = {},      // gancho de pasos (pruebas de interrupción)
     private val ahora: () -> Long = { System.currentTimeMillis() },
+    private val movedor: Movedor = AtomicFiles.MOVEDOR,
 ) {
     companion object {
         const val RETENCION_MS = 7L * 24 * 3600 * 1000
@@ -935,8 +959,12 @@ class RestoreEngine(
         if (!copia.isFile) throw BackupException("io", "Falta la copia anterior de «${destino.name}»")
         destino.parentFile?.mkdirs()
         val tmp = File(destino.parentFile, destino.name + ".tmp")
-        copia.copyTo(tmp, overwrite = true)
-        if (!tmp.renameTo(destino)) throw BackupException("io", "No pude devolver «${destino.name}»")
+        FileOutputStream(tmp).use { o -> copia.inputStream().use { it.copyTo(o) }; o.flush(); o.fd.sync() }
+        try { AtomicFiles.reemplazar(tmp, destino, movedor) }
+        catch (e: java.io.IOException) { throw BackupException("io", "No pude devolver «${destino.name}»") }
+        // No se da por devuelto sin comprobarlo. La copia anterior se conserva para reintentar.
+        if (!destino.isFile || !destino.readBytes().contentEquals(copia.readBytes()))
+            throw BackupException("io", "«${destino.name}» no quedó como estaba")
     }
 
     private fun rawEncode(m: Map<String, Pref>): Map<String, Any?> = m.toSortedMap().mapValues { (_, v) ->
@@ -981,11 +1009,14 @@ class RestoreEngine(
             val vivo = PendientesStore.archivo(base); val copia = File(pv, PREVIOS)
             val habia = (d["pendientes_habia"] as? List<*>)?.map { it.toString() }
             if (habia == null) {                 // registro escrito por una versión anterior: solo guardaba el principal
-                File(vivo.path + ".bak").delete()
-                if (copia.exists()) copia.copyTo(vivo, overwrite = true) else vivo.delete()
+                devolver(vivo, copia, copia.exists())
+                val bak = File(vivo.path + ".bak")
+                if (bak.exists() && !bak.delete()) throw BackupException("io", "No pude quitar «${bak.name}»")
             } else {
                 devolver(vivo, copia, "principal" in habia)
+                punto("devuelto:principal")
                 devolver(File(vivo.path + ".bak"), File(pv, "$PREVIOS.bak"), "copia" in habia)
+                punto("devuelto:copia")
             }
         }
         val fotoCompleta = File(pv, "ajustes-previos-completo.json")

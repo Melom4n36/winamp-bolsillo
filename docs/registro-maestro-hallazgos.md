@@ -535,3 +535,17 @@ El lector de países y filtros admitía solo un conteo numérico; la documentaci
 **Quedan abiertos.** Límites de §16 (favoritas parciales sin recuperación, principal ilegible sin apartar, `id` repetidos). Si Android cierra el proceso, las marcas de Mi música y el Deshacer del editor se pierden (lo guardado en disco no).
 
 **Ejecutado:** 683 pruebas JVM en 60 clases sin fallos y con los mínimos cumplidos; 14 de cableado; tipos de `main` y `test` con `android.jar` 36 y sustitutos de Media3/AndroidX. **No ejecutado:** Gradle, lint, compilación Android, APK ni teléfono.
+
+## 18. Primera compilación en Windows (1 ene 2027, desde `b82bed3`)
+
+**Resultado real de Isma** (Windows 11, JDK 21, Gradle 8.13, Experimental): `tools\compilar.cmd` terminó con código 1; 683 pruebas, 4 fallos. Sin lint, sin APK y sin instalar.
+
+| Fallo | Causa | Corrección |
+|---|---|---|
+| `un_fallo_de_escritura_devuelve_principal_y_copia`, `un_cierre_tras_escribir_pendientes_devuelve_principal_y_copia`, `un_fallo_despues_de_combinar_devuelve_los_pendientes_anteriores` | `RestoreEngine.devolver()` usaba `File.renameTo` sobre un destino existente, que Windows no reemplaza. Aquí se simuló esa regla y fallaron exactamente esas tres. En Android renombrar sí reemplaza, así que no se espera que ocurriera en el teléfono (no comprobado) | `AtomicFiles.reemplazar` (`Files.move` atómico y, si no se puede, no atómico); se comprueba el contenido antes de dar por revertido; las copias previas se conservan |
+| `nombres_en_conflicto_se_informan_y_no_rompen_el_respaldo` | La prueba creaba `Uno.wsz`, `uno.wsz` y `a:b.wsz`, que Windows no guarda como tres archivos | Decisión separada en `NombresRespaldo` (prueba sin disco) y prueba con archivos reales portable |
+
+Los registros de restauración anteriores siguen valiendo. Pruebas nuevas: `ReversionReemplazoTest` (5) y una en `RespaldoTest`.
+
+**Ejecutado en Linux:** 689 pruebas JVM en 61 clases sin fallos y con los mínimos cumplidos; 14 de cableado; tipos de `main` y `test` sin errores, con sustitutos. Con la reversión anterior simulada fallan 7. **No ejecutado:** Windows, Gradle, lint, APK ni teléfono.
+

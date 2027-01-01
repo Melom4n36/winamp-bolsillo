@@ -40,6 +40,18 @@ fun copiarAcotado(entrada: InputStream, salida: OutputStream, max: Long): Long {
     }
 }
 
+/** Decide qué nombres caben en un respaldo. Lógica pura: no depende de lo que permita el disco donde corre. */
+class NombresRespaldo {
+    private val vistos = HashSet<String>()
+
+    /** null = entra; si no, el motivo para la persona. [ruta] es «carpeta/archivo». */
+    fun motivoParaOmitir(ruta: String): String? = when {
+        runCatching { BackupValidator.limpiarNombre(ruta) }.getOrNull() != ruta -> "nombre no admitido en un respaldo"
+        !vistos.add(ruta.lowercase()) -> "otro archivo se llama igual salvo mayúsculas"
+        else -> null
+    }
+}
+
 object ArmadoRespaldo {
     private fun temporal(n: String) = n.startsWith(".") || n.endsWith(".tmp") || n.endsWith(".bak") || n.endsWith(".old")
 
@@ -115,7 +127,7 @@ object ArmadoRespaldo {
         datos["ajustes.json"] = EntryInfo(ajustes.size.toLong(), AtomicFiles.sha256(ajustes))
         var total = ajustes.size.toLong(); var archivos = 0
         var manifiestoEstimado = 1024L
-        val vistos = HashSet<String>()
+        val nombres = NombresRespaldo()
         ZipOutputStream(zipF.outputStream().buffered()).use { zip ->
             zip.putNextEntry(ZipEntry("ajustes.json")); zip.write(ajustes); zip.closeEntry()
             for ((d, carpeta) in carpetas) {
@@ -127,8 +139,8 @@ object ArmadoRespaldo {
                     if (d == "playlists" && !nombre.endsWith(".json")) continue
                     if (d == LibroRadio.CARPETA && nombre != LibroRadio.ARCHIVO) continue
                     val ruta = "$d/$nombre"
-                    if (runCatching { BackupValidator.limpiarNombre(ruta) }.getOrNull() != ruta) { fuera.add(Omision(ruta, "nombre no admitido en un respaldo")); continue }
-                    if (!vistos.add(ruta.lowercase())) { fuera.add(Omision(ruta, "otro archivo se llama igual salvo mayúsculas")); continue }
+                    val rechazo = nombres.motivoParaOmitir(ruta)
+                    if (rechazo != null) { fuera.add(Omision(ruta, rechazo)); continue }
                     if (original.length() > limites.entrada) { fuera.add(Omision(ruta, "demasiado grande")); continue }
                     if (d == "playlists" && original.length() > limites.json) { fuera.add(Omision(ruta, "demasiado grande para poder restaurarla")); continue }
                     if (datos.size + 1 >= limites.entradas) { fuera.add(Omision(ruta, "el respaldo ya tiene el máximo de archivos")); continue }

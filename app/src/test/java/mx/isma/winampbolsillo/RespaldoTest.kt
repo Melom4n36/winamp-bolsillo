@@ -103,12 +103,28 @@ class RespaldoTest {
         }
     }
 
+    /** La decisión, sin disco: Windows no puede crear estos tres archivos a la vez. */
+    @Test fun nombres_en_conflicto_se_deciden_sin_depender_del_disco() {
+        val n = NombresRespaldo()
+        assertNull(n.motivoParaOmitir("skins/Uno.wsz"))
+        assertTrue("mayúsculas" in n.motivoParaOmitir("skins/uno.wsz")!!)
+        assertTrue("no admitido" in n.motivoParaOmitir("skins/a:b.wsz")!!)
+        assertNull(n.motivoParaOmitir("textures/uno.wsz"))
+    }
+
+    /**
+     * Con archivos reales: las dos homónimas viven en carpetas de disco distintas y van a «skins/». El «:» que Windows
+     * no admite en un archivo se pone en la etiqueta de la carpeta del zip, que llega igual a la ruta.
+     */
     @Test fun nombres_en_conflicto_se_informan_y_no_rompen_el_respaldo() {
-        val a = instalacion("a")
-        poner(a, "skins/Uno.wsz", "a".toByteArray()); poner(a, "skins/uno.wsz", "b".toByteArray()); poner(a, "skins/a:b.wsz", "c".toByteArray())
-        val h = armar(a)
-        assertEquals(setOf("skins/a:b.wsz", "skins/uno.wsz"), h.armado.omisiones.map { it.nombre }.toSet())
-        assertEquals(setOf("skins/Uno.wsz"), ArmadoRespaldo.comprobar(h.zip).entradas.keys)
+        val a = instalacion("a"); val b = instalacion("b")
+        poner(a, "skins/Uno.wsz", "a".toByteArray()); poner(a, "otra/c.wsz", "c".toByteArray()); poner(b, "skins/uno.wsz", "b".toByteArray())
+        val zip = File(a, "r.zip")
+        val armado = ArmadoRespaldo.armar(zip, ajustes, listOf("skins" to File(a, "skins"), "skins" to File(b, "skins"), "a:b" to File(a, "otra")), emptyList(), "prueba", a)
+        assertEquals(setOf("a:b/c.wsz", "skins/uno.wsz"), armado.omisiones.map { it.nombre }.toSet())
+        assertEquals(setOf("skins/Uno.wsz"), ArmadoRespaldo.comprobar(zip).entradas.keys)
+        assertEquals("a", ZipFile(zip).use { z -> z.getInputStream(z.getEntry("skins/Uno.wsz")).readBytes().decodeToString() })
+        assertEquals("b", File(b, "skins/uno.wsz").readText())
     }
 
     @Test fun una_lista_danada_usa_su_copia_anterior_o_se_informa() {
