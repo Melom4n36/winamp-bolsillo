@@ -126,4 +126,22 @@ class RespaldoSemanticoTest {
         val enorme = "{\"uris\":[\"$relleno\"]}"
         assertEquals(setOf("playlists/Enorme.json"), validar(zip("playlists/Enorme.json" to enorme)).invalidas.keys)
     }
+
+    @Test fun restaurar_solo_listas_conserva_skins_favoritos_presets_y_ajustes() {
+        val locales = linkedMapOf<String, Pref>("skin" to Pref.S("Mia.wsz"), "favorites" to Pref.SET(setOf("a.milk")),
+            "eqProtect" to Pref.B(true), "presetSeconds" to Pref.F(40f))
+        val antes = HashMap(locales)
+        val prefs = object : PrefsPort {
+            override fun snapshot(): Map<String, Pref> = HashMap(locales)
+            override fun reemplazar(valores: Map<String, Pref>, quitar: Set<String>): Boolean {
+                quitar.forEach { locales.remove(it) }; locales.putAll(valores); return true
+            }
+        }
+        vivo("skins/Mia.wsz", "skin propia")
+        val z = zip("playlists/A.json" to lista("content://a"))
+        val v = validar(z); val m = RestoreEngine(base, prefs, { Long.MAX_VALUE })
+        m.aplicar(m.preparar(z, v, AJUSTES), v)
+        assertEquals("skin propia", texto("skins/Mia.wsz"))
+        assertEquals(antes, locales)
+    }
 }
