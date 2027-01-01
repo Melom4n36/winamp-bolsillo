@@ -224,6 +224,10 @@ data class LibroRadio(val favoritas: List<Emisora> = emptyList(), val recientes:
                             // La copia solo se renueva si lo que hay ahora se puede leer: no se pisa una buena con una dañada.
                             val f = java.io.File(base, RUTA)
                             val sano = f.isFile && runCatching { leer(f.readText()) }.isSuccess
+                            // Lo que no se puede leer no se pisa sin dejar sus bytes aparte (se está usando la copia).
+                            if (f.isFile && !sano && !Rescate.apartarCopia(f)) return@intentarEscribir Unit.also {
+                                r = Cambio(null, "No pude guardar aparte el archivo dañado, así que no lo toqué.")
+                            }
                             AtomicFiles.write(f, nuevo.aTexto(), conCopia = sano)
                             Cambio(nuevo, null)
                         }
@@ -258,7 +262,10 @@ data class LibroRadio(val favoritas: List<Emisora> = emptyList(), val recientes:
             var malas = 0
             fun lista(k: String, max: Int): List<Emisora> {
                 val crudas = o[k] as? List<*> ?: throw BackupException("radio", "Falta «$k»")
-                val buenas = crudas.mapNotNull { RadioReglas.deMapa(it).also { e -> if (e == null) malas++ } }.distinctBy { it.id }
+                // Una repetición idéntica no pierde nada al quedar una sola. Mismo id con datos distintos sí: cuenta como ilegible.
+                val leidas = crudas.mapNotNull { RadioReglas.deMapa(it).also { e -> if (e == null) malas++ } }.distinct()
+                val buenas = leidas.distinctBy { it.id }
+                malas += leidas.size - buenas.size
                 malas += (buenas.size - max).coerceAtLeast(0)
                 return buenas.take(max)
             }

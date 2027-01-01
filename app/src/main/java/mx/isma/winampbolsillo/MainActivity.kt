@@ -90,7 +90,6 @@ class MainActivity : ComponentActivity() {
     private var stopped = true
     private val kbpsPedido = SolicitudPorCancion()
     private lateinit var favBtn: BarButton
-    private val ordenes = OrdenesPendientes()          // lo pedido mientras el reproductor conecta (KOS-10)
     private lateinit var root: LinearLayout
     private lateinit var sideCol: LinearLayout
     private lateinit var sideScroll: ScrollView
@@ -586,7 +585,7 @@ class MainActivity : ComponentActivity() {
             if (c.mediaItemCount > 0 && c.currentPosition > 0) stopped = false
             val entrega = ordenes.tomar(ColaGuard.marca())
             entrega.vigentes.forEach { aplicar(c, it) }
-            if (entrega.descartadas > 0) toast("Hubo una restauración por medio: no apliqué ${entrega.descartadas} pedido(s). Vuelve a pedirlo.")
+            if (entrega.descartadas > 0) toast("No apliqué ${entrega.descartadas} pedido(s) que quedaron atrasados. Vuelve a pedirlo.")
             if (revisarColaAlConectar) revisarCola()
             plPanel.refresh()
             checkMusicAccess()
@@ -921,6 +920,7 @@ class MainActivity : ComponentActivity() {
                     Thread { val r = Backup.recuperar(this); runOnUiThread { finishQueueReload(); showRecovery(r) } }.start()
                 }
                 .setNegativeButton("Cerrar", null)
+                .setNeutralButton("Archivos con problemas") { _, _ -> startActivity(Intent(this, RescateActivity::class.java)) }
                 .setCancelable(false)
                 .show()
         } else if (rec.huboInterrupcion) {
@@ -2145,6 +2145,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val AVISO_RADIO = "Estás en la radio: toca «Volver a mi música» para cambiar tu lista."
+        // Lo pedido mientras el reproductor conecta (KOS-10). Del proceso: sobrevive si esta pantalla se cierra antes.
+        private val ordenes = OrdenesPendientes()
         private const val ESTADO_SUMAR = "sumarAlFinal"
         private const val SIN_SALTOS = "En directo no hay anterior ni siguiente."
         /** Tope al importar una skin (los .wsz, incluso con capa HD, son pequeños); evita cargar un archivo enorme. */

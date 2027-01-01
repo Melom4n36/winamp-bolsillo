@@ -77,6 +77,9 @@ class SettingsActivity : ComponentActivity() {
         actionRow("💾  Respaldar configuración", "Guarda tus listas, favoritos, ecualizador y ajustes en un archivo.", "backup")
         actionRow("📥  Restaurar un respaldo", null, "restore")
         actionRow("🔗  Reconectar música de mis listas", "Si tus listas dejaron de sonar (por ejemplo, después de mover tu música).", "reconnect")
+        row("🛟  Archivos con problemas", "Si un aviso dijo que algo no se pudo leer: revísalo, guarda una copia o recupéralo.") {
+            startActivity(Intent(this, RescateActivity::class.java))
+        }
         row("🔐  Acceso a tu música", runCatching { Permisos.texto(Permisos.revisar(this)) }.getOrDefault("No pude revisarlo.") +
             "\nToca para comprobar archivo por archivo.") { comprobarAcceso() }
 

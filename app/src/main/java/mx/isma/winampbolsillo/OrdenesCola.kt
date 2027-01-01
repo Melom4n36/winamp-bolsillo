@@ -19,13 +19,19 @@ class Orden(
     val inicio: Int = 0,
     val quitarExtension: Boolean = false,
     val marca: Long? = ColaGuard.marca(),
+    val pedida: Long = System.currentTimeMillis(),
 )
 
 /**
  * Lo pedido mientras el reproductor todavía no conecta. Regla: se aplican en el orden en que se pidieron, igual que si ya
  * hubiera conexión; una de REEMPLAZAR descarta las anteriores, porque de todos modos las pisaría.
  */
-class OrdenesPendientes {
+class OrdenesPendientes(private val ahora: () -> Long = { System.currentTimeMillis() }) {
+    companion object {
+        /** Un pedido que no se pudo aplicar en este plazo ya no se aplica: sorprendería a quien lo hizo. */
+        const val VIGENCIA_MS = 2 * 60 * 1000L
+    }
+
     private val cola = ArrayList<Orden>()
 
     /** ¿Alguna orden que todavía vale va a reemplazar la cola? Entonces la pantalla no restaura la guardada. */
@@ -49,7 +55,8 @@ class OrdenesPendientes {
         return r
     }
 
-    private fun vale(o: Orden, marcaActual: Long?) = o.marca != null && o.marca == marcaActual
+    private fun vale(o: Orden, marcaActual: Long?) =
+        o.marca != null && o.marca == marcaActual && ahora() - o.pedida <= VIGENCIA_MS
 }
 
 /**
