@@ -24,6 +24,7 @@ import androidx.core.view.WindowInsetsCompat
 
 /**
  * Guía de bienvenida: se muestra la primera vez y desde Ajustes → Ayuda.
+ * Quien ya la completó no la vuelve a ver sola aunque cambien sus textos: solo subir [GUIDE_VERSION] la repite.
  * Un paso por pantalla, con consejos cortos. Se avanza con los botones o deslizando.
  */
 class WelcomeActivity : ComponentActivity() {
@@ -34,86 +35,84 @@ class WelcomeActivity : ComponentActivity() {
     private val pages by lazy {
         listOf(
             Page("BIENVENIDA", "Hola, esto es Kosmofonic",
-                "Un reproductor para la música de tu celular con el alma de los reproductores de los 2000. " +
-                    "Esta guía toma un minuto y te enseña todo lo que hay.",
+                "Un reproductor para la música de tu celular con el aire de los reproductores de los 2000. Tiene dos pantallas para la misma música.",
                 null, K.MARINO, listOf(
-                    Tip(R.drawable.ic_k_player_play, "Tu música local, sin anuncios. Solo la radio mundial usa internet."),
-                    Tip(R.drawable.ic_k_palette, "Ventanas clásicas con skins de los 2000 y ecualizador de 10 bandas."),
-                    Tip(R.drawable.ic_k_bolt, "Visuales MilkDrop que bailan al ritmo de lo que escuchas."),
+                    Tip(R.drawable.ic_k_palette, "Clásico: la ventana con skins, la lista y los visuales MilkDrop."),
+                    Tip(R.drawable.ic_k_deck, "Deck: una pantalla grande con portada, controles y accesos directos. Cambia con los botones Deck y Clásico; la música no se corta."),
                 )),
             Page("PASO 1", "Pon tu música",
-                "Lo primero es elegir qué escuchar.",
+                "Elige qué escuchar desde donde te acomode.",
                 R.drawable.ic_k_books, K.TURQUESA, listOf(
-                    Tip(R.drawable.ic_k_player_play, "Toca ⏏ (expulsar) en la ventana, o Play cuando la lista esté vacía."),
-                    Tip(R.drawable.ic_k_books, "\"Mi música\" muestra todo lo que tienes en el celular por canciones, artistas, álbumes y carpetas, con buscador."),
-                    Tip(R.drawable.ic_k_search, "Elige reproducir ya, después de la actual o al final de la lista."),
-                    Tip(null, "También puedes elegir canciones sueltas o una carpeta completa, o abrir un archivo desde tu explorador con \"Abrir con → Kosmofonic\"."),
+                    Tip(R.drawable.ic_k_books, "Mi música: tus canciones por artista, álbum y carpeta, con buscador. En Deck es el botón Biblioteca."),
+                    Tip(null, "Archivos sueltos o una carpeta completa: toca ⏏ en Clásico, o Play si la lista está vacía."),
+                    Tip(null, "Desde tu explorador de archivos: «Abrir con → Kosmofonic». Eso reemplaza la lista actual."),
                 ),
-                "Android te pedirá permiso de \"Música y audio\". Solo sirve para leer tus canciones."),
+                "Para «Mi música», Android pide permiso de «Música y audio»: solo sirve para leer tus canciones."),
             Page("PASO 2", "La ventana clásica",
-                "Arriba está el reproductor, dibujado con el skin que elijas. Funciona como el original.",
+                "Arriba está el reproductor, dibujado con la skin que elijas.",
+                R.drawable.ic_k_player_play, K.TERRACOTA, listOf(
+                    Tip(R.drawable.ic_k_player_play, "Anterior, Play, Pausa, Detener y Siguiente."),
+                    Tip(null, "La barra larga adelanta la canción; las cortas son volumen y balance. Toca el reloj para ver el tiempo que falta."),
+                    Tip(R.drawable.ic_k_adjustments_horizontal, "La barra de abajo tiene Ajustes, Otra app, Radio, Skin, calidad, presets y temporizador para dormir."),
+                )),
+            Page("PASO 3", "Cola no es lo mismo que playlist",
+                "La cola es lo que está sonando ahora. Una playlist es una lista guardada con nombre.",
+                R.drawable.ic_k_list, K.MOSTAZA, listOf(
+                    Tip(R.drawable.ic_k_list, "Ver la cola: PL en Clásico, o Cola en Deck. Toca una canción para oírla; mantenla presionada (o usa sus tres puntos en Deck) para moverla o quitarla."),
+                    Tip(R.drawable.ic_k_books, "Puedes sumar canciones después de la actual o al final. Vaciar la cola pide confirmación."),
+                    Tip(R.drawable.ic_k_deck, "Para conservar la cola: ☰ Listas → Guardar la cola actual (en Deck: Cola → Guardar)."),
+                ),
+                "Kosmofonic recuerda la cola y dónde ibas, aunque cierres la app."),
+            Page("PASO 4", "Tus playlists",
+                "En Mis playlists (☰ Listas en Clásico, Playlists en Deck) nada cambia lo que suena hasta que tú lo pidas.",
+                R.drawable.ic_k_books, K.TURQUESA, listOf(
+                    Tip(null, "Crea una, ábrela para añadir, quitar u ordenar canciones, y usa Deshacer o Rehacer mientras sigas en el editor."),
+                    Tip(null, "Su menú permite reproducir, sumar a la cola, renombrar, borrar, y exportar en .m3u8 o CSV. También puedes importar listas .m3u o CSV."),
+                    Tip(R.drawable.ic_k_search, "Si moviste tu música: Ajustes → Reconectar música. Te propone archivos y tú confirmas cada canción; nada se cambia solo."),
+                )),
+            Page("PASO 5", "Skins y ecualizador",
+                "Cambian el aspecto y el sonido, y se conservan al pasar de Clásico a Deck.",
                 R.drawable.ic_k_palette, K.TERRACOTA, listOf(
-                    Tip(R.drawable.ic_k_player_play, "Anterior, Play, Pausa, Detener y Siguiente, como siempre."),
-                    Tip(R.drawable.ic_k_palette, "Toca la barra de título (o el botón Skin de abajo) para cambiar de skin. Trae 67 incluidos y puedes buscarlos por nombre."),
-                    Tip(null, "Desliza la barra larga para adelantar la canción. Las pequeñas son volumen y balance."),
-                    Tip(null, "Toca el reloj para ver el tiempo restante."),
-                    Tip(R.drawable.ic_k_adjustments_horizontal, "EQ abre el ecualizador; toca Presets para ajustes listos como Rock o Pop."),
+                    Tip(R.drawable.ic_k_palette, "Toca Skin (o la barra de título). Hay 67 incluidas, la base y las que importes en .wsz. Se ven en el modo Clásico."),
+                    Tip(R.drawable.ic_k_adjustments_horizontal, "Abre EQ y toca ON para activarlo: apagado, no cambia el sonido."),
+                    Tip(null, "PRESETS ofrece ajustes listos. En Deck, el botón EQ abre el mismo ecualizador."),
                 )),
-            Page("PASO 3", "Tu lista de reproducción",
-                "Toca PL en la ventana para abrir la lista.",
-                R.drawable.ic_k_layout_sidebar, K.MOSTAZA, listOf(
-                    Tip(R.drawable.ic_k_player_play, "Toca una canción para oírla."),
-                    Tip(null, "Mantenla presionada para subirla, bajarla, ponerla después de la actual o quitarla."),
-                    Tip(null, "+ Agregar suma música al final. − Quitar saca una canción o vacía la lista."),
-                    Tip(R.drawable.ic_k_books, "☰ Listas guarda la lista con un nombre y abre las que ya guardaste."),
-                    Tip(R.drawable.ic_k_search, "Usa el buscador para encontrar una canción dentro de la lista."),
-                ),
-                "Kosmofonic recuerda tu lista y en qué parte ibas, aunque cierres la app."),
-            Page("PASO 4", "Los visuales MilkDrop",
-                "En medio de la pantalla vive el visualizador. Cada animación se llama \"visual\" o preset.",
+            Page("PASO 6", "Visualizador MilkDrop",
+                "Dibujos que se mueven con la música. Cada uno es un «preset».",
                 R.drawable.ic_k_bolt, K.TURQUESA, listOf(
-                    Tip(R.drawable.ic_k_chevron_right, "Toca a la derecha para el siguiente; a la izquierda, el anterior. También puedes deslizar."),
-                    Tip(null, "Toca el centro para esconder los botones y verlo completo. Gira el celular para pantalla completa."),
-                    Tip(R.drawable.ic_k_lock, "Mantén presionado (o toca el candado) para quedarte con el visual que te gustó."),
-                    Tip(R.drawable.ic_k_star, "La estrella lo guarda en tus favoritos."),
-                    Tip(R.drawable.ic_k_books, "Toca el nombre del visual para cambiar de colección: Selección Kosmofonic, Cream of the Crop, Todos o Favoritos."),
-                )),
-            Page("PASO 5", "Conecta otra app",
-                "MilkDrop también puede bailar con lo que suena en Spotify, YouTube u otra app.",
+                    Tip(R.drawable.ic_k_chevron_right, "Toca a la derecha o izquierda, o desliza, para cambiar. En Clásico, toca el centro para verlo completo."),
+                    Tip(R.drawable.ic_k_star, "La estrella lo guarda en favoritos; el candado evita que cambie solo."),
+                    Tip(R.drawable.ic_k_books, "Toca su nombre para elegir colección. En Deck, usa Visualizador y el menú de tres puntos."),
+                ),
+                "Si el celular se calienta o se traba, elige la calidad Ahorro."),
+            Page("PASO 7", "Visualizar otra app",
+                "MilkDrop puede intentar dibujar lo que suena en YouTube, Spotify u otra app (Android 10 o más reciente).",
                 R.drawable.ic_k_headphones, K.TERRACOTA, listOf(
-                    Tip(R.drawable.ic_k_headphones, "1. Toca Otra app (los audífonos) en la barra de abajo."),
-                    Tip(null, "2. Acepta el permiso de micrófono y el aviso de compartir. Es la única forma que da Android para que una app escuche a otra."),
-                    Tip(null, "3. Si te pregunta, elige \"Una sola app\" o \"Pantalla completa\"; las dos funcionan."),
-                    Tip(R.drawable.ic_k_player_play, "4. Pon música en la otra app y regresa a Kosmofonic."),
-                    Tip(R.drawable.ic_k_x, "Para terminar, toca Detener. Si se corta sola (por ejemplo, al bloquear el celular), vuelve a tocar Otra app."),
-                ),
-                "El audio no se graba ni se guarda: solo se usa para dibujar. Algunas apps no dejan que otras escuchen su audio; con esas no funcionará."),
-            Page("PASO 6", "La barra de abajo",
-                "Atajos para el visualizador y tu música.",
-                R.drawable.ic_k_adjustments_horizontal, K.MOSTAZA, listOf(
-                    Tip(R.drawable.ic_k_adjustments_horizontal, "Calidad: Ultra es la máxima, muy fluida. Ahorro es más ligero; úsalo si tu celular se calienta o se traba."),
-                    Tip(R.drawable.ic_k_bolt, "Si ves ⚡ en Calidad, el celular está caliente o con poca batería y MilkDrop se está cuidando solo."),
-                    Tip(R.drawable.ic_k_arrows_shuffle, "Azar mezcla los visuales. Cortes los cambia de golpe con los bajos."),
-                    Tip(R.drawable.ic_k_moon, "Dormir detiene la música en 15 a 90 minutos, o al terminar la canción, bajando el volumen poco a poco."),
-                    Tip(R.drawable.ic_k_settings, "Ajustes: pantalla encendida, volumen parejo, respaldos y esta guía."),
+                    Tip(R.drawable.ic_k_headphones, "Toca Otra app, acepta los permisos de Android, pon música en la otra app y regresa. Toca Detener para terminar."),
+                    Tip(null, "Depende de Android y de la app de origen: algunas no dejan capturar su audio. Con Spotify la señal puede ser solo parcial, incluir otros sonidos del celular o no llegar."),
+                    Tip(null, "Mantén presionado Otra app o Detener para ver si está llegando señal. No graba ni reconoce canciones."),
                 )),
-            Page("PASO 7", "Modo Deck y radio mundial",
-                "La misma música con otra pantalla, y emisoras de todo el mundo.",
-                R.drawable.ic_k_radio, K.TURQUESA, listOf(
-                    Tip(R.drawable.ic_k_deck, "El botón Deck abre una pantalla grande con portada, cola y EQ. Arriba, \"Clásico\" te regresa."),
-                    Tip(R.drawable.ic_k_radio, "Radio: explora por lugar, busca por nombre, género o idioma, y guarda favoritas con la estrella."),
-                    Tip(R.drawable.ic_k_books, "Mientras suena una emisora tu lista queda guardada. \"Volver a mi música\" la recupera, en pausa."),
-                    Tip(null, "La radio usa internet (y datos móviles sin Wi‑Fi). Solo se escuchan transmisiones cifradas (https)."),
-                ),
-                "El directorio lo mantiene una comunidad: puede haber emisoras caídas o datos incompletos."),
+            Page("PASO 8", "Radio mundial",
+                "Emisoras de un directorio que mantiene su comunidad (Radio Browser).",
+                R.drawable.ic_k_radio, K.MOSTAZA, listOf(
+                    Tip(R.drawable.ic_k_radio, "Toca Radio y busca por lugar, nombre, género o idioma. Guarda favoritas con la estrella."),
+                    Tip(R.drawable.ic_k_books, "Tu cola queda guardada. «Volver a mi música» (o «Mi música» en la pantalla de radio) la recupera en pausa."),
+                    Tip(null, "Necesita internet y gasta datos sin Wi‑Fi. Solo transmisiones https; una emisora puede estar caída o no abrir."),
+                )),
+            Page("PASO 9", "Respalda antes de cambios grandes",
+                "Antes de cambiar de celular, borrar la app o reorganizar tus listas.",
+                R.drawable.ic_k_settings, K.TURQUESA, listOf(
+                    Tip(R.drawable.ic_k_settings, "Ajustes → Respaldar configuración guarda listas, favoritos, ecualizador, ajustes y lo que hayas importado."),
+                    Tip(null, "Ajustes → Restaurar un respaldo lo recupera. Lee los avisos: ahí se dice si algo quedó fuera."),
+                    Tip(null, "El respaldo no incluye tus archivos de música: consérvalos aparte."),
+                )),
             Page("ÚLTIMO PASO", "¡Listo para sonar!",
-                "Una cosa más: Kosmofonic usa una notificación para que la música siga con la pantalla apagada " +
-                    "y puedas controlarla desde ahí o desde la pantalla de bloqueo.",
+                "La notificación permite que la música siga con la pantalla apagada y controlarla desde ahí.",
                 R.drawable.ic_k_player_play_f, K.MARINO, listOf(
-                    Tip(R.drawable.ic_k_settings, "Si algo falla o se ve raro, ve a Ajustes → Reportar un problema y compártelo con quien te pasó la app."),
-                    Tip(R.drawable.ic_k_star, "Puedes ver esta guía otra vez en Ajustes → Ayuda."),
+                    Tip(R.drawable.ic_k_star, "Puedes ver esta guía otra vez en Ajustes → Ayuda → Ver la guía de bienvenida."),
+                    Tip(R.drawable.ic_k_settings, "Si algo falla, usa Ajustes → Reportar un problema."),
                 ),
-                "Al tocar Empezar, Android te preguntará si permites las notificaciones."),
+                if (pideNotificaciones()) "Al tocar Empezar, Android te preguntará si permites las notificaciones." else null),
         )
     }
 
@@ -123,7 +122,8 @@ class WelcomeActivity : ComponentActivity() {
     private lateinit var progress: LinearLayout
     private lateinit var back: android.widget.Button
     private lateinit var next: android.widget.Button
-    private lateinit var skip: TextView
+    private lateinit var skip: android.widget.Button
+    private var yaVista = false
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { finishGuide() }
 
@@ -143,7 +143,8 @@ class WelcomeActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = K.CREMA
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
-        i = savedInstanceState?.getInt("page", 0) ?: 0
+        yaVista = isDone(getSharedPreferences("winamp", MODE_PRIVATE))
+        i = (savedInstanceState?.getInt("page", 0) ?: 0).coerceIn(0, pages.lastIndex)
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(K.CREMA) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, ins ->
@@ -155,8 +156,10 @@ class WelcomeActivity : ComponentActivity() {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         progress = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         top.addView(progress, LinearLayout.LayoutParams(0, dp(5), 1f))
-        skip = TextView(this).apply {
-            text = "Saltar"; textSize = 15f; setTextColor(K.GRIS); setPadding(dp(18), dp(12), dp(2), dp(12))
+        skip = android.widget.Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            // Quien ya la vio solo la está consultando: «Cerrar».
+            text = if (yaVista) "Cerrar" else "Saltar"
+            isAllCaps = false; textSize = 15f; setTextColor(K.GRIS); minWidth = 0; minimumWidth = dp(48)
             setOnClickListener { finishGuide() }
         }
         top.addView(skip)
@@ -207,7 +210,7 @@ class WelcomeActivity : ComponentActivity() {
                 text = p.eyebrow; textSize = 12f; letterSpacing = 0.12f; setTextColor(p.color)
                 typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
-            content.addView(K.title(this, p.title, 25f).apply { gravity = Gravity.CENTER },
+            content.addView(K.title(this, p.title, 25f).apply { gravity = Gravity.CENTER; if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
             content.addView(K.body(this, p.intro, 16f).apply { gravity = Gravity.CENTER },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
@@ -221,8 +224,11 @@ class WelcomeActivity : ComponentActivity() {
                     LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
             }
             scroll.scrollTo(0, 0)
+            // TalkBack anuncia la página nueva.
+            if (Build.VERSION.SDK_INT >= 28) scroll.accessibilityPaneTitle = "Página ${i + 1} de ${pages.size}: ${p.title}"
         }
         paintProgress()
+        progress.contentDescription = "Página ${i + 1} de ${pages.size}"
         back.visibility = if (i == 0) android.view.View.INVISIBLE else android.view.View.VISIBLE
         skip.visibility = if (i == pages.lastIndex) android.view.View.INVISIBLE else android.view.View.VISIBLE
         next.text = when (i) { 0 -> "Empezar la guía"; pages.lastIndex -> "Empezar"; else -> "Siguiente" }
@@ -286,11 +292,12 @@ class WelcomeActivity : ComponentActivity() {
         }
     }
 
+    private fun pideNotificaciones() = Build.VERSION.SDK_INT >= 33 &&
+        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+
     /** Último paso: pedir el permiso de notificaciones (si hace falta) y cerrar la guía. */
     private fun start() {
-        val need = Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        if (need) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else finishGuide()
+        if (pideNotificaciones()) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else finishGuide()
     }
 
     private fun finishGuide() {
@@ -304,7 +311,7 @@ class WelcomeActivity : ComponentActivity() {
         /**
          * Versión de la guía. Al cambiar la guía se sube este número y se vuelve a mostrar una vez,
          * aunque ya se hubiera visto la anterior (o Android la haya marcado vista al restaurar un respaldo).
-         * 1 = guía corta original (marcada con "welcomeDone"); 2 = guía completa de 8 pasos.
+         * 1 = guía corta original (marcada con "welcomeDone"); 2 = guía completa. Los textos actualizados conservan el 2.
          */
         const val GUIDE_VERSION = 2
         private const val KEY = "welcomeVersion"
